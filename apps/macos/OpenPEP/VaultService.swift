@@ -63,7 +63,12 @@ struct VaultBookmarkStore {
             ? authorizationURL
             : authorizationURL.appending(path: relativePath, directoryHint: .isDirectory)
         if isStale {
-            try save(authorizationURL: authorizationURL, vaultURL: vaultURL)
+            // In the sandbox, a security-scoped bookmark can only be recreated
+            // while the resolved URL is being accessed. The refresh is
+            // best-effort: the resolved URL still opens the vault in this session.
+            let granted = authorizationURL.startAccessingSecurityScopedResource()
+            defer { if granted { authorizationURL.stopAccessingSecurityScopedResource() } }
+            try? save(authorizationURL: authorizationURL, vaultURL: vaultURL)
         }
         return VaultAccessReference(
             authorizationURL: authorizationURL,
