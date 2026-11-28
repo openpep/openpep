@@ -1176,6 +1176,39 @@ struct OpenPEPTests {
         }
     }
 
+    @Test("refreshes a stale last-vault bookmark after the authorized folder moves")
+    func refreshesStaleVaultBookmark() throws {
+        let suiteName = "org.openpep.tests.bookmark.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        try withTemporaryDirectory { root in
+            let original = root.appending(path: "Autorizada", directoryHint: .isDirectory)
+            let moved = root.appending(path: "Autorizada-movida", directoryHint: .isDirectory)
+            let vaultName = "OpenPEP-Vault"
+            try FileManager.default.createDirectory(
+                at: original.appending(path: vaultName, directoryHint: .isDirectory),
+                withIntermediateDirectories: true
+            )
+            let store = VaultBookmarkStore(defaults: defaults)
+            try store.save(
+                authorizationURL: original,
+                vaultURL: original.appending(path: vaultName, directoryHint: .isDirectory)
+            )
+            let savedBookmark = defaults.data(forKey: "openpep.last-vault.authorization-bookmark")
+
+            try FileManager.default.moveItem(at: original, to: moved)
+
+            let resolved = try #require(try store.resolve())
+            #expect(resolved.authorizationURL.standardizedFileURL.path == moved.standardizedFileURL.path)
+            #expect(resolved.vaultURL.lastPathComponent == vaultName)
+            #expect(defaults.data(forKey: "openpep.last-vault.authorization-bookmark") != savedBookmark)
+
+            let again = try #require(try store.resolve())
+            #expect(again.authorizationURL.standardizedFileURL.path == moved.standardizedFileURL.path)
+        }
+    }
+
     private var repositoryRoot: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
