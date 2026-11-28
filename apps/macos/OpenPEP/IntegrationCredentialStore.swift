@@ -28,23 +28,29 @@ struct IntegrationCredentialStore {
         self.operations = operations
     }
 
-    private func query(account: String) -> [String: Any] {
+    /// Items live in the data protection keychain, where the access group of
+    /// the signed app scopes them and `kSecAttrAccessible` is honored. Items
+    /// written by earlier versions to the legacy file keychain are migrated on
+    /// first read. Unsigned builds lack the entitlement and fail with
+    /// `errSecMissingEntitlement`; there is deliberately no legacy fallback.
+    ///
+    /// The flag is always explicit: in the signed app a query without it also
+    /// matches data protection items, so a legacy cleanup would delete the
+    /// migrated credential. `false` restricts the query to the legacy keychain.
+    private func query(account: String, legacy: Bool = false) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account,
-         kSecAttrSynchronizable as String: false]
+         kSecAttrSynchronizable as String: false,
+         kSecUseDataProtectionKeychain as String: !legacy]
     }
 
     func read(account: String) throws -> Data? {
-        var values = query(account: account)
-        values[kSecReturnData as String] = true
-        values[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = operations.copy(values as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw IntegrationCredentialIssue.keychain(status) }
-        guard let data = result as? Data else { throw IntegrationCredentialIssue.invalidStoredData }
-        return data
+        if let data = try copy(query(account: account)) { return data }
+        guard let legacyData = try copy(query(account: account, legacy: true)) else { return nil }
+        // Migrate: the legacy item is removed only after the protected copy exists.
+        try save(legacyData, account: account)
+        return legacyData
     }
 
     func save(_ data: Data, account: String) throws {
@@ -63,10 +69,29 @@ struct IntegrationCredentialStore {
             }
         }
         guard status == errSecSuccess else { throw IntegrationCredentialIssue.keychain(status) }
+        // A stale legacy copy must not survive, or be migrated back after a delete.
+        try remove(query(account: account, legacy: true))
     }
 
     func delete(account: String) throws {
-        let status = operations.delete(query(account: account) as CFDictionary)
+        try remove(query(account: account))
+        try remove(query(account: account, legacy: true))
+    }
+
+    private func copy(_ identity: [String: Any]) throws -> Data? {
+        var values = identity
+        values[kSecReturnData as String] = true
+        values[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = operations.copy(values as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw IntegrationCredentialIssue.keychain(status) }
+        guard let data = result as? Data else { throw IntegrationCredentialIssue.invalidStoredData }
+        return data
+    }
+
+    private func remove(_ identity: [String: Any]) throws {
+        let status = operations.delete(identity as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw IntegrationCredentialIssue.keychain(status)
         }
