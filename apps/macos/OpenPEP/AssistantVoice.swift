@@ -73,7 +73,8 @@ enum AssistantVoiceIssue: LocalizedError {
     static let maximumDuration: Duration = .seconds(60)
     /// Pause after the last recognized words that ends the turn and sends the
     /// request. Any new recognizer update restarts it; silence alone never sends.
-    static let endOfTurnSilence: Duration = .milliseconds(1_500)
+    /// 2.5 s, calibrated with real speech: 1.5 s cut a pause to recall a name.
+    static let endOfTurnSilence: Duration = .milliseconds(2_500)
     private static weak var activeSession: AssistantVoiceSession?
     private static let clinicalSessions = NSHashTable<EncounterTranscriptionSession>.weakObjects()
     static func observeClinical(_ session: EncounterTranscriptionSession) { clinicalSessions.add(session) }
