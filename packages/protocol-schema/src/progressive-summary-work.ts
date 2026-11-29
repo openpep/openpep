@@ -120,6 +120,7 @@ export interface ProgressiveSummaryWorkDocument {
   readonly pending_ranges: readonly ProgressiveSummaryRange[];
   readonly status: ProgressiveSummaryWorkStatus;
   readonly last_error: string | null;
+  readonly doctor_notes?: string;
 }
 
 export interface ProgressiveSummaryWorkBinding {
@@ -259,6 +260,7 @@ function validateSemantics(document: ProgressiveSummaryWorkDocument, source: str
   }
   for (const [index, range] of document.pending_ranges.entries()) validRange(range, `/pending_ranges/${index}`, source);
   if (document.last_error !== null) safeText(document.last_error, 1_000, "/last_error", source);
+  if (document.doctor_notes !== undefined) safeText(document.doctor_notes, 80_000, "/doctor_notes", source);
   if (document.schema === "openpep/progressive-summary-work@2") {
     if (document.blocks.length !== 0 || document.summary === undefined) {
       fail(source, "/summary", "incremental_summary_required");

@@ -23,7 +23,8 @@
     "summary": { "$ref": "#/$defs/summary" },
     "pending_ranges": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/range" } },
     "status": { "$ref": "#/$defs/status" },
-    "last_error": { "oneOf": [{ "$ref": "#/$defs/errorText" }, { "type": "null" }] }
+    "last_error": { "oneOf": [{ "$ref": "#/$defs/errorText" }, { "type": "null" }] },
+    "doctor_notes": { "type": "string", "minLength": 1, "maxLength": 20000 }
   },
   "additionalProperties": false,
   "$defs": {

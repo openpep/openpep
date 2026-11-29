@@ -133,11 +133,14 @@ final class EncounterTranscriptionSession: ObservableObject {
     @Published private(set) var summaryIsUpdating = false
     @Published private(set) var isPaused = false
     @Published private(set) var isPauseTransitioning = false
+    /// Increases each time this session finishes a capture whose summary is ready, so the
+    /// encounter screen can include the summary in the note without a separate button.
+    @Published private(set) var finishedCaptureCount = 0
 
     let microphone: EncounterMicrophoneRecordingModel
 
     var hasUnsavedText: Bool { transcript != nil && !saved && !recovered }
-    var canReset: Bool { !isBusy && !hasUnsavedText && workEditSaveTask == nil }
+    var canReset: Bool { !isBusy && !hasUnsavedText && workEditSaveTask == nil && notesSaveTask == nil }
     var canDismiss: Bool { true }
     var isPrepared: Bool { binding != nil && persist != nil }
     var hasProgressiveWork: Bool { progressiveWork != nil }
@@ -145,6 +148,12 @@ final class EncounterTranscriptionSession: ObservableObject {
         progressiveWork?.segments.map(\.text).joined(separator: "\n") ?? ""
     }
     var progressiveSummaryText: String { progressiveWork?.summary?.text ?? "" }
+    var progressiveDoctorNotes: String { progressiveWork?.doctorNotes ?? "" }
+    /// Notes are taken only while the capture is running and the summary is not yet in the note.
+    var acceptsDoctorNotes: Bool {
+        guard let work = progressiveWork, work.summary?.acceptance == nil else { return false }
+        return [.preparing, .recording, .transcribing, .draining].contains(work.status)
+    }
     var visibleProgressiveSummaryText: String { progressiveSummaryWasAccepted ? "" : progressiveSummaryText }
     var canResumeCapture: Bool { isPrepared && !isBusy && !hasUnsavedText }
     var progressiveSummaryRevision: Int { progressiveWork?.summary?.revision ?? 0 }
@@ -153,14 +162,14 @@ final class EncounterTranscriptionSession: ObservableObject {
         progressiveWork?.summary?.items.contains(where: { $0.state == .needsReview }) == true
     }
     func progressiveSummaryInsertionIssue(editorText: String) -> String? {
-        if isRecording { return "Encerre a gravação para adicionar o resumo à nota." }
+        if isRecording { return "Encerre a gravação para incluir o resumo na nota." }
         if isBusy { return "Aguarde a conclusão da transcrição." }
         if summaryIsUpdating { return "Aguarde a atualização do resumo." }
         if progressiveSummaryHasPendingEdit { return "Salvando sua revisão…" }
         if editorText != progressiveSummaryText { return "Há uma versão mais recente. Use Ver atualização para conferir o resumo antes de adicionar." }
         if progressiveSummaryNeedsReview { return "Confira os pontos marcados abaixo e ajuste o resumo acima. As alterações são salvas automaticamente." }
-        if editorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "O resumo ainda não tem texto para adicionar." }
-        if progressiveWork?.summary?.revisions.contains(where: { $0.generation != nil }) != true { return "Aguardando o resumo e suas referências para adicionar à nota." }
+        if editorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "O resumo ainda não tem texto para incluir." }
+        if progressiveWork?.summary?.revisions.contains(where: { $0.generation != nil }) != true { return "Aguardando o resumo e suas referências para incluir na nota." }
         return nil
     }
 
@@ -220,6 +229,7 @@ final class EncounterTranscriptionSession: ObservableObject {
     private var summaryRetryCount = 0
     private var nextAutomaticSummarySecond = 60.0
     private var workEditSaveTask: Task<Void, Never>?
+    private var notesSaveTask: Task<Void, Never>?
     private var pendingSummaryEditText: String?
     private var pendingSummaryEditBaseText: String?
     private var pendingSummaryEditBaseRevision: Int?
@@ -638,6 +648,31 @@ final class EncounterTranscriptionSession: ObservableObject {
         }
     }
 
+    /// Keeps the professional's notes exactly as typed and saves them after a short pause.
+    func editDoctorNotes(_ text: String) {
+        guard acceptsDoctorNotes, var work = progressiveWork,
+              text.count <= ProgressiveConsultationWork.doctorNotesLimit else { return }
+        work.doctorNotes = text
+        work.updatedAt = Date()
+        progressiveWork = work
+        notesSaveTask?.cancel()
+        progressiveSaveStatus = "Salvando…"
+        notesSaveTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(600)) }
+            catch { return }
+            guard let self else { return }
+            self.notesSaveTask = nil
+            self.saveProgressiveWork()
+        }
+    }
+
+    private func flushDoctorNotes() {
+        guard notesSaveTask != nil else { return }
+        notesSaveTask?.cancel()
+        notesSaveTask = nil
+        saveProgressiveWork()
+    }
+
     func markProgressiveSummaryAccepted(_ acceptance: ConsultationSummaryAcceptance) throws {
         guard var work = progressiveWork, var summary = work.summary,
               summary.acceptance == nil,
@@ -874,6 +909,7 @@ final class EncounterTranscriptionSession: ObservableObject {
 
     func shutdown() {
         generation &+= 1
+        flushDoctorNotes()
         if workEditSaveTask != nil {
             workEditSaveTask?.cancel()
             workEditSaveTask = nil
@@ -1523,6 +1559,7 @@ final class EncounterTranscriptionSession: ObservableObject {
             workEditSaveTask = nil
             commitPendingSummaryEdit()
         }
+        flushDoctorNotes()
         setProgressiveCaptureState(.draining, endedAt: Date())
         var summarySucceeded = true
         if let segments = progressiveWork?.segments, !segments.isEmpty {
@@ -1555,6 +1592,7 @@ final class EncounterTranscriptionSession: ObservableObject {
         saveProgressiveWork()
         if complete {
             status = "Gravação encerrada · resumo pronto para revisão"
+            finishedCaptureCount += 1
         } else if work.pendingRanges.isEmpty {
             status = "Transcrição salva · não foi possível concluir o resumo"
         } else {
@@ -1941,6 +1979,7 @@ final class EncounterTranscriptionSession: ObservableObject {
     }
 
     private func clearForNextSession() {
+        flushDoctorNotes()
         generation &+= 1
         workEditSaveTask?.cancel()
         workEditSaveTask = nil

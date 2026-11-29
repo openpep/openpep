@@ -250,13 +250,9 @@ struct ConsultationLivePanel: View {
     @State private var showsSummaryDetails = false
     @State private var selectedTab: Tab = .summary
     @State private var transcriptTargetID: String?
-    @State private var editorText = ""
-    @State private var editorSelection: TextSelection?
-    @State private var displayedRevision = 0
-    @State private var unseenUpdateCount = 0
-    @State private var editorIsAtBottom = true
+    @State private var notesText = ""
     @State private var showsHistory = false
-    @FocusState private var summaryEditorFocused: Bool
+    @FocusState private var notesFocused: Bool
 
     init(
         session: EncounterTranscriptionSession,
@@ -308,30 +304,10 @@ struct ConsultationLivePanel: View {
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.separator.opacity(0.5)))
         .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
         .onChange(of: isCollapsed) { _, collapsed in
-            if collapsed { summaryEditorFocused = false }
+            if collapsed { notesFocused = false }
         }
-        .onAppear { displayLatestSummary(followEnd: true) }
-        .onChange(of: session.progressiveSummaryWasAccepted) { _, _ in
-            summaryEditorFocused = false
-            displayLatestSummary(followEnd: true)
-        }
-        .onChange(of: session.progressiveWork?.sessionID) { _, _ in
-            summaryEditorFocused = false
-            displayLatestSummary(followEnd: true)
-        }
-        .onChange(of: session.progressiveSummaryRevision) { oldRevision, newRevision in
-            guard newRevision != oldRevision else { return }
-            if editorText == session.progressiveSummaryText {
-                displayedRevision = newRevision
-                unseenUpdateCount = 0
-                return
-            }
-            if summaryEditorFocused || !editorIsAtBottom {
-                unseenUpdateCount += max(1, newRevision - displayedRevision)
-            } else {
-                displayLatestSummary(followEnd: true)
-            }
-        }
+        .onAppear { loadNotes(focus: true) }
+        .onChange(of: session.progressiveWork?.sessionID) { _, _ in loadNotes(focus: true) }
         .sheet(isPresented: $showsHistory) { summaryHistory }
     }
 
@@ -489,14 +465,6 @@ struct ConsultationLivePanel: View {
                 }
             }
 
-            if unseenUpdateCount > 0 {
-                Button("Ver \(unseenUpdateCount == 1 ? "atualização" : "\(unseenUpdateCount) atualizações")") {
-                    displayLatestSummary(followEnd: true)
-                }
-                .disabled(session.progressiveSummaryHasPendingEdit)
-                .accessibilityHint("Mostra o conteúdo mais recente sem substituir uma edição em andamento")
-            }
-
             if let work = session.progressiveWork,
                 let error = work.lastError, !error.isEmpty
             {
@@ -530,82 +498,35 @@ struct ConsultationLivePanel: View {
 
             if session.progressiveSummaryWasAccepted {
                 HStack {
-                    Label("Resumo adicionado à nota", systemImage: "checkmark.circle")
+                    Label("Resumo incluído na nota", systemImage: "checkmark.circle")
                         .foregroundStyle(.secondary)
                     Spacer()
                     if let block = session.progressiveSummaryBlockForInsertion(), canUndo(block) {
-                        Button("Desfazer adição") { onUndo(block) }
+                        Button("Desfazer inclusão") { onUndo(block) }
                     }
                 }
-            } else if session.progressiveSummaryText.isEmpty && editorText.isEmpty {
-                Text(emptySummaryDescription)
-                    .font(.callout).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 130)
-                    .padding(12)
-                    .background(.quaternary.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
-                Button("Adicionar à nota", systemImage: "text.badge.plus") {}.disabled(true)
             } else {
-                TextEditor(text: $editorText, selection: $editorSelection)
-                    .font(.body)
-                    .frame(maxWidth: .infinity, minHeight: 160)
-                    .padding(6)
-                    .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 8))
-                    .focused($summaryEditorFocused)
-                    .disabled(session.progressiveSummaryWasAccepted)
-                    .accessibilityLabel("Resumo da consulta editável")
-                    .accessibilityHint("Rascunho criado por IA; revise antes de adicionar ao prontuário")
-                    .onChange(of: editorText) { _, newText in
-                        guard summaryEditorFocused else { return }
-                        session.editProgressiveSummary(newText)
+                VStack(alignment: .leading, spacing: 0) {
+                    if session.acceptsDoctorNotes {
+                        notesEditor
+                        Divider().padding(.vertical, 6)
                     }
-                    .onScrollGeometryChange(for: Bool.self) { geometry in
-                        geometry.contentOffset.y + geometry.containerSize.height
-                            >= geometry.contentSize.height - 24
-                    } action: { _, atBottom in
-                        editorIsAtBottom = atBottom
-                    }
+                    summaryText
+                }
+                .padding(10)
+                .background(.quaternary.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
 
                 HStack {
-                    Menu {
-                        Button("Ver transcrição-fonte") {
-                            transcriptTargetID =
-                                session.progressiveWork?.summary?
-                                .coveredSegmentReferences.first?.segmentID
-                            selectedTab = .transcript
-                        }
-                        Button("Histórico de alterações") { showsHistory = true }
-                        Button("Detalhes do resumo") { showsSummaryDetails = true }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .fixedSize().accessibilityLabel("Mais opções do resumo")
-                    .popover(isPresented: $showsSummaryDetails) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(coverageStatus)
-                            Text(generationStatus)
-                            Text(saveStatus)
-                        }.font(.callout).padding(16)
-                    }
+                    summaryMenu
                     Spacer()
-                    if let block = session.progressiveSummaryBlockForInsertion() {
-                        if session.progressiveSummaryWasAccepted {
-                            if canUndo(block) {
-                                Button("Desfazer adição") { onUndo(block) }
-                            } else {
-                                Label("Adicionado à nota", systemImage: "checkmark.circle")
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Button("Adicionar à nota", systemImage: "text.badge.plus") {
-                                onAccept(block)
-                            }
+                    if showsManualInclusion, let block = session.progressiveSummaryBlockForInsertion() {
+                        Button("Incluir na nota", systemImage: "text.badge.plus") { onAccept(block) }
                             .buttonStyle(.borderedProminent)
-                            .disabled(session.progressiveSummaryInsertionIssue(editorText: editorText) != nil)
-                            .accessibilityHint("Acrescenta o resumo revisado ao rascunho da consulta")
-                        }
+                            .disabled(manualInclusionIssue != nil)
+                            .accessibilityHint("Acrescenta o resumo ao rascunho da consulta")
                     }
                 }
-                if let issue = session.progressiveSummaryInsertionIssue(editorText: editorText) {
+                if showsManualInclusion, let issue = manualInclusionIssue {
                     Text(issue).font(.callout).foregroundStyle(.secondary)
                 }
                 if session.progressiveSummaryNeedsReview {
@@ -614,9 +535,8 @@ struct ConsultationLivePanel: View {
                         ForEach(session.progressiveWork?.summary?.items.filter { $0.state == .needsReview } ?? []) { item in
                             Text(item.text).font(.callout)
                         }
-                        Button("Editar resumo para resolver") { summaryEditorFocused = true }
-                            .disabled(session.summaryIsUpdating || session.isBusy || session.progressiveSummaryHasPendingEdit
-                                      || editorText != session.progressiveSummaryText)
+                        Text("Este resumo é de uma versão anterior e não pode ser incluído na nota. Copie o que for útil para o rascunho.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
@@ -625,11 +545,90 @@ struct ConsultationLivePanel: View {
         }
     }
 
+    /// The professional's own notes: always editable while the capture runs, never rewritten.
+    private var notesEditor: some View {
+        ZStack(alignment: .topLeading) {
+            if notesText.isEmpty {
+                Text("Acrescente aqui suas anotações")
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 5).padding(.vertical, 8)
+                    .allowsHitTesting(false)
+            }
+            TextEditor(text: $notesText)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 56, maxHeight: 120)
+                .focused($notesFocused)
+                .accessibilityLabel("Suas anotações da consulta")
+                .accessibilityHint("Ficam como você escreveu e não são alteradas pela IA")
+                .onChange(of: notesText) { _, text in
+                    guard text != session.progressiveDoctorNotes else { return }
+                    session.editDoctorNotes(text)
+                }
+        }
+    }
+
+    /// The model's summary is read-only during the consultation; it becomes the note when the
+    /// recording ends, and is edited there.
+    private var summaryText: some View {
+        Group {
+            if session.progressiveSummaryText.isEmpty {
+                Text(emptySummaryDescription)
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text(session.progressiveSummaryText)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Resumo da consulta, proposto pela IA")
+            }
+        }
+        // Same left inset as the text inside the notes editor above.
+        .padding(.horizontal, 5)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+    }
+
+    private var summaryMenu: some View {
+        Menu {
+            Button("Ver transcrição-fonte") {
+                transcriptTargetID =
+                    session.progressiveWork?.summary?
+                    .coveredSegmentReferences.first?.segmentID
+                selectedTab = .transcript
+            }
+            Button("Histórico de alterações") { showsHistory = true }
+            Button("Detalhes do resumo") { showsSummaryDetails = true }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .fixedSize().accessibilityLabel("Mais opções do resumo")
+        .popover(isPresented: $showsSummaryDetails) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(coverageStatus)
+                Text(generationStatus)
+                Text(saveStatus)
+            }.font(.callout).padding(16)
+        }
+    }
+
+    /// The summary goes into the note by itself when the recording ends. The button stays as
+    /// a fallback for a summary that could not be included then (incomplete, conflict, or the
+    /// screen showed another consultation).
+    private var showsManualInclusion: Bool {
+        guard let status = session.progressiveWork?.status else { return false }
+        return (status == .ready || status == .incomplete) && !session.isRecording && !session.isBusy
+            && !session.summaryIsUpdating
+    }
+
+    private var manualInclusionIssue: String? {
+        session.progressiveSummaryInsertionIssue(editorText: session.progressiveSummaryText)
+    }
+
     private var summarySubtitle: String {
         if session.summaryIsUpdating { return "Atualizando resumo…" }
         if session.progressiveSummaryNeedsReview { return "Divergência para revisar" }
         if session.progressiveSummaryText.isEmpty { return "Aguardando o primeiro resumo" }
-        return "Proposta de IA · revise antes de adicionar"
+        if session.acceptsDoctorNotes { return "Proposta de IA · vira a nota ao encerrar a gravação" }
+        return "Proposta de IA · revise na nota"
     }
 
     private var coverageStatus: String {
@@ -655,13 +654,9 @@ struct ConsultationLivePanel: View {
         return "O resumo aparecerá aqui quando houver transcrição suficiente."
     }
 
-    private func displayLatestSummary(followEnd: Bool) {
-        editorText = session.visibleProgressiveSummaryText
-        displayedRevision = session.progressiveSummaryRevision
-        unseenUpdateCount = 0
-        guard followEnd else { return }
-        editorIsAtBottom = true
-        editorSelection = TextSelection(insertionPoint: editorText.endIndex)
+    private func loadNotes(focus: Bool) {
+        notesText = session.progressiveDoctorNotes
+        if focus, session.acceptsDoctorNotes { notesFocused = true }
     }
 
     private var summaryHistory: some View {

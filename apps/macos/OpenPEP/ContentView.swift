@@ -288,6 +288,8 @@ struct ContentView: View {
     @State private var telecallApplicationStatus: String?
     @State private var consultationSummaryContext: ConsultationSummaryContext?
     @State private var progressiveSummaryUndoTokens: [String: ProgressiveSummaryUndoToken] = [:]
+    /// Work session whose finished summary still has to go into the note.
+    @State private var pendingSummaryInclusion: String?
     @State private var transcriptionPanelCollapsed = false
     @State private var encounterDetailsContext: EncounterDetailsContext?
     @State private var isOpeningEncounterDetails = false
@@ -2607,8 +2609,14 @@ struct ContentView: View {
             },
             canUndo: { progressiveSummaryUndoTokens[$0.id] != nil },
             isCollapsed: $transcriptionPanelCollapsed,
-            onResume: { openEncounterTranscription() }
+            onResume: { resumeEncounterTranscription() }
         )
+        // Lives with the panel: it exists only while the work belongs to the consultation on screen.
+        .onChange(of: transcriptionSession.finishedCaptureCount) { _, _ in
+            pendingSummaryInclusion = transcriptionSession.progressiveWork?.sessionID
+            includeFinishedSummaryIfReady()
+        }
+        .onChange(of: transcriptionSession.isBusy) { _, _ in includeFinishedSummaryIfReady() }
     }
 
     private var encounterIdleFooter: some View {
@@ -5545,6 +5553,53 @@ struct ContentView: View {
         draftSaveError = nil
         consultationSummaryContext = nil
         noticeMessage = "Resumo aceito e acrescentado ao rascunho. A transcrição-fonte foi preservada como documento da consulta."
+    }
+
+    /// Includes the summary in the note once this session's capture has ended with it ready.
+    /// Only the consultation on screen is touched; otherwise the manual button stays.
+    @MainActor
+    private func includeFinishedSummaryIfReady() {
+        let session = transcriptionSession
+        guard let pending = pendingSummaryInclusion else { return }
+        guard session.progressiveWork?.sessionID == pending else {
+            pendingSummaryInclusion = nil
+            return
+        }
+        guard !session.isBusy, !session.isRecording else { return }
+        pendingSummaryInclusion = nil
+        guard ProgressiveSummaryAutoInclusion.shouldInclude(
+            matchesScreen: progressiveWorkMatchesSelectedEncounter,
+            isDraft: selectedEncounter?.finalizationStatus == .draft,
+            status: session.progressiveWork?.status,
+            accepted: session.progressiveSummaryWasAccepted,
+            insertionIssue: session.progressiveSummaryInsertionIssue(editorText: session.progressiveSummaryText)
+        ) else { return }
+        Task { @MainActor in
+            guard await saveDraft(announcingSuccess: false),
+                  session.progressiveWork?.sessionID == pending,
+                  !session.progressiveSummaryWasAccepted,
+                  let block = session.progressiveSummaryBlockForInsertion() else { return }
+            do {
+                try acceptProgressiveSummaryBlock(block)
+                noticeMessage = "Resumo incluído na nota. Revise e edite no rascunho antes de finalizar."
+            } catch {
+                noticeMessage = "O resumo não foi incluído automaticamente: \(error.localizedDescription) Use Incluir na nota."
+            }
+        }
+    }
+
+    /// Resuming continues the same summary: the automatic inclusion is undone first, as long as
+    /// the note was not edited since. Otherwise the new take gets its own summary.
+    @MainActor
+    private func resumeEncounterTranscription() {
+        let session = transcriptionSession
+        if session.progressiveSummaryWasAccepted,
+           let block = session.progressiveSummaryBlockForInsertion(),
+           progressiveSummaryUndoTokens[block.id] != nil,
+           (try? undoProgressiveSummaryBlock(block)) != nil {
+            noticeMessage = nil
+        }
+        openEncounterTranscription()
     }
 
     @MainActor

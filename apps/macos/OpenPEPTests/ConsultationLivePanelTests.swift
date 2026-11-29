@@ -58,6 +58,56 @@ struct ConsultationLivePanelTests {
         session.shutdown()
     }
 
+    @Test("while recording, the notes box sits above the read-only summary and fits wide and compact")
+    func rendersNotesWhileRecording() async throws {
+        let fixtureURL = repositoryRoot.appending(
+            path: "fixtures/progressive-summary-work-v2/valid/incremental/work.json"
+        )
+        var work = try ProgressiveConsultationWorkStore().decode(data: Data(contentsOf: fixtureURL))
+        work.status = .recording
+        work.capture.status = .recording
+        work.capture.endedAt = nil
+        work.doctorNotes = "Paciente sintético parece ansioso.\nCreatinina 1,1 mg/dL em outubro."
+        let data = try ProgressiveConsultationWorkStore().encode(work)
+        let binding = EncounterTranscriptionBinding(
+            vaultURL: repositoryRoot, vaultID: work.vaultID, patientID: work.patientID,
+            encounterID: work.encounterID, patientName: "Ana Sintética"
+        )
+        let session = EncounterTranscriptionSession()
+        #expect(session.prepare(
+            binding: binding,
+            onPersist: { _, _, _ in },
+            onLoadWork: { (work, data) },
+            onPersistWork: { _, _ in data }
+        ))
+        #expect(session.acceptsDoctorNotes)
+        #expect(session.progressiveDoctorNotes == work.doctorNotes)
+
+        for (name, width, height, colorScheme) in [
+            ("notes-wide-light", 1_000.0, 450.0, ColorScheme.light),
+            ("notes-compact-dark", 460.0, 380.0, ColorScheme.dark),
+        ] {
+            let root = ConsultationLivePanel(session: session, onAccept: { _ in }, onUndo: { _ in },
+                                             isCollapsed: .constant(false), onResume: {})
+                .frame(width: width, height: height)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .environment(\.colorScheme, colorScheme)
+            let hostingView = NSHostingView(rootView: root)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+            window.contentView = hostingView
+            window.orderFront(nil)
+            hostingView.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(hostingView.fittingSize.width <= width)
+            #expect(hostingView.fittingSize.height <= height)
+            try writeSnapshotIfRequested(hostingView, name: name)
+            window.orderOut(nil)
+        }
+        session.shutdown()
+    }
+
     private var repositoryRoot: URL {
         URL(filePath: #filePath)
             .deletingLastPathComponent()

@@ -980,6 +980,128 @@ struct ProgressiveConsultationWorkTests {
         session.shutdown()
     }
 
+    @Test("doctor notes are saved as typed during the capture, survive model updates and close with it")
+    func doctorNotesDuringLiveCapture() async throws {
+        let fixture = try WorkFixture()
+        defer { fixture.remove() }
+        let audioURL = fixture.root.appending(path: "consulta-com-anotacoes.wav")
+        let capture = WorkLiveMicrophoneCapture()
+        let socket = WorkRealtimeSocket()
+        let socketPool = WorkRealtimeSocketPool(sockets: [socket])
+        let generator = WorkSummaryGenerator()
+        let summaryDate = fixture.now.addingTimeInterval(30)
+        var savedWorkData: Data?
+        let store = ProgressiveConsultationWorkStore()
+        let session = EncounterTranscriptionSession(
+            liveMicrophoneCapture: capture,
+            realtimeFactory: { socketPool.makeService(eventHandler: $0) },
+            liveTranscriptionConfiguration: {
+                ("sk-synthetic-key-never-sent", OpenAIRealtimeTranscription.model)
+            },
+            liveTranscriptionPermission: { true },
+            summaryServiceFactory: { _, _ in
+                ProgressiveConsultationSummaryService(
+                    generator: generator,
+                    now: { summaryDate },
+                    generationID: { date in "gen_\(try UUIDv7.generate(at: date))" }
+                )
+            },
+            liveDrainDelay: .zero
+        )
+        #expect(session.prepare(
+            binding: fixture.binding,
+            onPersist: { _, _, _ in },
+            onPersistWork: { document, _ in
+                let data = try store.encode(document)
+                savedWorkData = data
+                return data
+            }
+        ))
+        session.configureProgressive(.init(
+            source: .microphone,
+            usesLiveTranscription: true,
+            summaryIntervalSeconds: 180,
+            summaryProvider: .apple,
+            summaryModel: nil
+        ))
+        #expect(!session.acceptsDoctorNotes)
+
+        await session.startRecording(at: audioURL, consent: true)
+        #expect(session.acceptsDoctorNotes)
+        let notes = "Paciente parece ansioso.\nCreatinina sintética 1,1 mg/dL em outubro."
+        session.editDoctorNotes(notes)
+        #expect(session.progressiveDoctorNotes == notes)
+        await waitUntil {
+            savedWorkData.flatMap { try? store.decode(data: $0) }?.doctorNotes == notes
+        }
+
+        let chunk = try EncounterAudioChunk(
+            pcm16: Data(repeating: 1, count: 4_800), samplePosition: 0, monotonicTime: 1,
+            format: .pcm16Mono24k, source: .microphone, level: 0.25
+        )
+        capture.emit(chunk)
+        await waitUntil { socket.sent.count >= 2 }
+        socket.emit(#"{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_synthetic","content_index":0,"transcript":"Paciente sintético nega febre."}"#)
+        await waitUntil { session.progressiveWork?.segments.count == 1 }
+        #expect(session.finishedCaptureCount == 0)
+
+        session.stop()
+        await waitUntil { session.progressiveWork?.status == .ready && !session.isBusy }
+
+        #expect(session.finishedCaptureCount == 1)
+        #expect(session.progressiveWork?.summary?.items.isEmpty == false)
+        #expect(session.progressiveDoctorNotes == notes)
+        #expect(!session.acceptsDoctorNotes)
+        session.editDoctorNotes("Alteração depois de encerrar.")
+        #expect(session.progressiveDoctorNotes == notes)
+        session.shutdown()
+    }
+
+    @Test("doctor notes are optional, trimmed, NFC and capped in the work document")
+    func doctorNotesInWorkDocument() throws {
+        let fixture = try WorkFixture()
+        defer { fixture.remove() }
+        let store = ProgressiveConsultationWorkStore()
+        var work = ProgressiveConsultationWork(
+            binding: fixture.binding, source: .microphone, summaryIntervalSeconds: 180,
+            transcriptionEngine: "apple/SpeechTranscriber", transcriptionModel: "system",
+            summaryEngine: "apple/FoundationModels.SystemLanguageModel", summaryModel: nil,
+            now: fixture.now
+        )
+        let withoutNotes = try store.encode(work)
+        #expect(!String(decoding: withoutNotes, as: UTF8.self).contains("doctor_notes"))
+        #expect(try store.decode(data: withoutNotes).doctorNotes == nil)
+
+        work.doctorNotes = "  \n "
+        #expect(!String(decoding: try store.encode(work), as: UTF8.self).contains("doctor_notes"))
+
+        work.doctorNotes = "\nPressão sintética 13x8 medida na recepção.\n"
+        #expect(try store.decode(data: store.encode(work)).doctorNotes
+            == "Pressão sintética 13x8 medida na recepção.")
+        work.doctorNotes = "Pressa\u{0303}o"
+        #expect(try store.decode(data: store.encode(work)).doctorNotes == "Pressão")
+
+        work.doctorNotes = String(repeating: "a", count: ProgressiveConsultationWork.doctorNotesLimit + 1)
+        #expect(throws: ProgressiveConsultationWorkIssue.self) { try store.decode(data: store.encode(work)) }
+    }
+
+    @Test("the summary goes into the note by itself only for a ready capture of the consultation on screen")
+    func automaticInclusionRule() {
+        func include(_ matches: Bool = true, draft: Bool = true, status: ConsultationWorkStatus? = .ready,
+                     accepted: Bool = false, issue: String? = nil) -> Bool {
+            ProgressiveSummaryAutoInclusion.shouldInclude(
+                matchesScreen: matches, isDraft: draft, status: status, accepted: accepted, insertionIssue: issue)
+        }
+        #expect(include())
+        #expect(!include(false))
+        #expect(!include(draft: false))
+        #expect(!include(status: .incomplete))
+        #expect(!include(status: .recording))
+        #expect(!include(status: nil))
+        #expect(!include(accepted: true))
+        #expect(!include(issue: "Aguarde a conclusão da transcrição."))
+    }
+
     @Test("failed startup can retry in the configured folder without replacing captured content")
     func retriesEmptyCaptureWithFolderAuthorization() async throws {
         let fixture = try WorkFixture()
