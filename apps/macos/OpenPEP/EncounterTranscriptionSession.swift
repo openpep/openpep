@@ -61,7 +61,8 @@ struct EncounterProgressiveConfiguration: Equatable, Sendable {
     ) {
         self.source = source
         self.transcriptionMode = transcriptionMode
-        self.summaryIntervalSeconds = min(300, max(60, summaryIntervalSeconds))
+        let range = ConsultationCaptureSettings.summaryIntervalSecondsRange
+        self.summaryIntervalSeconds = min(range.upperBound, max(range.lowerBound, summaryIntervalSeconds))
         self.summaryProvider = summaryProvider
         self.summaryModel = summaryProvider == .openAI ? summaryModel : nil
     }

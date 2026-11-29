@@ -42,6 +42,26 @@ test("accepts one-minute summary blocks for synthetic live tests", async () => {
   assert.equal(document.summary_interval_seconds, 60);
 });
 
+test("accepts 30-second incremental summaries only in the v2 work format", async () => {
+  const v2 = JSON.parse(await readFile(
+    join(fixtureRootV2, "valid/incremental/work.json"),
+    "utf8",
+  )) as { summary_interval_seconds: number };
+  v2.summary_interval_seconds = 30;
+  const document = validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2)));
+  assert.equal(document.summary_interval_seconds, 30);
+
+  v2.summary_interval_seconds = 29;
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))));
+
+  const v1 = JSON.parse(await readFile(
+    join(fixtureRoot, "valid/complete/work.json"),
+    "utf8",
+  )) as { summary_interval_seconds: number };
+  v1.summary_interval_seconds = 30;
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v1))));
+});
+
 test("accepts an incremental summary with an auditable revision", async () => {
   const document = validateProgressiveSummaryWorkJson(await readFile(
     join(fixtureRootV2, "valid/incremental/work.json"),

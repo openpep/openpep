@@ -188,6 +188,8 @@ struct ContentView: View {
     private var transcriptionModeRawValue = ConsultationCaptureSettings.defaultTranscriptionMode
     @AppStorage(ConsultationCaptureSettings.summaryIntervalMinutesKey)
     private var summaryIntervalMinutes = ConsultationCaptureSettings.defaultSummaryIntervalMinutes
+    @AppStorage(ConsultationCaptureSettings.summaryTestIntervalKey)
+    private var usesSummaryTestInterval = false
     @AppStorage(ConsultationCaptureSettings.consentModeKey)
     private var recordingConsentModeRawValue = ConsultationCaptureSettings.defaultConsentMode
     @AppStorage(ConsultationCaptureSettings.telecallApplicationBundleIdentifierKey)
@@ -1984,6 +1986,21 @@ struct ContentView: View {
         }
     }
 
+    private var summaryIntervalSelection: Binding<Int> {
+        Binding(
+            get: {
+                ConsultationCaptureSettings.summaryIntervalSeconds(
+                    minutes: summaryIntervalMinutes,
+                    usesTestInterval: usesSummaryTestInterval
+                )
+            },
+            set: { seconds in
+                usesSummaryTestInterval = seconds == ConsultationCaptureSettings.testSummaryIntervalSeconds
+                if !usesSummaryTestInterval { summaryIntervalMinutes = seconds / 60 }
+            }
+        )
+    }
+
     private var transcriptionSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
             GroupBox("Durante a consulta") {
@@ -2018,13 +2035,18 @@ struct ContentView: View {
                                isOn: $allowsOpenAIConsultationSummary)
                         TextField("Modelo do resumo", text: $consultationSummaryModel)
                             .disabled(!allowsOpenAIConsultationSummary)
-                        Picker("Atualizar resumo a cada", selection: $summaryIntervalMinutes) {
-                            Text("1 minuto").tag(1)
-                            Text("3 minutos").tag(3)
-                            Text("4 minutos").tag(4)
-                            Text("5 minutos").tag(5)
+                        Picker("Atualizar resumo a cada", selection: summaryIntervalSelection) {
+                            Text("30 segundos (testes)").tag(ConsultationCaptureSettings.testSummaryIntervalSeconds)
+                            Text("1 minuto").tag(60)
+                            Text("3 minutos").tag(180)
+                            Text("4 minutos").tag(240)
+                            Text("5 minutos").tag(300)
                         }
                         .frame(maxWidth: 280, alignment: .leading)
+                        if usesSummaryTestInterval {
+                            Text("Opção de testes: o texto estabilizado é enviado à OpenAI a cada 30 segundos, com mais chamadas e mais custo que nos intervalos em minutos.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         Text("Somente o texto estabilizado usado no bloco é enviado; caminhos locais e identificadores internos ficam fora da solicitação.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
@@ -5070,7 +5092,10 @@ struct ContentView: View {
                 .init(
                     source: source,
                     transcriptionMode: configuredTranscriptionMode,
-                    summaryIntervalSeconds: summaryIntervalMinutes * 60,
+                    summaryIntervalSeconds: ConsultationCaptureSettings.summaryIntervalSeconds(
+                        minutes: summaryIntervalMinutes,
+                        usesTestInterval: usesSummaryTestInterval
+                    ),
                     summaryProvider: configuredSummaryProvider,
                     summaryModel: configuredSummaryProvider == .openAI ? consultationSummaryModel : nil
                 ))

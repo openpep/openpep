@@ -7,6 +7,7 @@ enum ConsultationCaptureSettings {
     static let sourceKey = "openpep.consultation.capture-source"
     static let transcriptionModeKey = "openpep.consultation.transcription-mode"
     static let summaryIntervalMinutesKey = "openpep.consultation.summary-interval-minutes"
+    static let summaryTestIntervalKey = "openpep.consultation.summary-interval-30s-test"
     static let recordingFolderBookmarkKey = "openpep.consultation.recording-folder-bookmark"
     static let recordingFolderDisplayPathKey = "openpep.consultation.recording-folder-display-path"
     static let telecallApplicationBundleIdentifierKey = "openpep.consultation.telecall-application-bundle-id"
@@ -16,6 +17,14 @@ enum ConsultationCaptureSettings {
     static let defaultSource = ConsultationCaptureSourcePreference.microphone.rawValue
     static let defaultTranscriptionMode = ConsultationTranscriptionMode.appleLive.rawValue
     static let defaultSummaryIntervalMinutes = 3
+    static let testSummaryIntervalSeconds = 30
+    static let summaryIntervalSecondsRange = testSummaryIntervalSeconds...300
+
+    /// The 30-second interval is a test option kept beside the stored minutes, so
+    /// turning it off restores the clinician's previous choice.
+    static func summaryIntervalSeconds(minutes: Int, usesTestInterval: Bool) -> Int {
+        usesTestInterval ? testSummaryIntervalSeconds : minutes * 60
+    }
     static let defaultConsentMode = ConsultationRecordingConsentMode.confirmVerbal.rawValue
 
     /// Resolve each capture against its own vault; never reuse another vault's bookmark.
