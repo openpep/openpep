@@ -647,6 +647,7 @@ enum ClinicalDocumentValidator {
                     "openpep/progressive-consultation-summary-pt-BR@3",
                     "openpep/progressive-consultation-summary-pt-BR@4",
                     "openpep/progressive-consultation-summary-pt-BR@5",
+                    "openpep/progressive-consultation-summary-pt-BR@6",
                 ]
                 let finalApplePrompt = AIPromptCatalog.finalConsultationSummaryApple.id
                 try require(

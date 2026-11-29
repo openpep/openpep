@@ -52,6 +52,7 @@ struct ProgressiveSummaryInsertionService {
         "openpep/progressive-consultation-summary-pt-BR@3",
         "openpep/progressive-consultation-summary-pt-BR@4",
         "openpep/progressive-consultation-summary-pt-BR@5",
+        "openpep/progressive-consultation-summary-pt-BR@6",
     ])
     private static let appleEngine = "apple/FoundationModels.SystemLanguageModel"
     private static let openAIEngine = "openai/responses"
