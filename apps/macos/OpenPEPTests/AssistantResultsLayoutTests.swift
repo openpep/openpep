@@ -124,6 +124,30 @@ import Vision
 }
 
 extension AssistantResultsLayoutTests {
+    @Test(arguments: [ColorScheme.light, .dark])
+    func wikiReadingShowsNoSourceMarkersAndKeepsSourcesCollapsed(scheme: ColorScheme) async throws {
+        let snapshot = try syntheticLocalWikiReading()
+        let host = NSHostingView(rootView: AssistantWikiReadingView(snapshot: snapshot, source: .constant(nil))
+            .padding(16).frame(width: 360).preferredColorScheme(scheme)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host; window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(200))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
+        try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
+        let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            .joined(separator: " ").precomposedStringWithCanonicalMapping
+        #expect(labels.contains("Leitura inteiramente sintética") && labels.contains("Ver fontes"))
+        #expect(!labels.contains("F1") && !labels.contains("Consulta inteiramente sintética"))
+    }
+
     @Test func wikiIsReadableOfflineAndHasPatientPicker() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "wiki-browser-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

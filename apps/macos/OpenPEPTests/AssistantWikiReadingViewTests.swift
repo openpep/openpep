@@ -38,7 +38,9 @@ import Testing
             defer { window.contentView = nil; window.orderOut(nil) }
             try await Task.sleep(for: .milliseconds(100))
             hosted.layoutSubtreeIfNeeded()
-            #expect(nativeTexts(in: hosted).contains { $0.contains("Leitura inteiramente sintética") })
+            // What the reading shows, in both appearances, is checked by OCR in
+            // AssistantResultsLayoutTests: SwiftUI text has no AppKit view to inspect here.
+            #expect(session.localReading?.wikiParagraphs.isEmpty == false)
             #expect(note.string == original && note.selectedRange() == selection && note.undoManager === undo)
             session.source = snapshot.entries.first
             await Task.detached { PatientClinicalChange.post(for: snapshot.patient) }.value
@@ -62,10 +64,6 @@ import Testing
             note.undoManager?.undo()
             #expect(note.string.isEmpty)
         }
-    }
-
-    private func nativeTexts(in view: NSView) -> [String] {
-        (view as? NSTextView).map { [$0.string] } ?? view.subviews.flatMap { nativeTexts(in: $0) }
     }
 
     private func until(_ condition: () -> Bool) async throws {
