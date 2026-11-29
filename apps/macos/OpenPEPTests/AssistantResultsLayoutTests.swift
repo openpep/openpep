@@ -124,6 +124,177 @@ import Vision
 }
 
 extension AssistantResultsLayoutTests {
+    /// The panel reads as a conversation in the real window: requests in order, the answer
+    /// growing downward in place, and the request field fixed at the bottom throughout.
+    @Test(arguments: [ColorScheme.light, .dark])
+    func conversationGrowsDownwardInTheRealWindow(scheme: ColorScheme) async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "assistant-conversation-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let vault = try VaultCreator().create(in: directory, identity: .init(
+            vaultID: "vlt_0198f5c0-7f36-7b65-9f31-11a0d536a21f",
+            deviceID: "dev_0198f5c1-0d8f-7f8f-82a2-0e4390d41a22"), createdAt: Date())
+        _ = try PatientCreator().createRegistered(in: vault.url,
+            identity: .init(patientID: "pt_0198f5c2-0000-7000-8000-000000000001"),
+            input: .init(fullName: "Ana Fictícia", preferredName: nil, birthDate: "1990-01-01", contacts: [], identifiers: [], alerts: []))
+        let loaded = try VaultReader().open(vault.url)
+        let ana = try #require(loaded.patients.first)
+        let suite = "assistant-conversation-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for key in [AITextSettings.enabledKey, AITextSettings.assistantEnabledKey] { defaults.set(true, forKey: key) }
+        defaults.set(false, forKey: AITextSettings.autoWikiKey)
+
+        let controller = AssistantPanelController()
+        controller.show(submit: {})
+        let root = ContentView(previewVault: loaded, previewPatientID: ana.patientID, previewAssistant: controller)
+            .frame(width: 1100, height: 760).background(Color(nsColor: .windowBackgroundColor))
+            .preferredColorScheme(scheme).defaultAppStorage(defaults)
+        let host = NSHostingView(rootView: root)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host; window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.orderFront(nil)
+        controller.owner = window
+        defer { controller.session.cancel(); window.orderOut(nil) }
+        let context = AssistantRequestContext(patientID: ana.patientID, patientName: ana.displayName)
+
+        func answer(_ text: String) -> PatientAIAnswer {
+            let base = syntheticAssistantAnswer()
+            return PatientAIAnswer(result: .init(text: text, model: "synthetic", responseID: "synthetic"),
+                generationID: base.generationID, promptVersion: base.promptVersion, sourceText: base.sourceText,
+                sourceFingerprint: base.sourceFingerprint, entries: base.entries, corrections: "")
+        }
+        func send(_ request: String, _ reply: @escaping AssistantSession.Answer) {
+            controller.session.prompt = request
+            controller.session.submit(interpret: { _ in .askPatient("") },
+                resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+                answer: reply, context: context)
+        }
+        func composerFrame() throws -> NSRect {
+            func find(_ view: NSView) -> NSView? {
+                view is AssistantPromptEditor.PromptTextView ? view : view.subviews.lazy.compactMap(find).first
+            }
+            let editor = try #require(find(host))
+            return try #require(editor.enclosingScrollView).convert(editor.enclosingScrollView!.bounds, to: nil)
+        }
+        func screen() async throws -> [(text: String, midY: CGFloat)] {
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
+            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
+            return (request.results ?? []).compactMap { observation in
+                observation.topCandidates(1).first.map {
+                    ($0.string.precomposedStringWithCanonicalMapping, observation.boundingBox.midY * host.bounds.height)
+                }
+            }
+        }
+        func y(of text: String, in lines: [(text: String, midY: CGFloat)]) -> CGFloat? {
+            lines.first { $0.text.contains(text) }?.midY
+        }
+        func conversationScroll() throws -> NSScrollView {
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            return try #require(all(host).compactMap { $0 as? NSScrollView }.first {
+                !($0.documentView is AssistantPromptEditor.PromptTextView) &&
+                    $0.convert($0.bounds, to: nil).minX >= host.bounds.width - 361 && $0.bounds.height > 200
+            })
+        }
+        func scrollConversation(toTop: Bool) throws {
+            let scroll = try conversationScroll(), clip = scroll.contentView
+            let document = try #require(scroll.documentView)
+            let top = document.isFlipped ? 0 : document.bounds.height - clip.bounds.height
+            let bottom = document.isFlipped ? document.bounds.height - clip.bounds.height : 0
+            clip.scroll(to: NSPoint(x: 0, y: toTop ? top : bottom)); scroll.reflectScrolledClipView(clip)
+        }
+
+        send("Resuma este paciente") { _, _, _ in answer("Consulta sintética sem queixas novas [F1].") }
+        try await until { !controller.session.isBusy }
+        let composer = try composerFrame()
+
+        let first = "**Pressão arterial:** 130/85 mmHg [F1].", second = "Sem uso de `AINE` registrado [F1]."
+        let gate = AssistantResultsGate()
+        send("Como está a pressão?") { _, _, progress in
+            await progress(first + "\n\n")
+            await gate.wait()
+            await progress(first + "\n\n" + second)
+            await gate.wait()
+            return answer(first + "\n\n" + second)
+        }
+        try await until { controller.session.streamingText != nil && gate.continuation != nil }
+        let writing = try await screen()
+        let firstLine = try #require(y(of: "Pressão arterial: 130/85", in: writing))
+        let older = try #require(y(of: "Resuma este paciente", in: writing))
+        let newer = try #require(y(of: "Como está a pressão?", in: writing))
+        // Vision measures from the bottom: earlier turns sit higher on screen.
+        #expect(older > newer && newer > firstLine)
+        #expect(y(of: "Pensando", in: writing) != nil && y(of: "Sem uso de", in: writing) == nil)
+
+        gate.resume()
+        try await until { controller.session.streamingText?.contains("AINE") == true && gate.continuation != nil }
+        let grown = try await screen()
+        let grownFirst = try #require(y(of: "Pressão arterial: 130/85", in: grown))
+        let grownSecond = try #require(y(of: "Sem uso de AINE registrado", in: grown))
+        #expect(abs(grownFirst - firstLine) <= 2 && grownSecond < grownFirst)
+
+        gate.resume()
+        try await until { controller.session.answer != nil && !controller.session.isBusy }
+        let done = try await screen()
+        #expect(abs(try #require(y(of: "Pressão arterial: 130/85", in: done)) - firstLine) <= 2)
+        #expect(abs(try #require(y(of: "Sem uso de AINE registrado", in: done)) - grownSecond) <= 2)
+        #expect(done.contains { $0.text.contains("Trabalhou por") } && !done.contains { $0.text.contains("Pensando") })
+        // Only the answer's lines: OCR may read the panel's sparkles icon as "**".
+        #expect(!done.contains { $0.text.contains("F1") })
+        #expect(!done.contains { ($0.text.contains("Pressão") || $0.text.contains("AINE")) && ($0.text.contains("*") || $0.text.contains("`")) })
+        #expect(try composerFrame() == composer)
+        // The send button is drawn whole, not under the alpha bar at the window's bottom.
+        #expect(done.contains { $0.text == "Enviar" })
+        #expect(composer.maxY < done.compactMap { $0.text.contains("Sem uso de AINE") ? $0.midY : nil }.min() ?? 0)
+
+        // An answer longer than the panel: the view follows its end, a reader who scrolls up
+        // stays where they are, and the text does not move when the answer is complete.
+        let lines = (1...36).map { "Evolução sintética número \($0) sem intercorrências." }
+        let long = AssistantResultsGate()
+        send("Resuma o histórico") { _, _, progress in
+            for count in [24, 30, 36] {
+                await progress(lines.prefix(count).joined(separator: "\n\n"))
+                await long.wait()
+            }
+            return answer(lines.joined(separator: "\n\n"))
+        }
+        try await until { controller.session.streamingText != nil && long.continuation != nil }
+        let following = try await screen()
+        #expect(y(of: "número 24 sem", in: following) != nil && y(of: "Resuma este paciente", in: following) == nil)
+        long.resume()
+        try await until { controller.session.streamingText?.contains("número 30") == true && long.continuation != nil }
+        #expect(y(of: "número 30 sem", in: try await screen()) != nil)
+        try scrollConversation(toTop: true)
+        let top = try #require(y(of: "Resuma este paciente", in: try await screen()))
+        long.resume()
+        try await until { controller.session.streamingText?.contains("número 36") == true && long.continuation != nil }
+        #expect(abs((y(of: "Resuma este paciente", in: try await screen()) ?? 0) - top) <= 2)
+        try scrollConversation(toTop: false)
+        let last = try #require(y(of: "número 36 sem", in: try await screen()))
+        long.resume()
+        try await until { controller.session.answer != nil && !controller.session.isBusy }
+        let ended = try await screen()
+        #expect(abs((y(of: "número 36 sem", in: ended) ?? 0) - last) <= 2)
+        if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try FileManager.default.createDirectory(at: URL(fileURLWithPath: output), withIntermediateDirectories: true)
+            try #require(bitmap.representation(using: .png, properties: [:]))
+                .write(to: URL(fileURLWithPath: output).appending(path: "assistant-conversation-\(scheme == .dark ? "dark" : "light").png"))
+        }
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition())
+    }
+
     @Test(arguments: [ColorScheme.light, .dark])
     func wikiReadingShowsNoSourceMarkersAndKeepsSourcesCollapsed(scheme: ColorScheme) async throws {
         let snapshot = try syntheticLocalWikiReading()
@@ -195,4 +366,10 @@ extension AssistantResultsLayoutTests {
             }
         }
     }
+}
+
+@MainActor private final class AssistantResultsGate {
+    var continuation: CheckedContinuation<Void, Never>?
+    func wait() async { await withCheckedContinuation { continuation = $0 } }
+    func resume() { let pending = continuation; continuation = nil; pending?.resume() }
 }

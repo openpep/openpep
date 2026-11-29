@@ -146,12 +146,37 @@ struct AssistantRequestContext: Equatable, Sendable {
     let patientName: String?
 }
 
-/// A single ephemeral interaction. Closures keep navigation and local data in the owning window.
+/// One request and what came back, kept only in memory for the session. Earlier turns are
+/// never sent to a provider: each request still goes alone, with the screen patient's context.
+struct AssistantTurn: Identifiable {
+    let id = UUID()
+    let request: String
+    let context: AssistantRequestContext?
+    var startedAt: Date
+    var finishedAt: Date?
+    /// What the turn showed when the next request started. Lists to choose from and
+    /// document forms are not kept: an earlier turn can no longer act.
+    var answer: PatientAIAnswer?
+    var answerPatientName: String?
+    var reading: PatientWikiReadingSnapshot?
+    var message: String?
+    var note: String?
+
+    var duration: Duration? {
+        finishedAt.map { .milliseconds(Int64(($0.timeIntervalSince(startedAt) * 1000).rounded())) }
+    }
+}
+
+/// The clinician's conversation with the assistant. Closures keep navigation and local data
+/// in the owning window. The last turn is live; earlier turns are read-only.
 @MainActor @Observable
 final class AssistantSession {
-    var prompt = "" {
-        didSet { if prompt != oldValue { cancel(); message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; requestContext = nil; clearPreparation() } }
-    }
+    static let turnLimit = 50
+    /// Typing never changes the last result: a new request replaces it only when sent.
+    var prompt = ""
+    /// Earlier turns, oldest first. The live turn is `currentTurn`.
+    private(set) var turns: [AssistantTurn] = []
+    private(set) var currentTurn: AssistantTurn?
     private(set) var answer: PatientAIAnswer?
     private(set) var answerPatientName: String?
     private(set) var answerPatientID: String?
@@ -210,15 +235,15 @@ final class AssistantSession {
             return
         }
         cancel()
-        message = nil
-        self.answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = answer
-        requestContext = context
-        clearPreparation(); preparationRequest = prepare
+        beginTurn(request: input, context: context)
+        prompt = ""
+        answerRequest = answer
+        preparationRequest = prepare
         isBusy = true
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.streamingText = nil; self.task = nil } }
+            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.streamingText = nil; self.task = nil; self.finishTurn() } }
             do {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
@@ -254,6 +279,9 @@ final class AssistantSession {
                 } else {
                     self.isNavigating = true
                     try await navigate(intent, matches)
+                    guard self.isCurrent(id) else { return }
+                    self.currentTurn?.note = intent.opensHistory ? "Abri o histórico na tela."
+                        : (matches.unambiguousPatient.map { "Abri \($0.displayName) na tela." } ?? "Mostrei os pacientes encontrados na lista.")
                 }
             } catch is CancellationError {
                 // Cancellation is silent and never publishes a late result.
@@ -272,11 +300,12 @@ final class AssistantSession {
         }
         guard let question = pendingQuestion, let answerRequest else { return }
         cancel(); isBusy = true; message = nil
+        currentTurn?.startedAt = Date(); currentTurn?.finishedAt = nil; currentTurn?.note = nil
         answerPatientName = patient.displayName; answerPatientID = patient.patientID
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.streamingText = nil; self.task = nil } }
+            defer { if self.requestID == id { self.isBusy = false; self.streamingText = nil; self.task = nil; self.finishTurn() } }
             do {
                 let result = try await answerRequest(question, patient, self.preview(for: id))
                 guard self.isCurrent(id) else { return }
@@ -301,9 +330,16 @@ final class AssistantSession {
                 try await preparationRequest(draft, patient)
                 guard self.isCurrent(id) else { return }
                 self.clearPreparation()
+                self.currentTurn?.note = "Abri o compositor para revisão."
             } catch is CancellationError {
             } catch { if self.isCurrent(id) { self.message = error.localizedDescription } }
         }
+    }
+
+    /// Drops the document being prepared; the conversation stays.
+    func cancelPreparation() {
+        cancel(); clearPreparation(); message = nil
+        currentTurn?.note = "Preparação cancelada."
     }
 
     private func clearPreparation() {
@@ -313,13 +349,13 @@ final class AssistantSession {
     /// The local reading action never invokes the interpreter or a text provider.
     func readWiki(using read: @escaping ReadWiki, context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
-        cancel(); clearPreparation()
-        answer = nil; source = nil; localReading = nil; candidates = []; pendingQuestion = nil; requestContext = context
-        message = nil; isBusy = true; isReadingWiki = true
+        cancel()
+        beginTurn(request: "Wiki e IPS", context: context)
+        isBusy = true; isReadingWiki = true
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.isReadingWiki = false; self.task = nil } }
+            defer { if self.requestID == id { self.isBusy = false; self.isReadingWiki = false; self.task = nil; self.finishTurn() } }
             do {
                 let snapshot = try await read()
                 guard self.isCurrent(id) else { return }
@@ -329,12 +365,21 @@ final class AssistantSession {
         }
     }
 
+    static let staleReadingMessage = "Consulte novamente a wiki e o IPS para conferir as fontes atuais."
+
+    /// A reading is a projection of the files when it was made. After a clinical change, or
+    /// when the app returns to the foreground, no reading stays on screen, earlier turns included.
     func invalidateLocalReading() {
+        for index in turns.indices where turns[index].reading != nil {
+            turns[index].reading = nil; turns[index].message = Self.staleReadingMessage
+        }
         guard localReading != nil || isReadingWiki else { return }
         if isReadingWiki { cancel() }
         localReading = nil; source = nil
-        message = "Consulte novamente a wiki e o IPS para conferir as fontes atuais."
+        message = Self.staleReadingMessage
     }
+
+    var hasLocalReading: Bool { localReading != nil || isReadingWiki || turns.contains { $0.reading != nil } }
 
     func showMessage(_ text: String?) { message = text }
 
@@ -345,15 +390,48 @@ final class AssistantSession {
         return screenPatientID != answerPatientID
     }
 
+    /// A request stopped before its result goes back to an empty field, so it can be sent again.
     func cancel() {
+        if isBusy, let turn = currentTurn, turn.finishedAt == nil, answer == nil, localReading == nil {
+            currentTurn?.note = "Pedido cancelado."; currentTurn?.finishedAt = Date()
+            if !isReadingWiki, prompt.isEmpty { prompt = turn.request }
+        }
         requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false; isNavigating = false
         streamingText = nil
     }
 
+    /// Ends the conversation: nothing of it stays after locking or leaving.
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
-        requestContext = nil
+        requestContext = nil; turns = []; currentTurn = nil
+        answerPatientName = nil; answerPatientID = nil
         clearPreparation()
+    }
+
+    /// The live turn becomes read-only history and a new one starts with this request.
+    private func beginTurn(request: String, context: AssistantRequestContext?) {
+        if var previous = currentTurn {
+            previous.answer = answer; previous.answerPatientName = answer == nil ? nil : answerPatientName
+            previous.reading = localReading
+            if !candidates.isEmpty || documentPatient != nil {
+                previous.message = nil
+                previous.note = previous.note ?? "Pedido não concluído."
+            } else {
+                previous.message = message
+            }
+            if previous.finishedAt == nil { previous.finishedAt = Date() }
+            turns.append(previous)
+            if turns.count > Self.turnLimit { turns.removeFirst(turns.count - Self.turnLimit) }
+        }
+        message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil
+        answerPatientName = nil; answerPatientID = nil
+        requestContext = context
+        clearPreparation()
+        currentTurn = AssistantTurn(request: request, context: context, startedAt: Date())
+    }
+
+    private func finishTurn() {
+        if currentTurn?.finishedAt == nil { currentTurn?.finishedAt = Date() }
     }
 
     /// Late text from an earlier request never reaches the panel.

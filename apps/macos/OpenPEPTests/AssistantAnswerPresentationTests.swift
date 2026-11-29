@@ -18,6 +18,26 @@ struct AssistantAnswerPresentationTests {
         #expect(answer.citedSourceNumbers == [2])
     }
 
+    @Test func paragraphsKeepBoldAndCodeButNotItalicOrLinks() throws {
+        let input = ":::writing{variant=\"standard\"}\n**Creatinina:** 1,0 mg/dL [F1].\nUse `TFG` com cautela.\n\n- *Ureia:* 35 mg/dL [F2].\n[portal](https://example.invalid) sem link.\n:::"
+        let paragraphs = AssistantAnswerPresentation.paragraphs(input)
+        #expect(paragraphs.map { String($0.characters) } == [
+            "Creatinina: 1,0 mg/dL.\nUse TFG com cautela.", "• Ureia: 35 mg/dL.\nportal sem link."])
+        let first = try #require(paragraphs.first), second = try #require(paragraphs.last)
+        let bold = first.runs.first { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+        #expect(bold.map { String(first[$0.range].characters) } == "Creatinina:")
+        let code = first.runs.first { $0.inlinePresentationIntent?.contains(.code) == true }
+        #expect(code.map { String(first[$0.range].characters) } == "TFG")
+        #expect(!second.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true })
+        #expect(!(paragraphs.flatMap { Array($0.runs) }).contains { $0.link != nil })
+    }
+
+    @Test func clinicalValuesSurviveInlineFormatting() {
+        let values = "PA 130/85 mmHg; creatinina 1,0 mg/dL; razão 3:1; PCR <5 mg/L; leucócitos 2*10^9/L; cod_interno_a_b."
+        #expect(AssistantAnswerPresentation.paragraphs(values).map { String($0.characters) } == [values])
+        #expect(AssistantAnswerPresentation.previewParagraphs("Pressão **130/85").map { String($0.characters) } == ["Pressão"])
+    }
+
     @Test func providerLayoutDirectivesAreRemoved() {
         let input = ":::writing{variant=\"standard\"}\nResumo sintético: creatinina 1,0 mg/dL [F1].\n:::"
         #expect(AssistantAnswerPresentation.plainText(input) == "Resumo sintético: creatinina 1,0 mg/dL.")

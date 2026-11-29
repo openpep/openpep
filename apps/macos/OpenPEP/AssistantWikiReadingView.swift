@@ -15,44 +15,42 @@ struct AssistantWikiReadingView: View {
             if source != nil {
                 Button("Voltar à wiki e IPS", systemImage: "chevron.left") { source = nil }
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let source {
-                        Text(source.title).font(.headline)
-                        Text(source.displayDate + " · " + source.status).font(.caption).foregroundStyle(.secondary)
-                        ClinicalFormattedText(text: source.text).textSelection(.enabled)
-                    } else {
-                        Text("Consulta local · fontes conferidas ao abrir").font(.caption).foregroundStyle(.secondary)
-                        Text(freshnessText).font(.callout)
-                        ForEach(Array(snapshot.wikiParagraphs.enumerated()), id: \.offset) { _, paragraph in
-                            if !paragraph.title.isEmpty { Text(paragraph.title).font(.headline) }
-                            ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(paragraph.text))
-                        }
-                        Divider()
-                        Text("Dados revisados para IPS").font(.headline)
-                        if let issue = snapshot.reviewsIssue { Text(issue).font(.callout) }
-                        if !snapshot.outdatedAcceptedIDs.isEmpty {
-                            Text("\(snapshot.outdatedAcceptedIDs.count) revisões aguardam fontes atuais e ficaram fora desta leitura.")
-                                .font(.callout)
-                        }
-                        if snapshot.acceptedIPS.isEmpty {
-                            Text("Nenhum dado revisado elegível neste recorte.").foregroundStyle(.secondary)
-                        }
-                        ForEach(snapshot.acceptedIPS, id: \.fact.id) { item in
-                            if snapshot.conflictingAcceptedIDs.contains(item.fact.id) {
-                                Label("Dados divergentes: conferir fontes", systemImage: "exclamationmark.triangle")
-                            }
-                            ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(PatientWikiExport.factDescription(item.fact, note: item.note)))
-                        }
-                        Text("Ausência na wiki ou no IPS não significa ausência no prontuário. A síntese é derivada de IA; revisão e atualidade das fontes não confirmam a situação clínica atual.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(snapshot.exclusions.description).font(.caption).foregroundStyle(.secondary)
-                        if !snapshot.entries.isEmpty {
-                            DisclosureGroup("Ver fontes", isExpanded: $showsSources) { sources }
-                        }
+            VStack(alignment: .leading, spacing: 12) {
+                if let source {
+                    Text(source.title).font(.headline)
+                    Text(source.displayDate + " · " + source.status).font(.caption).foregroundStyle(.secondary)
+                    ClinicalFormattedText(text: source.text).textSelection(.enabled)
+                } else {
+                    Text("Consulta local · fontes conferidas ao abrir").font(.caption).foregroundStyle(.secondary)
+                    Text(freshnessText).font(.callout)
+                    ForEach(Array(snapshot.wikiParagraphs.enumerated()), id: \.offset) { _, paragraph in
+                        if !paragraph.title.isEmpty { Text(paragraph.title).font(.headline) }
+                        ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(paragraph.text))
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
-            }.frame(height: 300)
+                    Divider()
+                    Text("Dados revisados para IPS").font(.headline)
+                    if let issue = snapshot.reviewsIssue { Text(issue).font(.callout) }
+                    if !snapshot.outdatedAcceptedIDs.isEmpty {
+                        Text("\(snapshot.outdatedAcceptedIDs.count) revisões aguardam fontes atuais e ficaram fora desta leitura.")
+                            .font(.callout)
+                    }
+                    if snapshot.acceptedIPS.isEmpty {
+                        Text("Nenhum dado revisado elegível neste recorte.").foregroundStyle(.secondary)
+                    }
+                    ForEach(snapshot.acceptedIPS, id: \.fact.id) { item in
+                        if snapshot.conflictingAcceptedIDs.contains(item.fact.id) {
+                            Label("Dados divergentes: conferir fontes", systemImage: "exclamationmark.triangle")
+                        }
+                        ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(PatientWikiExport.factDescription(item.fact, note: item.note)))
+                    }
+                    Text("Ausência na wiki ou no IPS não significa ausência no prontuário. A síntese é derivada de IA; revisão e atualidade das fontes não confirmam a situação clínica atual.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(snapshot.exclusions.description).font(.caption).foregroundStyle(.secondary)
+                    if !snapshot.entries.isEmpty {
+                        DisclosureGroup("Ver fontes", isExpanded: $showsSources) { sources }
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
