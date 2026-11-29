@@ -346,6 +346,14 @@ struct ContentView: View {
         }
         _didAttemptVaultRestore = State(initialValue: true)
     }
+    init(previewVault: VaultSummary, previewPatientID: String?, previewExpandedPatientID: String? = nil,
+         previewAssistantOpen: Bool) {
+        self.init(previewVault: previewVault, previewPatientID: previewPatientID,
+                  previewExpandedPatientID: previewExpandedPatientID)
+        let controller = AssistantPanelController()
+        if previewAssistantOpen { controller.show(submit: {}) }
+        _assistant = State(initialValue: controller)
+    }
     init(previewVault: VaultSummary, previewEncounterPatientID: String, previewEncounterID: String) {
         self.init(previewVault: previewVault, previewPatientID: nil)
         _selection = State(initialValue: .encounter(patientID: previewEncounterPatientID, encounterID: previewEncounterID))
@@ -368,7 +376,12 @@ struct ContentView: View {
         NavigationSplitView {
             sidebar
         } detail: {
+            // A fixed-width trailing band, not SwiftUI's inspector: the inspector's split-view
+            // column renegotiates its size and loops AppKit's constraint passes until it crashes.
             detail
+                .safeAreaInset(edge: .trailing, spacing: 0) {
+                    if assistant.isPresented { assistantSidePanel }
+                }
         }
         .frame(minWidth: 820, minHeight: 560)
         .background {
@@ -435,24 +448,27 @@ struct ContentView: View {
             }
         }
         .background(AssistantWindowAnchor(controller: assistant).frame(width: 0, height: 0))
-        .focusedSceneValue(\.openPEPAssistant, showAssistant)
-        .onChange(of: assistantTextEnabled) { assistant.close(restoreFocus: false) }
-        .onChange(of: assistantVoiceEnabled) { assistant.close(restoreFocus: false) }
+        .focusedSceneValue(\.openPEPAssistant, toggleAssistant)
+        .onChange(of: assistantTextEnabled) { assistant.cancelRequests() }
+        .onChange(of: assistantVoiceEnabled) { assistant.cancelRequests() }
+        .onChange(of: assistantContextPatientID, initial: true) { _, patientID in
+            assistant.setContext(patientID: patientID)
+        }
         .onChange(of: transcriptionSession.isRecording) { _, recording in
             if recording { AssistantVoiceSession.suspendForClinicalCapture() }
         }
         .onChange(of: transcriptionSession.isStartingRecording) { _, starting in
             if starting { AssistantVoiceSession.suspendForClinicalCapture() }
         }
-        .onChange(of: assistantEnabled) { assistant.close(restoreFocus: false) }
-        .onChange(of: assistantModel) { assistant.close(restoreFocus: false) }
+        .onChange(of: assistantEnabled) { assistant.cancelRequests() }
+        .onChange(of: assistantModel) { assistant.cancelRequests() }
         .preferredColorScheme(appearancePreference.colorScheme)
         .focusedSceneValue(\.openPEPSettings) {
             requestNavigation(to: .settings)
         }
         .onChange(of: summary, initial: true) { oldSummary, newSummary in
             if oldSummary?.url != newSummary?.url || oldSummary?.manifest.vaultID != newSummary?.manifest.vaultID {
-                assistant.close(restoreFocus: false)
+                assistant.resetAll()
                 assistantPatientFilter = nil
                 transcriptionSession.shutdown()
                 patientImportReceipts = [:]
@@ -478,7 +494,6 @@ struct ContentView: View {
             if let filter = assistantPatientFilter, query != filter.query { assistantPatientFilter = nil }
         }
         .onChange(of: selection) { _, newSelection in
-            assistant.close(restoreFocus: false)
             loadDraft(for: newSelection)
             prepareProgressiveSessionForSelection()
         }
@@ -495,9 +510,9 @@ struct ContentView: View {
                 .help("Wiki do paciente · ⌘⇧J")
                 .keyboardShortcut("j", modifiers: [.command, .shift])
                 .disabled(summary == nil)
-                Button(action: showAssistant) {
+                Button(action: toggleAssistant) {
                     Label("Assistente", systemImage: "sparkles")
-                }.help("Assistente · ⌘J")
+                }.help("Mostrar ou ocultar o assistente · ⌘J")
                 Button(action: requestBack) {
                     Label("Voltar", systemImage: "chevron.left")
                 }
@@ -521,12 +536,14 @@ struct ContentView: View {
             for: NSWorkspace.sessionDidResignActiveNotification
         )) { _ in
             assistant.close(restoreFocus: false)
+            assistant.resetAll()
             authenticationSession.clear()
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(
             for: NSWorkspace.willSleepNotification
         )) { _ in
             assistant.close(restoreFocus: false)
+            assistant.resetAll()
             authenticationSession.clear()
         }
         // Locking the screen or starting the screen saver also ends the finalization session,
@@ -535,12 +552,14 @@ struct ContentView: View {
             for: Notification.Name("com.apple.screenIsLocked")
         )) { _ in
             assistant.close(restoreFocus: false)
+            assistant.resetAll()
             authenticationSession.clear()
         }
         .onReceive(DistributedNotificationCenter.default().publisher(
             for: Notification.Name("com.apple.screensaver.didstart")
         )) { _ in
             assistant.close(restoreFocus: false)
+            assistant.resetAll()
             authenticationSession.clear()
         }
         .onReceive(NotificationCenter.default.publisher(
@@ -3166,36 +3185,78 @@ struct ContentView: View {
     }
 
     private func showWiki(patientID: String?) {
-        assistant.close(restoreFocus: true)
         guard let vaultID = summary?.manifest.vaultID else { return }
         patientWikiSheet = PatientWikiSheetContext(vaultID: vaultID, patientID: patientID)
+    }
+
+    private func toggleAssistant() {
+        if assistant.isPresented { assistant.close() } else { showAssistant() }
     }
 
     private func showAssistant() { showAssistant(initialPrompt: "", autoSubmit: false) }
 
     private func showAssistant(initialPrompt: String, autoSubmit: Bool, startVoice: Bool = false) {
+        assistant.show(initialPrompt: initialPrompt, autoSubmit: autoSubmit, startVoice: startVoice,
+                       submit: submitAssistantRequest, voicePermitted: assistantVoicePermission())
+    }
+
+    private var assistantSidePanel: some View {
+        HStack(spacing: 0) {
+            Divider()
+            assistantPanelContent.frame(width: 360)
+        }
+        .frame(maxHeight: .infinity)
+        .background(.background)
+    }
+
+    private var assistantPanelContent: some View {
+        AssistantView(session: assistant.session, voice: assistant.voice,
+            contextLabel: summary?.patients.first(where: { $0.patientID == assistantContextPatientID })?.displayName,
+            focusRequest: assistant.focusRequest,
+            startVoice: { assistant.beginVoice(submit: submitAssistantRequest, permitted: assistantVoicePermission()) },
+            submit: submitAssistantRequest,
+            close: { assistant.close() },
+            settings: openAssistantSettings,
+            readWiki: assistantReadWiki)
+    }
+
+    /// Voice is allowed only while the vault and screen it started on are still current.
+    private func assistantVoicePermission() -> () -> Bool {
+        let vaultURL = summary?.url
+        let initialSelection = selection
+        return {
+            assistantEnabled && assistantTextEnabled && assistantVoiceEnabled &&
+                !AssistantVoiceSession.clinicalCaptureActive && self.summary?.url == vaultURL &&
+                self.selection == initialSelection
+        }
+    }
+
+    private func openAssistantSettings() {
+        guard assistant.canNavigate else {
+            assistant.session.showMessage(AssistantIssue.formOpen.localizedDescription)
+            return
+        }
+        requestNavigation(to: .settingsTopic(.aiAssistance))
+    }
+
+    /// The panel stays open across screens, so each request binds its actions to the
+    /// vault, screen and model current when it is sent, not when the panel was opened.
+    private func submitAssistantRequest() {
+        let session = assistant.session
+        guard assistantEnabled, assistantTextEnabled else {
+            session.showMessage(AssistantIssue.unavailable.localizedDescription)
+            return
+        }
+        guard summary?.url != nil else {
+            session.showMessage("Abra um prontuário antes de procurar pacientes.")
+            return
+        }
         let vaultURL = summary?.url
         let vaultID = summary?.manifest.vaultID
         let initialSelection = selection
         let initialModel = assistantModel
         let contextPatientID = assistantContextPatientID
-        let reload: @MainActor () async throws -> VaultSummary = {
-            try Task.checkCancellation()
-            guard self.summary?.url == vaultURL, self.summary?.manifest.vaultID == vaultID,
-                  self.selection == initialSelection, self.assistantContextPatientID == contextPatientID,
-                  let vaultURL, let authorizationURL else {
-                throw AssistantIssue.changed
-            }
-            let loaded = try await Task.detached {
-                let granted = authorizationURL.startAccessingSecurityScopedResource()
-                defer { if granted { authorizationURL.stopAccessingSecurityScopedResource() } }
-                return try VaultReader().open(vaultURL)
-            }.value
-            try Task.checkCancellation()
-            guard self.summary?.url == vaultURL, self.selection == initialSelection,
-                  self.assistantContextPatientID == contextPatientID, loaded.manifest.vaultID == vaultID else { throw AssistantIssue.changed }
-            return loaded
-        }
+        let reload = assistantVaultReload()
         let resolve: AssistantSession.Resolve = { query in
             if query.isEmpty && contextPatientID == nil { throw AssistantIssue.missingPatient }
             let patients = try await reload().patients
@@ -3244,7 +3305,6 @@ struct ContentView: View {
                     .draft.persistedData == encounter.draft.persistedData else { throw AssistantIssue.changed }
             }
             self.summary = current
-            assistant.close(restoreFocus: false)
             if intent.opensHistory, let patient = refreshedMatches.unambiguousPatient, let authorizationURL {
                 patientHistoryContext = PatientHistoryContext(patientID: patient.patientID,
                     patientName: patient.displayName, vaultURL: current.url, authorizationURL: authorizationURL,
@@ -3272,50 +3332,55 @@ struct ContentView: View {
             standaloneDocumentVault = current.url
             standaloneDocumentVaultID = current.manifest.vaultID
             standaloneDocumentInitialBody = body
-            assistant.close(restoreFocus: false)
             standaloneDocumentPatient = fresh
             assistant.owner?.makeKeyAndOrderFront(nil)
         }
-        var readWiki: AssistantSession.ReadWiki?
-        if let patientID = contextPatientID {
-            readWiki = {
-                let current = try await reload()
-                guard let patient = current.patients.first(where: { $0.patientID == patientID }),
-                      !patient.isArchived, let authorizationURL else { throw AssistantIssue.changed }
-                let context = PatientHistoryContext(patientID: patientID, patientName: patient.displayName,
-                    vaultURL: current.url, authorizationURL: authorizationURL, insertionEncounter: nil)
-                let reading = try await Task.detached { try PatientWikiReadingSnapshot.load(context: context) }.value
-                _ = try await reload()
-                try await Task.detached { try reading.revalidate(context: context) }.value
-                try Task.checkCancellation()
-                _ = try await reload()
-                return reading
+        session.submit(interpret: AssistantSession.interpretConfigured,
+                       resolve: resolve, navigate: open, answer: answer, prepare: prepare)
+    }
+
+    /// Reloads the vault for an assistant action and refuses it if the vault, screen or
+    /// patient in context changed since the action was bound.
+    private func assistantVaultReload() -> @MainActor () async throws -> VaultSummary {
+        let vaultURL = summary?.url
+        let vaultID = summary?.manifest.vaultID
+        let initialSelection = selection
+        let contextPatientID = assistantContextPatientID
+        return {
+            try Task.checkCancellation()
+            guard self.summary?.url == vaultURL, self.summary?.manifest.vaultID == vaultID,
+                  self.selection == initialSelection, self.assistantContextPatientID == contextPatientID,
+                  let vaultURL, let authorizationURL else {
+                throw AssistantIssue.changed
             }
+            let loaded = try await Task.detached {
+                let granted = authorizationURL.startAccessingSecurityScopedResource()
+                defer { if granted { authorizationURL.stopAccessingSecurityScopedResource() } }
+                return try VaultReader().open(vaultURL)
+            }.value
+            try Task.checkCancellation()
+            guard self.summary?.url == vaultURL, self.selection == initialSelection,
+                  self.assistantContextPatientID == contextPatientID, loaded.manifest.vaultID == vaultID else { throw AssistantIssue.changed }
+            return loaded
         }
-        let ordinaryNavigation: (AppSelection) -> Void = { destination in
-            guard assistant.canNavigate else {
-                assistant.session.showMessage(AssistantIssue.formOpen.localizedDescription)
-                return
-            }
-            assistant.close()
-            requestNavigation(to: destination)
+    }
+
+    private var assistantReadWiki: AssistantSession.ReadWiki? {
+        guard let patientID = assistantContextPatientID else { return nil }
+        let reload = assistantVaultReload()
+        return {
+            let current = try await reload()
+            guard let patient = current.patients.first(where: { $0.patientID == patientID }),
+                  !patient.isArchived, let authorizationURL else { throw AssistantIssue.changed }
+            let context = PatientHistoryContext(patientID: patientID, patientName: patient.displayName,
+                vaultURL: current.url, authorizationURL: authorizationURL, insertionEncounter: nil)
+            let reading = try await Task.detached { try PatientWikiReadingSnapshot.load(context: context) }.value
+            _ = try await reload()
+            try await Task.detached { try reading.revalidate(context: context) }.value
+            try Task.checkCancellation()
+            _ = try await reload()
+            return reading
         }
-        assistant.show(contextLabel: summary?.patients.first(where: { $0.patientID == contextPatientID })?.displayName, initialPrompt: initialPrompt, autoSubmit: autoSubmit, startVoice: startVoice, submit: {
-            guard assistantEnabled, assistantTextEnabled else {
-                assistant.session.showMessage(AssistantIssue.unavailable.localizedDescription)
-                return
-            }
-            guard vaultURL != nil else {
-                assistant.session.showMessage("Abra um prontuário antes de procurar pacientes.")
-                return
-            }
-            assistant.session.submit(interpret: AssistantSession.interpretConfigured,
-                                     resolve: resolve, navigate: open, answer: answer, prepare: prepare)
-        }, settings: { ordinaryNavigation(.settingsTopic(.aiAssistance)) }, readWiki: readWiki, voicePermitted: {
-            assistantEnabled && assistantTextEnabled && assistantVoiceEnabled &&
-                !AssistantVoiceSession.clinicalCaptureActive && self.summary?.url == vaultURL &&
-                self.selection == initialSelection
-        })
     }
 
     private func requestNavigation(to destination: AppSelection) {
