@@ -38,7 +38,7 @@ struct OpenPEPApp: App {
         }
         .commands {
             CommandGroup(after: .textEditing) {
-                Button("Assistente…") { openAssistant?() }
+                Button("Assistente") { openAssistant?() }
                     .keyboardShortcut("j", modifiers: .command)
                     .disabled(openAssistant == nil)
             }

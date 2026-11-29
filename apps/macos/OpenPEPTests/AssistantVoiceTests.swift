@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import OpenPEP
 
@@ -189,12 +190,83 @@ import Testing
         defer { controller.close(restoreFocus: false); window.orderOut(nil) }
         var submitted: [String] = []
         controller.show(initialPrompt: "Busque", startVoice: true,
-                        submit: { submitted.append(controller.session.prompt) }, settings: {})
+                        submit: { submitted.append(controller.session.prompt) })
         try await until { controller.voice.state == .listening }
         #expect(controller.isPresented && submitted.isEmpty && controller.voice.preview == "Busque")
         recognizer.emit?(.final(text: "Ana Fictícia", startSeconds: 0, endSeconds: 1))
         try await until { !submitted.isEmpty }
         #expect(submitted == ["Busque Ana Fictícia"])
+    }
+
+    /// Reproduces the Home microphone opening the side panel in a real split-view window.
+    /// The inspector's content must settle its size instead of re-invalidating constraints.
+    @Test func sidePanelOpenedListeningSettlesItsLayout() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let controller = AssistantPanelController(voice: make(mic, recognizer, endOfTurn: .seconds(5)))
+        let suite = "assistant-inspector-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for key in [AITextSettings.enabledKey, AITextSettings.assistantEnabledKey, AITextSettings.assistantVoiceEnabledKey] {
+            defaults.set(true, forKey: key)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 900, height: 620),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentViewController = NSHostingController(rootView: InspectorHost(controller: controller)
+            .defaultAppStorage(defaults))
+        window.makeKeyAndOrderFront(nil)
+        controller.owner = window
+        defer { controller.close(restoreFocus: false); window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(200))
+
+        controller.show(initialPrompt: "Busque", startVoice: true, submit: {})
+        try await until { controller.voice.state == .listening }
+        for words in ["Ana", "Ana Fictícia", "Ana Fictícia de quarenta e um anos e retorno de azia noturna"] {
+            recognizer.emit?(.partial(text: words))
+            try await Task.sleep(for: .milliseconds(80))
+            window.layoutIfNeeded()
+        }
+        window.setContentSize(NSSize(width: 840, height: 560))
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(controller.isPresented && controller.voice.isActive)
+    }
+
+    private struct InspectorHost: View {
+        let controller: AssistantPanelController
+        var body: some View {
+            // Same arrangement as ContentView: a fixed-width band beside the detail column.
+            NavigationSplitView { Text("Navegação sintética") } detail: {
+                Text("Nota sintética").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .trailing, spacing: 0) {
+                        if controller.isPresented {
+                            HStack(spacing: 0) {
+                                Divider()
+                                AssistantView(session: controller.session, voice: controller.voice,
+                                              contextLabel: "Ana Fictícia", focusRequest: controller.focusRequest,
+                                              startVoice: {}, submit: {}, close: { controller.close() }, settings: {})
+                                    .frame(width: 360)
+                            }
+                        }
+                    }
+            }
+            .frame(minWidth: 820, minHeight: 560)
+        }
+    }
+
+    @Test func changingPatientStopsDictationBeforeItReachesTheOtherPatient() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let controller = AssistantPanelController(voice: make(mic, recognizer, endOfTurn: .milliseconds(60)))
+        defer { controller.close(restoreFocus: false) }
+        controller.setContext(patientID: "pat_sintetico_a")
+        var submitted: [String] = []
+        controller.show(startVoice: true, submit: { submitted.append(controller.session.prompt) })
+        try await until { controller.voice.state == .listening }
+        controller.setContext(patientID: "pat_sintetico_b")
+        #expect(!controller.voice.isActive)
+        recognizer.emit?(.final(text: "Ana Fictícia", startSeconds: 0, endSeconds: 1))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(submitted.isEmpty)
+        #expect(controller.session.prompt.isEmpty)
     }
 
     private func make(_ mic: SyntheticAssistantMicrophone, _ recognizer: SyntheticAssistantRecognizer,

@@ -13,7 +13,9 @@ import Testing
     func localReadingAndNoteSurvivePresentation() async throws {
         let snapshot = try syntheticLocalWikiReading()
         for scheme in [ColorScheme.light, .dark] {
-            let session = AssistantSession()
+            // The window's assistant controller drops stale readings, including hidden ones.
+            let controller = AssistantPanelController()
+            let session = controller.session
             session.readWiki { snapshot }
             try await until { session.localReading != nil }
             let note = NSTextView(frame: NSRect(x: 0, y: 0, width: 520, height: 120))

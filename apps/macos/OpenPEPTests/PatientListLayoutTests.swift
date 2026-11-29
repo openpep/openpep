@@ -85,16 +85,20 @@ struct PatientListLayoutTests {
         defer { defaults.removePersistentDomain(forName: defaultsName) }
 
 
-        for (name, width, height, scheme) in [
-            ("half-light", 820.0, 760.0, ColorScheme.light),
-            ("medium-light", 1280.0, 850.0, ColorScheme.light),
-            ("full-light", 1720.0, 980.0, ColorScheme.light),
-            ("half-dark", 820.0, 760.0, ColorScheme.dark),
-            ("full-dark", 1720.0, 980.0, ColorScheme.dark),
+        for (name, width, height, scheme, assistantOpen) in [
+            ("half-light", 820.0, 760.0, ColorScheme.light, false),
+            ("medium-light", 1280.0, 850.0, ColorScheme.light, false),
+            ("full-light", 1720.0, 980.0, ColorScheme.light, false),
+            ("half-dark", 820.0, 760.0, ColorScheme.dark, false),
+            ("full-dark", 1720.0, 980.0, ColorScheme.dark, false),
+            // The assistant side panel opened in the real window must settle its layout.
+            ("medium-assistant", 1280.0, 850.0, ColorScheme.light, true),
+            ("full-assistant-dark", 1720.0, 980.0, ColorScheme.dark, true),
         ] {
             let root = ContentView(previewVault: refreshedVault,
                                    previewPatientID: throughPatientRoute ? patient.patientID : nil,
-                                   previewExpandedPatientID: throughPatientRoute ? nil : patient.patientID)
+                                   previewExpandedPatientID: throughPatientRoute ? nil : patient.patientID,
+                                   previewAssistantOpen: assistantOpen)
                 .frame(width: width, height: height)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.colorScheme, scheme)

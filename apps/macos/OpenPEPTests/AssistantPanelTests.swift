@@ -2,81 +2,105 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import SwiftUI
 import Testing
 @testable import OpenPEP
 
 @Suite("ASSISTANT-001 native focus and prompt keyboard", .serialized,
        .enabled(if: ProcessInfo.processInfo.environment["OPENPEP_ASSISTANT_UI_TESTS"] == "1"))
 @MainActor struct AssistantPanelTests {
-    @Test func closePreservesDraftSelectionAndUndo() async throws {
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 800, height: 600),
+    /// The panel now shares the clinical window, so the prompt must keep its own undo history
+    /// and hand focus back to the draft when hidden.
+    @Test func promptKeepsItsOwnUndoAndReturnsFocusToDraft() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1000, height: 600),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        let editor = NSTextView(frame: window.contentLayoutRect)
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 560, height: 600))
         editor.isRichText = false; editor.allowsUndo = true
-        window.contentView = editor
+        let controller = AssistantPanelController(); controller.owner = window
+        var submitted = 0
+        let host = NSHostingView(rootView: PanelHost(controller: controller, submit: { submitted += 1 }))
+        host.frame = NSRect(x: 0, y: 0, width: 420, height: 600)
+        let stack = NSStackView(views: [editor, host])
+        stack.orientation = .horizontal; stack.distribution = .fill
+        window.contentView = stack
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        defer { controller.close(restoreFocus: false); window.orderOut(nil) }
+        try await until { window.firstResponder is AssistantPromptEditor.PromptTextView }
+
         window.makeFirstResponder(editor)
         editor.insertText("Rascunho sintético sem quebra", replacementRange: NSRange(location: 0, length: 0))
         editor.setSelectedRange(NSRange(location: 3, length: 5))
-        let text = editor.string, selection = editor.selectedRange(), undo = editor.undoManager
-        let controller = AssistantPanelController(); controller.owner = window
-        defer { controller.close(restoreFocus: false); window.orderOut(nil) }
-        var submitted = 0
-        controller.show(submit: { submitted += 1 }, settings: {})
-        let panel = try #require(window.childWindows?.first as? NSPanel)
-        try await until { panel.firstResponder is NSTextView }
-        // This host is not activated by macOS. Check native responder state;
-        // actual key-window activation and the app-menu shortcut need manual acceptance.
-        #expect(controller.isPresented && panel.canBecomeKey)
-        if !NSApp.isActive { #expect(!controller.canNavigate) }
-        let input = try #require(panel.firstResponder as? NSTextView)
+        let text = editor.string, selection = editor.selectedRange()
+
+        controller.show(submit: { submitted += 1 })
+        try await until { window.firstResponder is AssistantPromptEditor.PromptTextView }
+        let input = try #require(window.firstResponder as? NSTextView)
+        #expect(input.undoManager !== editor.undoManager)
         input.insertText("Busque Ana Fictícia", replacementRange: NSRange(location: 0, length: 0))
-        try sendReturn(to: panel, modifiers: .shift)
+        try sendReturn(to: window, modifiers: .shift)
         #expect(submitted == 0)
         #expect(input.string.contains("\n"))
-        try sendReturn(to: panel)
+        try sendReturn(to: window)
         #expect(submitted == 1)
         #expect(editor.string == text && editor.selectedRange() == selection)
+
         controller.close()
+        #expect(!controller.isPresented)
         #expect(window.firstResponder === editor)
-        #expect(editor.string == text && editor.selectedRange() == selection)
-        #expect(editor.undoManager === undo && editor.undoManager?.canUndo == true)
         editor.undoManager?.undo()
         #expect(editor.string.isEmpty)
+        #expect(input.string.contains("Busque Ana Fictícia"))
     }
 
-    @Test func panelAboveSheetDoesNotAllowNavigation() async throws {
+    @Test func sheetOverWindowKeepsTheRequestButRefusesNavigation() async throws {
         let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 800, height: 600),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
                              styleMask: [.titled], backing: .buffered, defer: false)
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
-        window.beginSheet(sheet, completionHandler: { _ in })
         let controller = AssistantPanelController(); controller.owner = window
-        defer { controller.close(restoreFocus: false); window.endSheet(sheet); sheet.orderOut(nil); window.orderOut(nil) }
-        controller.show(submit: {}, settings: {})
-        let panel = try #require(sheet.childWindows?.first as? NSPanel)
-        try await until { panel.isVisible }
+        defer { controller.session.cancel(); controller.close(restoreFocus: false); window.orderOut(nil) }
+        controller.show(submit: {})
+        #expect(controller.canNavigate)
+        controller.session.prompt = "Busque Ana Fictícia"
+        controller.session.submit(interpret: { _ in
+            try await Task.sleep(for: .seconds(30)); return .unsupported
+        }, resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in })
+        #expect(controller.session.isBusy)
+
+        window.beginSheet(sheet, completionHandler: { _ in })
+        try await until { window.attachedSheet === sheet }
         #expect(controller.isPresented && !controller.canNavigate)
-        #expect(window.attachedSheet === sheet)
+        #expect(controller.session.isBusy && controller.session.prompt == "Busque Ana Fictícia")
+        window.endSheet(sheet); sheet.orderOut(nil)
+        try await until { window.attachedSheet == nil }
+        #expect(controller.canNavigate)
     }
 
-    @Test func homePromptSubmitsOnceWithoutTypingInDraft() throws {
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 800, height: 600),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        let draft = NSTextView(frame: window.contentLayoutRect)
-        draft.string = "Rascunho sintético preservado"
-        window.contentView = draft; window.orderFront(nil)
-        let controller = AssistantPanelController(); controller.owner = window
-        defer { controller.close(restoreFocus: false); window.orderOut(nil) }
+    @Test func homeRequestsApplyEvenWhenThePanelIsOpen() throws {
+        let controller = AssistantPanelController()
         var submitted: [String] = []
         controller.show(initialPrompt: "Busque Ana Fictícia", autoSubmit: true,
-                        submit: { submitted.append(controller.session.prompt) }, settings: {})
+                        submit: { submitted.append(controller.session.prompt) })
         #expect(submitted == ["Busque Ana Fictícia"])
-        #expect(draft.string == "Rascunho sintético preservado")
-        controller.show(submit: { submitted.append("unexpected") }, settings: {})
+        controller.show(submit: { submitted.append("unexpected") })
         #expect(submitted.count == 1)
+        #expect(controller.session.prompt == "Busque Ana Fictícia")
+        controller.show(initialPrompt: "Busque Bia Fictícia", autoSubmit: true,
+                        submit: { submitted.append(controller.session.prompt) })
+        #expect(submitted == ["Busque Ana Fictícia", "Busque Bia Fictícia"])
+        controller.close(restoreFocus: false)
+    }
+
+    private struct PanelHost: View {
+        let controller: AssistantPanelController
+        let submit: () -> Void
+        var body: some View {
+            AssistantView(session: controller.session, voice: controller.voice, contextLabel: nil,
+                          focusRequest: controller.focusRequest, startVoice: {}, submit: submit,
+                          close: { controller.close() }, settings: {})
+        }
     }
 
     private func sendReturn(to window: NSWindow, modifiers: NSEvent.ModifierFlags = []) throws {
@@ -89,5 +113,119 @@ import Testing
         let deadline = ContinuousClock.now.advanced(by: .seconds(2))
         while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         #expect(condition())
+    }
+}
+
+@Suite("ASSISTANT-003 persistent side panel state")
+@MainActor struct AssistantPanelStateTests {
+    @Test func hidingAndShowingKeepsTheSession() {
+        let controller = AssistantPanelController()
+        controller.show(submit: {})
+        controller.session.prompt = "Busque Ana Fictícia"
+        controller.session.showMessage("Resposta sintética")
+        controller.close(restoreFocus: false)
+        #expect(!controller.isPresented)
+        controller.show(submit: {})
+        #expect(controller.session.prompt == "Busque Ana Fictícia")
+        #expect(controller.session.message == "Resposta sintética")
+    }
+
+    @Test func oneSessionLastsAcrossPatientsAndHome() {
+        let controller = AssistantPanelController()
+        controller.session.prompt = "Pedido no Início"
+        controller.setContext(patientID: "pat_sintetico_a")
+        #expect(controller.session.prompt == "Pedido no Início")
+        controller.setContext(patientID: "pat_sintetico_b")
+        controller.setContext(patientID: nil)
+        #expect(controller.session.prompt == "Pedido no Início")
+    }
+
+    @Test func anAnswerKeepsThePatientItWasSentWith() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        controller.setContext(patientID: ana.patientID)
+        controller.session.prompt = "Resuma este paciente"
+        controller.session.submit(interpret: { _ in .askPatient("") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _ in syntheticAssistantAnswer() },
+            context: .init(patientID: ana.patientID, patientName: ana.displayName))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.session.isBusy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        controller.setContext(patientID: "pat_sintetico_b")
+        #expect(controller.session.answer != nil)
+        #expect(controller.session.answerPatientID == ana.patientID)
+        #expect(controller.session.answerPatientName == "Ana Fictícia")
+        #expect(controller.session.requestContext == .init(patientID: ana.patientID, patientName: "Ana Fictícia"))
+        #expect(controller.session.answerIsAboutAnotherPatient(screenPatientID: "pat_sintetico_b"))
+        #expect(!controller.session.answerIsAboutAnotherPatient(screenPatientID: ana.patientID))
+        // Home has no screen patient: an answer about a named patient is not a mismatch.
+        #expect(!controller.session.answerIsAboutAnotherPatient(screenPatientID: nil))
+        controller.session.prompt = "Outra pergunta"
+        #expect(controller.session.answer == nil && controller.session.requestContext == nil)
+    }
+
+    @Test func changingPatientCancelsARequestStillRunning() async throws {
+        let controller = AssistantPanelController()
+        controller.setContext(patientID: "pat_sintetico_a")
+        var answered = false
+        controller.session.prompt = "Como está a pressão?"
+        controller.session.submit(interpret: { _ in
+            try await Task.sleep(for: .seconds(30)); return .askPatient("")
+        }, resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _ in answered = true; return syntheticAssistantAnswer() })
+        #expect(controller.session.isBusy)
+        controller.setContext(patientID: "pat_sintetico_b")
+        #expect(!controller.session.isBusy && !answered)
+        #expect(controller.session.prompt == "Como está a pressão?")
+        #expect(controller.session.message?.contains("paciente da tela mudou") == true)
+    }
+
+    @Test func theAssistantsOwnNavigationIsNotCancelledByTheNewScreenPatient() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        var navigated = false
+        controller.session.prompt = "Abra Ana Fictícia"
+        controller.session.submit(interpret: { _ in .openPatient("Ana Fictícia") },
+            resolve: { _ in .init(patients: [ana], approximate: false) },
+            navigate: { _, _ in
+                controller.setContext(patientID: ana.patientID)
+                try await Task.sleep(for: .milliseconds(20))
+                navigated = true
+            })
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.session.isBusy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(navigated)
+        #expect(controller.session.message == nil)
+    }
+
+    @Test func settingChangesCancelWorkButKeepThePrompt() {
+        let controller = AssistantPanelController()
+        controller.session.prompt = "Busque Ana Fictícia"
+        controller.session.submit(interpret: { _ in
+            try await Task.sleep(for: .seconds(30)); return .unsupported
+        }, resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in })
+        controller.cancelRequests()
+        #expect(!controller.session.isBusy)
+        #expect(controller.session.prompt == "Busque Ana Fictícia")
+    }
+
+    @Test func anotherVaultDiscardsEverySession() {
+        let controller = AssistantPanelController()
+        controller.setContext(patientID: "pat_sintetico_a")
+        controller.session.prompt = "Pergunta sobre A"
+        controller.setContext(patientID: nil)
+        controller.session.prompt = "Pedido no Início"
+        controller.resetAll()
+        #expect(controller.session.prompt.isEmpty)
+        controller.setContext(patientID: "pat_sintetico_a")
+        #expect(controller.session.prompt.isEmpty)
+    }
+
+    private func syntheticPanelPatient(_ id: String, _ name: String) -> PatientSummary {
+        let record = PatientRecord(schema: "openpep/patient@1", patientID: id, status: .active,
+            fullName: name, preferredName: nil, birthDate: "2000-01-01", contacts: [], identifiers: [], alerts: [],
+            createdAt: "2026-09-09T00:00:00Z", updatedAt: "2026-09-09T00:00:00Z", archivedAt: nil, extensions: [:])
+        return PatientSummary(patientID: id, url: URL(fileURLWithPath: "/synthetic/" + id),
+                              record: record, rawAssets: [], encounters: [])
     }
 }
