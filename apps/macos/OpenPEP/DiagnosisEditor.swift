@@ -21,6 +21,11 @@ enum BundledDiagnosisCatalog {
 enum ConsultationDiagnoses {
     /// Explicit codes only; never infer a diagnosis from symptom wording.
     static func suggestions(body: String, patient: PatientSummary?) -> [ConsultationFieldItem] {
+        unique(cited(in: body) + previous(for: patient))
+    }
+
+    /// CID-10 codes written in the note text itself.
+    static func cited(in body: String) -> [ConsultationFieldItem] {
         var result: [ConsultationFieldItem] = []
         let text = (try? LinearConsultationPage(body: body).consultation) ?? body
         if let regex = try? NSRegularExpression(pattern: #"(?i)\b[A-Z][0-9]{2}(?:\.?[0-9])?\b"#),
@@ -33,13 +38,23 @@ enum ConsultationDiagnoses {
                 }
             }
         }
+        return unique(result)
+    }
+
+    /// Diagnoses recorded in this patient's finalized consultations, most recent first.
+    static func previous(for patient: PatientSummary?) -> [ConsultationFieldItem] {
+        var result: [ConsultationFieldItem] = []
         for encounter in (patient?.encounters ?? []).sorted(by: { $0.metadata.startedAt > $1.metadata.startedAt }) {
             guard case let .verified(finalization) = encounter.finalizationStatus,
                   let fields = try? ConsultationFields.read(from: finalization.finalNote.body) else { continue }
             result += fields.items.filter { $0.kind == .diagnosis && BundledDiagnosisCatalog.codes.contains(BundledDiagnosisCatalog.normalizedCode($0[.code])) }
         }
+        return unique(result)
+    }
+
+    private static func unique(_ items: [ConsultationFieldItem]) -> [ConsultationFieldItem] {
         var seen = Set<String>()
-        return result.filter { seen.insert(BundledDiagnosisCatalog.normalizedCode($0[.code])).inserted }
+        return items.filter { seen.insert(BundledDiagnosisCatalog.normalizedCode($0[.code])).inserted }
     }
 
     /// Most recent explicit observation wins, including an unchecked chronic checkbox.
@@ -91,33 +106,34 @@ struct DiagnosisEditor: View {
         return ((try? BundledDiagnosisCatalog.result.get().search(query)) ?? [])
             .filter { !selected.contains(BundledDiagnosisCatalog.normalizedCode($0.code)) }
     }
+    private func notIncluded(_ items: [ConsultationFieldItem]) -> [ConsultationFieldItem] {
+        let selected = Set(diagnoses.map { BundledDiagnosisCatalog.normalizedCode($0[.code]) })
+        return items.filter { !selected.contains(BundledDiagnosisCatalog.normalizedCode($0[.code])) }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("Diagnósticos").font(.headline)
+                if diagnoses.isEmpty && !showsSearch {
+                    Text("Nenhum nesta consulta").font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button(showsSearch ? "Concluir" : "Adicionar", systemImage: showsSearch ? "checkmark" : "plus") {
                     showsSearch.toggle()
                     searchFocused = showsSearch
+                    if !showsSearch { query = "" }
                 }.buttonStyle(.borderless)
             }
-            let suggestions = ConsultationDiagnoses.suggestions(body: bodyText, patient: previousPatient)
-                .filter { item in !diagnoses.contains { BundledDiagnosisCatalog.normalizedCode($0[.code]) == BundledDiagnosisCatalog.normalizedCode(item[.code]) } }
-            if !suggestions.isEmpty {
-                Menu("Do rascunho e de consultas anteriores", systemImage: "clock.arrow.circlepath") {
-                    ForEach(Array(suggestions.enumerated()), id: \.offset) { _, item in
-                        Button(item[.code] + " · " + item[.title]) {
-                            edit { $0.append(item) }
-                        }
-                    }
-                }
-            }
             if !diagnoses.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(diagnoses.enumerated()), id: \.offset) { index, item in
+                        if index > 0 { Divider() }
                         diagnosisCard(item, index: index)
                     }
                 }
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
             }
             if showsSearch {
             VStack(alignment: .leading, spacing: 8) {
@@ -142,12 +158,41 @@ struct DiagnosisEditor: View {
                     .help("Crônicos de consultas finalizadas são recuperados automaticamente. Desmarque Crônico quando deixar de se aplicar. A edição histórica não inclui códigos posteriores a 2008.")
             }
             }
+            let cited = notIncluded(ConsultationDiagnoses.cited(in: bodyText))
+            if !cited.isEmpty { suggestionGroup("Citados na nota", items: cited) }
+            let citedCodes = Set(cited.map { BundledDiagnosisCatalog.normalizedCode($0[.code]) })
+            let previous = notIncluded(ConsultationDiagnoses.previous(for: previousPatient))
+                .filter { !citedCodes.contains(BundledDiagnosisCatalog.normalizedCode($0[.code])) }
+            if !previous.isEmpty { suggestionGroup("De consultas anteriores", items: Array(previous.prefix(8))) }
             if case .failure = BundledDiagnosisCatalog.result {
                 Label("O catálogo CID-10 não pôde ser carregado. Reabra ou reinstale o app.", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
             }
             if let error { Text(error).foregroundStyle(.red) }
         }
-        .onAppear { if diagnoses.isEmpty { showsSearch = true } }
+    }
+
+    /// Diagnoses the doctor can bring in with one click; nothing is added on its own.
+    private func suggestionGroup(_ title: String, items: [ConsultationFieldItem]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            WrappingRow(spacing: 6) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    Button { edit { $0.append(item) } } label: {
+                        HStack(spacing: 6) {
+                            Text(item[.code]).font(.callout.monospaced().weight(.semibold))
+                            Text(item[.title]).font(.callout).lineLimit(1)
+                            Image(systemName: "plus").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.quaternary.opacity(0.6), in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(item[.title])
+                    .accessibilityLabel("Adicionar diagnóstico \(item[.code]), \(item[.title])")
+                }
+            }
+        }
     }
 
     private func diagnosisCard(_ item: ConsultationFieldItem, index: Int) -> some View {
@@ -187,8 +232,6 @@ struct DiagnosisEditor: View {
             }
 
         }.padding(10)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
     }
 
     private var searchResults: some View {
@@ -240,4 +283,33 @@ struct DiagnosisEditor: View {
         edit { if $0.indices.contains(index) { transform(&$0[index]) } }
     }
     private func remove(_ index: Int) { edit { if $0.indices.contains(index) { $0.remove(at: index) } } }
+}
+
+/// Lays children left to right and wraps to the next line when the width runs out.
+struct WrappingRow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.init(width: width, height: nil))
+            if x > 0, x + size.width > width { x = 0; y += lineHeight + spacing; lineHeight = 0 }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.init(width: bounds.width, height: nil))
+            if x > bounds.minX, x + size.width > bounds.maxX { x = bounds.minX; y += lineHeight + spacing; lineHeight = 0 }
+            subview.place(at: CGPoint(x: x, y: y), proposal: .init(width: min(size.width, bounds.width), height: size.height))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+    }
 }

@@ -199,6 +199,8 @@ extension DocumentWorkflowTests {
         let suggestions = ConsultationDiagnoses.suggestions(body: "CID J00. Tosse sem outro diagnóstico definido.", patient: nil)
         #expect(suggestions.map { $0[.code] } == ["J00"])
         #expect(ConsultationDiagnoses.suggestions(body: "Paciente com tosse", patient: nil).isEmpty)
+        #expect(ConsultationDiagnoses.cited(in: "CID J00 e depois J00 de novo; K21.9.").map { $0[.code] } == ["J00", "K21.9"])
+        #expect(ConsultationDiagnoses.previous(for: nil).isEmpty)
     }
 
     @Test func resendPreservesBytesReissueCreatesNewDateAndCertificateCannotReissue() throws {
