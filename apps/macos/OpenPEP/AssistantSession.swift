@@ -139,14 +139,24 @@ enum AssistantIssue: LocalizedError {
     }
 }
 
+/// The patient on screen when a request was sent. It goes with that request only, so a
+/// later change of screen never makes an earlier result look like it is about someone else.
+struct AssistantRequestContext: Equatable, Sendable {
+    let patientID: String?
+    let patientName: String?
+}
+
 /// A single ephemeral interaction. Closures keep navigation and local data in the owning window.
 @MainActor @Observable
 final class AssistantSession {
     var prompt = "" {
-        didSet { if prompt != oldValue { cancel(); message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; clearPreparation() } }
+        didSet { if prompt != oldValue { cancel(); message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; requestContext = nil; clearPreparation() } }
     }
     private(set) var answer: PatientAIAnswer?
     private(set) var answerPatientName: String?
+    private(set) var answerPatientID: String?
+    /// The screen context of the request whose result is shown.
+    private(set) var requestContext: AssistantRequestContext?
     private(set) var localReading: PatientWikiReadingSnapshot?
     private(set) var isReadingWiki = false
     var source: PatientHistoryEntry?
@@ -162,6 +172,8 @@ final class AssistantSession {
         documentPatient != nil && AssistantDocumentDraft(title: documentTitle, text: documentText).isComplete
     }
     private(set) var isBusy = false
+    /// The request is applying its own navigation, which may change the screen patient.
+    private(set) var isNavigating = false
     private(set) var message: String?
     private var requestID = UUID()
     private var task: Task<Void, Never>?
@@ -185,7 +197,8 @@ final class AssistantSession {
         return try AssistantIntent.decode(response.text)
     }
 
-    func submit(interpret: @escaping Interpret, resolve: @escaping Resolve, navigate: @escaping Navigate, answer: Answer? = nil, prepare: Prepare? = nil) {
+    func submit(interpret: @escaping Interpret, resolve: @escaping Resolve, navigate: @escaping Navigate, answer: Answer? = nil, prepare: Prepare? = nil,
+                context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         let input = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
@@ -196,12 +209,13 @@ final class AssistantSession {
         cancel()
         message = nil
         self.answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = answer
+        requestContext = context
         clearPreparation(); preparationRequest = prepare
         isBusy = true
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.task = nil } }
+            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.task = nil } }
             do {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
@@ -227,13 +241,14 @@ final class AssistantSession {
                     if let patient = matches.unambiguousPatient {
                         let result = try await answer(input, patient)
                         guard self.isCurrent(id) else { return }
-                        self.answerPatientName = patient.displayName; self.answer = result
+                        self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID; self.answer = result
                     } else {
                         self.candidates = matches.patients
                         self.pendingQuestion = input
                         self.message = "Escolha o paciente para responder à pergunta."
                     }
                 } else {
+                    self.isNavigating = true
                     try await navigate(intent, matches)
                 }
             } catch is CancellationError {
@@ -260,7 +275,8 @@ final class AssistantSession {
             do {
                 let result = try await answerRequest(question, patient)
                 guard self.isCurrent(id) else { return }
-                self.answerPatientName = patient.displayName; self.answer = result; self.candidates = []; self.pendingQuestion = nil
+                self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID; self.answer = result
+                self.candidates = []; self.pendingQuestion = nil
             } catch {
                 if self.isCurrent(id) { self.message = error.localizedDescription }
             }
@@ -290,10 +306,10 @@ final class AssistantSession {
     }
 
     /// The local reading action never invokes the interpreter or a text provider.
-    func readWiki(using read: @escaping ReadWiki) {
+    func readWiki(using read: @escaping ReadWiki, context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         cancel(); clearPreparation()
-        answer = nil; source = nil; localReading = nil; candidates = []; pendingQuestion = nil
+        answer = nil; source = nil; localReading = nil; candidates = []; pendingQuestion = nil; requestContext = context
         message = nil; isBusy = true; isReadingWiki = true
         let id = requestID
         task = Task { [weak self] in
@@ -317,12 +333,20 @@ final class AssistantSession {
 
     func showMessage(_ text: String?) { message = text }
 
+    /// True only when the screen shows a patient other than the one the answer is about.
+    /// Home has no screen patient, and an answer about a named patient is not a mismatch there.
+    func answerIsAboutAnotherPatient(screenPatientID: String?) -> Bool {
+        guard answer != nil, let screenPatientID, let answerPatientID else { return false }
+        return screenPatientID != answerPatientID
+    }
+
     func cancel() {
-        requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false
+        requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false; isNavigating = false
     }
 
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
+        requestContext = nil
         clearPreparation()
     }
 

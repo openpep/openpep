@@ -16,6 +16,7 @@ struct AssistantView: View {
     @Bindable var session: AssistantSession
     @Bindable var voice: AssistantVoiceSession
     let contextLabel: String?
+    var contextPatientID: String? = nil
     var focusRequest = 0
     let startVoice: () -> Void
     let submit: () -> Void
@@ -63,7 +64,9 @@ struct AssistantView: View {
                     Text("Paciente da tela: \(contextLabel)").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if let readWiki {
-                        Button("Wiki e IPS", systemImage: "book") { session.readWiki(using: readWiki) }
+                        Button("Wiki e IPS", systemImage: "book") {
+                            session.readWiki(using: readWiki, context: .init(patientID: contextPatientID, patientName: contextLabel))
+                        }
                             .disabled(session.isBusy || voice.isActive)
                             .help("Consultar os arquivos atuais no Mac")
                     }
@@ -81,6 +84,10 @@ struct AssistantView: View {
             if voice.isActive {
                 Text(voice.state == .listening ? "Ouvindo… o pedido segue quando você parar de falar." :
                      (voice.state == .finishing ? "Concluindo o reconhecimento…" : "Preparando a voz…"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let context = session.requestContext {
+                Text(context.patientName.map { "Pedido enviado com o paciente da tela: \($0)" } ?? "Pedido enviado sem paciente na tela")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let message = session.message {
@@ -112,7 +119,13 @@ struct AssistantView: View {
                 AssistantWikiReadingView(snapshot: reading, source: $session.source)
             }
             if let answer = session.answer {
-                if let name = session.answerPatientName { Text(name).font(.headline) }
+                if let name = session.answerPatientName {
+                    Text("Resposta sobre \(name)").font(.headline)
+                    if session.answerIsAboutAnotherPatient(screenPatientID: contextPatientID) {
+                        Label("A tela mostra outro paciente.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if session.source != nil {
                     Button("Voltar à resposta", systemImage: "chevron.left") { session.source = nil }
                 }
@@ -124,7 +137,14 @@ struct AssistantView: View {
                             ClinicalFormattedText(text: source.text).textSelection(.enabled)
                         } else {
                             Text("Proposta para revisão").font(.caption).foregroundStyle(.secondary)
-                            ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(answer.result.text)).textSelection(.enabled)
+                            Text(AssistantAnswerPresentation.linkedText(answer.result.text, citing: answer.citedSourceNumbers))
+                                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                                .environment(\.openURL, OpenURLAction { url in
+                                    guard let number = AssistantAnswerPresentation.sourceNumber(url),
+                                          answer.entries.indices.contains(number - 1) else { return .discarded }
+                                    session.source = answer.entries[number - 1]
+                                    return .handled
+                                })
                             Text("Rascunhos e documentos sem texto disponível não foram consultados.")
                                 .font(.caption).foregroundStyle(.secondary)
                             if !answer.citedSourceNumbers.isEmpty {
@@ -179,10 +199,11 @@ struct AssistantView: View {
     }
 }
 
-/// Assistant state for one window, shown in the window's trailing inspector.
-/// Each patient in care keeps their own session in memory, so hiding the panel, losing
-/// focus, opening a sheet or navigating does not discard it; changing patient shows that
-/// patient's session. Navigation requested by the assistant is refused while a sheet is open.
+/// Assistant state for one window, shown in the window's trailing side panel.
+/// One session lasts the clinician's whole entry (from unlocking until locking, opening
+/// another vault or leaving): hiding the panel, losing focus, opening a sheet, navigating or
+/// changing patient keep it. The patient on screen goes with each request as its context.
+/// Navigation requested by the assistant is refused while a sheet is open.
 @MainActor @Observable
 final class AssistantPanelController {
     let voice: AssistantVoiceSession
@@ -191,7 +212,7 @@ final class AssistantPanelController {
     private(set) var contextPatientID: String?
     /// Changes each time the panel is explicitly shown, so the prompt takes focus then.
     private(set) var focusRequest = 0
-    private var sessions: [String: AssistantSession] = ["": AssistantSession()]
+    let session = AssistantSession()
     @ObservationIgnored private weak var previousResponder: NSResponder?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -210,10 +231,6 @@ final class AssistantPanelController {
     }
 
     isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
-
-    var session: AssistantSession {
-        sessions[Self.key(contextPatientID)] ?? sessions[""] ?? AssistantSession()
-    }
 
     var canNavigate: Bool { owner != nil && owner?.attachedSheet == nil }
 
@@ -235,18 +252,18 @@ final class AssistantPanelController {
         if startVoice { beginVoice(submit: submit, permitted: voicePermitted) } else if autoSubmit { submit() }
     }
 
-    /// The recognized text goes to the session that started listening, never to another patient.
+    /// Dictation belongs to the patient on screen when it started; changing patient stops it.
     func beginVoice(submit: @escaping () -> Void, permitted: @escaping () -> Bool) {
-        let target = session
-        target.cancel(); target.showMessage(nil)
-        voice.start(basePrompt: target.prompt, permitted: permitted) { [weak self] text, interpret in
-            guard let self, self.isPresented, target === self.session else { return }
-            target.prompt = text
+        session.cancel(); session.showMessage(nil)
+        let patientID = contextPatientID
+        voice.start(basePrompt: session.prompt, permitted: permitted) { [weak self] text, interpret in
+            guard let self, self.isPresented, self.contextPatientID == patientID else { return }
+            self.session.prompt = text
             if interpret { submit() }
         }
     }
 
-    /// Hides the panel and keeps every session.
+    /// Hides the panel and keeps the session.
     func close(restoreFocus: Bool = true) {
         voice.cancel()
         guard isPresented else { return }
@@ -255,47 +272,43 @@ final class AssistantPanelController {
         previousResponder = nil
     }
 
+    /// Changing patient keeps the conversation and its last result, which names its patient.
+    /// A request still running is cancelled before it sends more data about the old context.
     func setContext(patientID: String?) {
         guard patientID != contextPatientID else { return }
         voice.cancel()
-        session.cancel()
+        if session.isBusy && !session.isNavigating {
+            session.cancel()
+            session.showMessage("O paciente da tela mudou e o pedido foi cancelado. Envie novamente se quiser.")
+        }
         contextPatientID = patientID
-        if sessions[Self.key(patientID)] == nil { sessions[Self.key(patientID)] = AssistantSession() }
     }
 
-    /// Cancels pending work in every session, for example after an AI setting changes.
+    /// Cancels pending work, for example after an AI setting changes.
     func cancelRequests() {
         voice.cancel()
-        sessions.values.forEach { $0.cancel() }
+        session.cancel()
     }
 
-    /// Discards every session: another vault was opened or the clinician left the Mac.
+    /// Ends the session: another vault was opened or the clinician left the Mac.
     func resetAll() {
         voice.cancel()
-        sessions.values.forEach { $0.reset() }
-        sessions = [Self.key(contextPatientID): AssistantSession()]
-        if contextPatientID != nil { sessions[""] = AssistantSession() }
+        session.reset()
     }
 
-    /// Hidden sessions also drop wiki readings that a clinical change made stale.
+    /// A hidden panel also drops a wiki reading that a clinical change made stale.
     func clinicalChange(patientURL: URL?) {
-        for session in sessions.values {
-            if session.isReadingWiki {
-                // No patient snapshot is published yet. Conservatively cancel
-                // the pending local read rather than publish a late projection.
-                session.invalidateLocalReading()
-            } else if let reading = session.localReading, let patientURL,
-                      patientURL == reading.patient.url.standardizedFileURL {
-                session.invalidateLocalReading()
-            }
+        if session.isReadingWiki {
+            // No patient snapshot is published yet. Conservatively cancel
+            // the pending local read rather than publish a late projection.
+            session.invalidateLocalReading()
+        } else if let reading = session.localReading, let patientURL,
+                  patientURL == reading.patient.url.standardizedFileURL {
+            session.invalidateLocalReading()
         }
     }
 
-    func applicationDidBecomeActive() {
-        sessions.values.forEach { $0.invalidateLocalReading() }
-    }
-
-    private static func key(_ patientID: String?) -> String { patientID ?? "" }
+    func applicationDidBecomeActive() { session.invalidateLocalReading() }
 }
 
 struct AssistantWindowAnchor: NSViewRepresentable {

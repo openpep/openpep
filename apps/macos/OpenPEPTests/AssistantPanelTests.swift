@@ -130,34 +130,72 @@ import Testing
         #expect(controller.session.message == "Resposta sintética")
     }
 
-    @Test func eachPatientKeepsTheirOwnSession() {
+    @Test func oneSessionLastsAcrossPatientsAndHome() {
         let controller = AssistantPanelController()
         controller.session.prompt = "Pedido no Início"
         controller.setContext(patientID: "pat_sintetico_a")
-        #expect(controller.session.prompt.isEmpty)
-        controller.session.prompt = "Pergunta sobre A"
+        #expect(controller.session.prompt == "Pedido no Início")
         controller.setContext(patientID: "pat_sintetico_b")
-        #expect(controller.session.prompt.isEmpty)
-        controller.session.prompt = "Pergunta sobre B"
-        controller.setContext(patientID: "pat_sintetico_a")
-        #expect(controller.session.prompt == "Pergunta sobre A")
         controller.setContext(patientID: nil)
         #expect(controller.session.prompt == "Pedido no Início")
     }
 
-    @Test func changingPatientCancelsWorkStillRunning() async throws {
+    @Test func anAnswerKeepsThePatientItWasSentWith() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        controller.setContext(patientID: ana.patientID)
+        controller.session.prompt = "Resuma este paciente"
+        controller.session.submit(interpret: { _ in .askPatient("") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _ in syntheticAssistantAnswer() },
+            context: .init(patientID: ana.patientID, patientName: ana.displayName))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.session.isBusy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        controller.setContext(patientID: "pat_sintetico_b")
+        #expect(controller.session.answer != nil)
+        #expect(controller.session.answerPatientID == ana.patientID)
+        #expect(controller.session.answerPatientName == "Ana Fictícia")
+        #expect(controller.session.requestContext == .init(patientID: ana.patientID, patientName: "Ana Fictícia"))
+        #expect(controller.session.answerIsAboutAnotherPatient(screenPatientID: "pat_sintetico_b"))
+        #expect(!controller.session.answerIsAboutAnotherPatient(screenPatientID: ana.patientID))
+        // Home has no screen patient: an answer about a named patient is not a mismatch.
+        #expect(!controller.session.answerIsAboutAnotherPatient(screenPatientID: nil))
+        controller.session.prompt = "Outra pergunta"
+        #expect(controller.session.answer == nil && controller.session.requestContext == nil)
+    }
+
+    @Test func changingPatientCancelsARequestStillRunning() async throws {
         let controller = AssistantPanelController()
         controller.setContext(patientID: "pat_sintetico_a")
-        let first = controller.session
-        first.prompt = "Como está a pressão?"
-        first.submit(interpret: { _ in
-            try await Task.sleep(for: .seconds(30)); return .unsupported
-        }, resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in })
-        #expect(first.isBusy)
+        var answered = false
+        controller.session.prompt = "Como está a pressão?"
+        controller.session.submit(interpret: { _ in
+            try await Task.sleep(for: .seconds(30)); return .askPatient("")
+        }, resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _ in answered = true; return syntheticAssistantAnswer() })
+        #expect(controller.session.isBusy)
         controller.setContext(patientID: "pat_sintetico_b")
-        #expect(!first.isBusy)
-        #expect(first.prompt == "Como está a pressão?")
-        #expect(controller.session !== first)
+        #expect(!controller.session.isBusy && !answered)
+        #expect(controller.session.prompt == "Como está a pressão?")
+        #expect(controller.session.message?.contains("paciente da tela mudou") == true)
+    }
+
+    @Test func theAssistantsOwnNavigationIsNotCancelledByTheNewScreenPatient() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        var navigated = false
+        controller.session.prompt = "Abra Ana Fictícia"
+        controller.session.submit(interpret: { _ in .openPatient("Ana Fictícia") },
+            resolve: { _ in .init(patients: [ana], approximate: false) },
+            navigate: { _, _ in
+                controller.setContext(patientID: ana.patientID)
+                try await Task.sleep(for: .milliseconds(20))
+                navigated = true
+            })
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.session.isBusy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(navigated)
+        #expect(controller.session.message == nil)
     }
 
     @Test func settingChangesCancelWorkButKeepThePrompt() {
@@ -181,5 +219,13 @@ import Testing
         #expect(controller.session.prompt.isEmpty)
         controller.setContext(patientID: "pat_sintetico_a")
         #expect(controller.session.prompt.isEmpty)
+    }
+
+    private func syntheticPanelPatient(_ id: String, _ name: String) -> PatientSummary {
+        let record = PatientRecord(schema: "openpep/patient@1", patientID: id, status: .active,
+            fullName: name, preferredName: nil, birthDate: "2000-01-01", contacts: [], identifiers: [], alerts: [],
+            createdAt: "2026-09-09T00:00:00Z", updatedAt: "2026-09-09T00:00:00Z", archivedAt: nil, extensions: [:])
+        return PatientSummary(patientID: id, url: URL(fileURLWithPath: "/synthetic/" + id),
+                              record: record, rawAssets: [], encounters: [])
     }
 }

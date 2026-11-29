@@ -253,7 +253,7 @@ import Testing
         }
     }
 
-    @Test func changingPatientStopsVoiceBeforeItReachesAnotherSession() async throws {
+    @Test func changingPatientStopsDictationBeforeItReachesTheOtherPatient() async throws {
         let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
         let controller = AssistantPanelController(voice: make(mic, recognizer, endOfTurn: .milliseconds(60)))
         defer { controller.close(restoreFocus: false) }
@@ -266,8 +266,6 @@ import Testing
         recognizer.emit?(.final(text: "Ana Fictícia", startSeconds: 0, endSeconds: 1))
         try await Task.sleep(for: .milliseconds(300))
         #expect(submitted.isEmpty)
-        #expect(controller.session.prompt.isEmpty)
-        controller.setContext(patientID: "pat_sintetico_a")
         #expect(controller.session.prompt.isEmpty)
     }
 

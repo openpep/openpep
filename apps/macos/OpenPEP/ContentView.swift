@@ -3175,6 +3175,10 @@ struct ContentView: View {
             expandedPatientID: summary?.patients.first { $0.patientID == expandedPatientID }?.patientID)
     }
 
+    private var assistantContextPatientName: String? {
+        summary?.patients.first(where: { $0.patientID == assistantContextPatientID })?.displayName
+    }
+
     static func wikiPatientID(for selection: AppSelection?, selectedPatientID: String?, expandedPatientID: String?) -> String? {
         switch selection {
         case let .patient(patientID): return patientID
@@ -3211,7 +3215,8 @@ struct ContentView: View {
 
     private var assistantPanelContent: some View {
         AssistantView(session: assistant.session, voice: assistant.voice,
-            contextLabel: summary?.patients.first(where: { $0.patientID == assistantContextPatientID })?.displayName,
+            contextLabel: assistantContextPatientName,
+            contextPatientID: assistantContextPatientID,
             focusRequest: assistant.focusRequest,
             startVoice: { assistant.beginVoice(submit: submitAssistantRequest, permitted: assistantVoicePermission()) },
             submit: submitAssistantRequest,
@@ -3336,7 +3341,8 @@ struct ContentView: View {
             assistant.owner?.makeKeyAndOrderFront(nil)
         }
         session.submit(interpret: AssistantSession.interpretConfigured,
-                       resolve: resolve, navigate: open, answer: answer, prepare: prepare)
+                       resolve: resolve, navigate: open, answer: answer, prepare: prepare,
+                       context: .init(patientID: contextPatientID, patientName: assistantContextPatientName))
     }
 
     /// Reloads the vault for an assistant action and refuses it if the vault, screen or
