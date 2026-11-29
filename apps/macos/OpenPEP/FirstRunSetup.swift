@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AVFoundation
+import Combine
 import SwiftUI
 
 @MainActor
@@ -32,6 +33,44 @@ enum FirstRunSetup {
         defaults.set(ProgressiveSummaryProvider.openAI.rawValue, forKey: AITextSettings.consultationSummaryProviderKey)
     }
 
+    /// Text model of an OpenAI setup already stored on this Mac, or nil when
+    /// no key is stored or the Keychain cannot be read (the setup is offered).
+    static func existingOpenAIModel(defaults: UserDefaults = .standard,
+                                    store: IntegrationCredentialStore = .init()) -> String? {
+        guard (try? store.read(account: OpenAIKeyInput.account)) != nil else { return nil }
+        return defaults.string(forKey: AITextSettings.modelKey) ?? AITextSettings.defaultModel
+    }
+
+    /// Sends the synthetic connection test with the stored key and model.
+    static func testExistingOpenAI(defaults: UserDefaults = .standard,
+        store: IntegrationCredentialStore = .init(),
+        test: (String, String) async throws -> String = { key, model in
+            try await OpenAITextService().respond(input: "Responda apenas: conexão funcionando.",
+                instructions: "Este é um teste sintético de conexão, sem dados de pacientes.", model: model, apiKey: key).model
+        }) async throws -> String {
+        guard let data = try store.read(account: OpenAIKeyInput.account),
+              let key = String(data: data, encoding: .utf8) else { throw AITextSettingsIssue.missingKey }
+        return try await test(key, defaults.string(forKey: AITextSettings.modelKey) ?? AITextSettings.defaultModel)
+    }
+
+    /// Name, CRM/UF and specialty identify the professional on every document.
+    static func doctorEssentialsComplete(_ profile: DoctorProfile) -> Bool {
+        let name = profile.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let specialty = profile.specialty.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && !specialty.isEmpty && !profile.registration.isEmpty
+            && DoctorProfileInput.crmIssue(profile.registration) == nil
+    }
+
+    /// Saves only the essential fields, keeping offices, CPF and signature image.
+    static func saveDoctorEssentials(fullName: String, registration: String, specialty: String,
+                                     defaults: UserDefaults = .standard) throws {
+        var profile = DoctorProfileStore.load(defaults: defaults)
+        profile.fullName = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.registration = DoctorProfileInput.crm(registration.trimmingCharacters(in: .whitespacesAndNewlines))
+        profile.specialty = specialty.trimmingCharacters(in: .whitespacesAndNewlines)
+        try DoctorProfileStore.save(profile, defaults: defaults)
+    }
+
     static func useLocal(defaults: UserDefaults = .standard) {
         for setting in cloudKeys { defaults.set(false, forKey: setting) }
         defaults.set(ConsultationTranscriptionMode.appleLive.rawValue, forKey: ConsultationCaptureSettings.transcriptionModeKey)
@@ -39,93 +78,321 @@ enum FirstRunSetup {
     }
 }
 
+/// Measures microphone level in memory for a few seconds. Nothing is recorded or sent.
+@MainActor
+final class MicrophoneLevelMeter: ObservableObject {
+    @Published private(set) var level: Float = 0
+    @Published private(set) var isRunning = false
+    @Published private(set) var heardSound = false
+    private var engine: AVAudioEngine?
+    private var timer: Task<Void, Never>?
+
+    func start(seconds: Double = 5) throws {
+        stop()
+        heardSound = false
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate.isFinite, format.sampleRate >= 8_000, format.channelCount > 0 else {
+            throw MicrophoneLevelIssue.unavailable
+        }
+        input.installTap(onBus: 0, bufferSize: 2_048, format: format) { @Sendable [weak self] buffer, _ in
+            let value = Self.rms(buffer)
+            Task { @MainActor in self?.receive(value) }
+        }
+        do { try engine.start() } catch {
+            input.removeTap(onBus: 0)
+            throw MicrophoneLevelIssue.unavailable
+        }
+        self.engine = engine
+        isRunning = true
+        timer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.stop() }
+        }
+    }
+
+    func stop() {
+        timer?.cancel(); timer = nil
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop(); engine = nil
+        isRunning = false
+        level = 0
+    }
+
+    private func receive(_ value: Float) {
+        guard isRunning else { return }
+        level = value
+        if value >= Self.soundThreshold { heardSound = true }
+    }
+
+    static let soundThreshold: Float = 0.02
+
+    nonisolated static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+        let samples = UnsafeBufferPointer(start: channels[0], count: Int(buffer.frameLength))
+        let mean = samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)
+        return min(1, mean.squareRoot() * 4)
+    }
+}
+
+enum MicrophoneLevelIssue: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "O microfone não pôde ser aberto. Confira a permissão e o dispositivo de entrada do Mac." }
+}
+
+/// One screen to check and adjust what the first consultation needs: OpenAI,
+/// microphone and the doctor's identification, plus the optional certificate.
 struct FirstRunSetupView: View {
     var onFinish: () -> Void
     var onCancel: (() -> Void)?
     @State private var key = ""
-    @State private var step = 0
-    @State private var issue: String?
+    @State private var existingModel: String?
+    @State private var reconfigures = false
+    @State private var openAIMessage: String?
+    @State private var openAIIssue: String?
     @State private var task: Task<Void, Never>?
     @State private var microphoneAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    @State private var microphoneIssue: String?
+    @StateObject private var meter = MicrophoneLevelMeter()
+    @State private var fullName = ""
+    @State private var registration = ""
+    @State private var specialty = ""
+    @State private var doctorComplete = false
+    @State private var doctorMessage: String?
+    @State private var certificates: [String]?
+    @State private var certificateIssue: String?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     Text("OpenPEP · versão alfa").font(.largeTitle.bold())
                     Spacer()
                     if let onCancel { Button("Fechar", action: onCancel).keyboardShortcut(.cancelAction) }
                 }
-                Text(step == 0 ? "Vamos preparar sua primeira consulta." : "Agora, o microfone.")
-                    .font(.title2.weight(.semibold))
-                if step == 0 {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Versão alfa pré-operacional", systemImage: "exclamationmark.triangle")
-                                .font(.headline)
-                            Text("Não use com pacientes reais. O OpenPEP não tem liberação clínica, certificação SBIS ou registro sanitário, e as garantias de segurança ainda estão em discussão.")
-                            Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki. A transcrição envia o áudio da consulta. Use apenas os dados de demonstração.")
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Text("Cole a chave da OpenAI. Vamos testar a conexão e preparar transcrição, resumos, assistente e atualização da história do paciente de uma vez.")
-                    SecureField("Chave da API OpenAI", text: $key).textFieldStyle(.roundedBorder)
-                        .textContentType(.password).disabled(task != nil)
-                    Text("Ao ativar, você autoriza o envio de áudio durante a transcrição e de texto para os recursos de IA, incluindo atualização automática da wiki. A API tem cobrança própria. Tudo pode ser ajustado depois em Configurações.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Testar chave e ativar IA") { activate() }
-                            .buttonStyle(.borderedProminent).disabled(key.isEmpty || task != nil)
-                        if task != nil { ProgressView().controlSize(.small); Button("Cancelar") { task?.cancel() } }
-                    }
-                    DisclosureGroup("Como conseguir a chave") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Entre no painel da OpenAI, configure a cobrança da API e crie uma chave para o projeto. Copie a chave e cole no campo acima. Ela será guardada no Chaves deste Mac.")
-                            Link("Criar chave na OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                            Link("Configurar cobrança da API", destination: URL(string: "https://platform.openai.com/settings/organization/billing/overview")!)
-                            Link("Guia oficial de primeiros passos", destination: URL(string: "https://developers.openai.com/api/docs/quickstart")!)
-                        }.padding(.top, 8)
-                    }
-                    Button("Usar recursos locais neste Mac") { FirstRunSetup.useLocal(); key = ""; issue = nil; step = 1 }
-                        .disabled(task != nil)
-                    Text("O teste envia somente uma frase de exemplo. Não grava áudio nem verifica todas as permissões de modelos da conta.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text("Autorize o microfone para transcrever suas consultas. Este passo não inicia uma gravação.")
-                    Label(microphoneAllowed ? "Microfone autorizado" : "Permissão de microfone pendente",
-                          systemImage: microphoneAllowed ? "checkmark.circle" : "mic")
-                    if !microphoneAllowed {
-                        Button("Autorizar microfone") { requestMicrophone() }.disabled(task != nil)
-                        Link("Abrir permissões do microfone", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
-                    }
-                    Text("Ao escolher a pasta do prontuário, os áudios ficarão nela, na subpasta recordings. Não é preciso escolher outro destino.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Button(microphoneAllowed ? "Começar" : "Continuar e autorizar depois") {
+                Text("Configuração rápida").font(.title2.weight(.semibold))
+                Text("Confira e teste aqui o que a primeira consulta precisa. Google Meet, SNCR e outros ajustes ficam em Configurações.")
+                    .foregroundStyle(.secondary)
+                alphaNotice
+                openAISection
+                microphoneSection
+                doctorSection
+                certificateSection
+                HStack {
+                    Button("Concluir") {
+                        meter.stop()
                         UserDefaults.standard.set(true, forKey: FirstRunSetup.completedKey); onFinish()
-                    }.buttonStyle(.borderedProminent).disabled(task != nil)
+                    }
+                    .buttonStyle(.borderedProminent).disabled(task != nil)
+                    if !(existingModel != nil && microphoneAllowed && doctorComplete) {
+                        Text("Itens pendentes podem ser ajustados depois em Configurações.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                 }
-                if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
                 Text("Alfa experimental. Use somente dados de demonstração.").font(.caption).foregroundStyle(.secondary)
-            }.padding(32).frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
+            }.padding(32).frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .onDisappear { key = ""; task?.cancel() }
+        .onAppear(perform: load)
+        .onDisappear { key = ""; task?.cancel(); meter.stop() }
+    }
+
+    private var alphaNotice: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Versão alfa pré-operacional", systemImage: "exclamationmark.triangle").font(.headline)
+                Text("Não use com pacientes reais. O OpenPEP não tem liberação clínica, certificação SBIS ou registro sanitário, e as garantias de segurança ainda estão em discussão.")
+                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki. A transcrição envia o áudio da consulta. Use apenas os dados de demonstração.")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func section<Content: View>(_ title: String, done: Bool, optional: Bool = false,
+                                         @ViewBuilder content: () -> Content) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label(title, systemImage: done ? "checkmark.circle.fill" : (optional ? "circle.dashed" : "circle"))
+                        .font(.headline)
+                        .foregroundStyle(done ? Color.green : Color.primary)
+                    Spacer()
+                    Text(done ? "Pronto" : (optional ? "Opcional" : "Pendente"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                content()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(title): \(done ? "pronto" : (optional ? "opcional" : "pendente"))")
+    }
+
+    @ViewBuilder private var openAISection: some View {
+        section("OpenAI", done: existingModel != nil && !reconfigures) {
+            if let existingModel, !reconfigures {
+                Text("Chave guardada no Chaves deste Mac. Modelo de texto: \(existingModel). Não é preciso criar outra chave.")
+                HStack {
+                    Button("Testar conexão") { testOpenAI() }.disabled(task != nil)
+                    Button("Trocar a chave") { reconfigures = true; openAIMessage = nil; openAIIssue = nil }
+                        .disabled(task != nil)
+                    if task != nil { ProgressView().controlSize(.small) }
+                }
+            } else {
+                Text("Cole a chave da OpenAI. Vamos testar a conexão e preparar transcrição, resumos, assistente e atualização da história do paciente de uma vez.")
+                SecureField("Chave da API OpenAI", text: $key).textFieldStyle(.roundedBorder)
+                    .textContentType(.password).disabled(task != nil)
+                Text("Ao ativar, você autoriza o envio de áudio durante a transcrição e de texto para os recursos de IA, incluindo atualização automática da wiki. A API tem cobrança própria. Tudo pode ser ajustado depois em Configurações.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Testar chave e ativar IA") { activate() }
+                        .buttonStyle(.borderedProminent).disabled(key.isEmpty || task != nil)
+                    if task != nil { ProgressView().controlSize(.small); Button("Cancelar") { task?.cancel() } }
+                    if reconfigures, existingModel != nil {
+                        Button("Manter a chave atual") { reconfigures = false; key = ""; openAIIssue = nil }
+                            .disabled(task != nil)
+                    }
+                }
+                DisclosureGroup("Como conseguir a chave") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Entre no painel da OpenAI, configure a cobrança da API e crie uma chave para o projeto. Copie a chave e cole no campo acima. Ela será guardada no Chaves deste Mac.")
+                        Link("Criar chave na OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                        Link("Configurar cobrança da API", destination: URL(string: "https://platform.openai.com/settings/organization/billing/overview")!)
+                        Link("Guia oficial de primeiros passos", destination: URL(string: "https://developers.openai.com/api/docs/quickstart")!)
+                    }.padding(.top, 8)
+                }
+                Button("Usar recursos locais neste Mac") {
+                    FirstRunSetup.useLocal(); key = ""; openAIIssue = nil
+                    openAIMessage = "Recursos locais ativados. A IA da OpenAI fica desligada."
+                }.disabled(task != nil)
+                Text("O teste envia somente uma frase de exemplo. Não grava áudio nem verifica todas as permissões de modelos da conta.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let openAIMessage { Text(openAIMessage).foregroundStyle(.secondary) }
+            if let openAIIssue { Text(openAIIssue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    @ViewBuilder private var microphoneSection: some View {
+        section("Microfone", done: microphoneAllowed) {
+            if microphoneAllowed {
+                Text("Microfone autorizado. O teste mede o nível por 5 segundos, em memória; nada é gravado nem enviado.")
+                HStack {
+                    Button(meter.isRunning ? "Parar" : "Testar microfone") { toggleMeter() }
+                    ProgressView(value: Double(meter.level)).frame(maxWidth: 220)
+                        .accessibilityLabel("Nível do microfone")
+                }
+                if meter.heardSound { Label("Som captado", systemImage: "waveform").foregroundStyle(.green) }
+                else if meter.isRunning { Text("Fale alguma coisa…").foregroundStyle(.secondary) }
+            } else {
+                Text("Autorize o microfone para transcrever suas consultas. Este passo não inicia uma gravação.")
+                HStack {
+                    Button("Autorizar microfone") { requestMicrophone() }.disabled(task != nil)
+                    Link("Abrir permissões do microfone", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+                }
+            }
+            Text("Ao escolher a pasta do prontuário, os áudios ficarão nela, na subpasta recordings.")
+                .font(.callout).foregroundStyle(.secondary)
+            if let microphoneIssue { Text(microphoneIssue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    @ViewBuilder private var doctorSection: some View {
+        section("Dados do médico", done: doctorComplete) {
+            Text("Identificam você nos documentos. Endereço do consultório, RQE, CPF e imagem da assinatura ficam em Configurações › Documentos.")
+                .foregroundStyle(.secondary)
+            DoctorProfileField("Nome completo", text: $fullName)
+            HStack(alignment: .top, spacing: 16) {
+                DoctorProfileField("CRM / UF", text: $registration, prompt: "CRM 123456 / RS",
+                    formatter: DoctorProfileInput.crm, issue: DoctorProfileInput.crmIssue(registration))
+                DoctorProfileField("Especialidade", text: $specialty)
+            }
+            HStack {
+                Button("Salvar dados do médico") { saveDoctor() }
+                    .disabled(fullName.isEmpty || registration.isEmpty || specialty.isEmpty
+                              || DoctorProfileInput.crmIssue(registration) != nil)
+                if let doctorMessage { Text(doctorMessage).font(.callout).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    @ViewBuilder private var certificateSection: some View {
+        section("Assinatura digital", done: certificates?.isEmpty == false, optional: true) {
+            Text("Para assinar documentos, abra o VIDaaS Connect e deixe o certificado disponível neste Mac. O OpenPEP só verifica se há um certificado; não guarda PIN nem senha.")
+                .foregroundStyle(.secondary)
+            Button("Verificar certificado") { checkCertificates() }
+            if let certificates {
+                if certificates.isEmpty {
+                    Text("Nenhum certificado disponível agora. Abra o VIDaaS Connect e verifique de novo.")
+                } else {
+                    ForEach(certificates, id: \.self) { Label($0, systemImage: "checkmark.seal") }
+                }
+            }
+            if let certificateIssue { Text(certificateIssue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private func load() {
+        existingModel = FirstRunSetup.existingOpenAIModel()
+        let profile = DoctorProfileStore.load()
+        fullName = profile.fullName; registration = profile.registration; specialty = profile.specialty
+        doctorComplete = FirstRunSetup.doctorEssentialsComplete(profile)
     }
 
     private func activate() {
-        issue = nil
+        openAIIssue = nil; openAIMessage = nil
         task = Task { @MainActor in
             defer { task = nil }
-            do { try await FirstRunSetup.activateOpenAI(key: key); key = ""; step = 1 }
-            catch is CancellationError { issue = "Teste cancelado. Nenhum recurso foi ativado." }
-            catch { issue = error.localizedDescription }
+            do {
+                try await FirstRunSetup.activateOpenAI(key: key)
+                key = ""; reconfigures = false
+                existingModel = FirstRunSetup.existingOpenAIModel()
+                openAIMessage = "Conexão funcionando. IA ativada."
+            }
+            catch is CancellationError { openAIIssue = "Teste cancelado. Nenhum recurso foi ativado." }
+            catch { openAIIssue = error.localizedDescription }
         }
     }
+
+    private func testOpenAI() {
+        openAIIssue = nil; openAIMessage = nil
+        task = Task { @MainActor in
+            defer { task = nil }
+            do { openAIMessage = "Conexão funcionando com \(try await FirstRunSetup.testExistingOpenAI())." }
+            catch is CancellationError { }
+            catch { openAIIssue = error.localizedDescription }
+        }
+    }
+
     private func requestMicrophone() {
         task = Task { @MainActor in
             defer { task = nil }
             microphoneAllowed = await AVCaptureDevice.requestAccess(for: .audio)
-            issue = microphoneAllowed ? nil : "O microfone não foi autorizado. Você pode permitir o acesso nos Ajustes do macOS."
+            microphoneIssue = microphoneAllowed ? nil : "O microfone não foi autorizado. Você pode permitir o acesso nos Ajustes do macOS."
         }
+    }
+
+    private func toggleMeter() {
+        microphoneIssue = nil
+        if meter.isRunning { meter.stop(); return }
+        do { try meter.start() } catch { microphoneIssue = error.localizedDescription }
+    }
+
+    private func saveDoctor() {
+        do {
+            try FirstRunSetup.saveDoctorEssentials(fullName: fullName, registration: registration, specialty: specialty)
+            load()
+            doctorMessage = "Dados salvos."
+        } catch {
+            doctorMessage = "Não foi possível salvar os dados."
+        }
+    }
+
+    private func checkCertificates() {
+        certificateIssue = nil
+        do { certificates = try LocalPDFSigner.identities().map(\.name) }
+        catch { certificates = nil; certificateIssue = error.localizedDescription }
     }
 }
