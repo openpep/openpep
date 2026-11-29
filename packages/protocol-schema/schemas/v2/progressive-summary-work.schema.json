@@ -12,7 +12,7 @@
     "encounter_id": { "$ref": "#/$defs/encounterId" },
     "created_at": { "$ref": "#/$defs/timestamp" },
     "updated_at": { "$ref": "#/$defs/timestamp" },
-    "summary_interval_seconds": { "type": "integer", "minimum": 60, "maximum": 300 },
+    "summary_interval_seconds": { "type": "integer", "minimum": 30, "maximum": 300 },
     "capture": { "$ref": "#/$defs/capture" },
     "transcription_engine": { "$ref": "#/$defs/provider" },
     "transcription_model": { "$ref": "#/$defs/provider" },

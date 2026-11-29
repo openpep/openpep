@@ -645,7 +645,7 @@ struct ProgressiveConsultationWorkStore: @unchecked Sendable {
               OpenPEPIdentifier.isPatient(document.patientID),
               OpenPEPIdentifier.isEncounter(document.encounterID),
               validPrefixedUUID(document.capture.attemptID, prefix: "attempt_"),
-              (60...300).contains(document.summaryIntervalSeconds),
+              ConsultationCaptureSettings.summaryIntervalSecondsRange.contains(document.summaryIntervalSeconds),
               document.updatedAt >= document.createdAt,
               document.capture.capturedSeconds.isFinite,
               document.capture.capturedSeconds >= 0,

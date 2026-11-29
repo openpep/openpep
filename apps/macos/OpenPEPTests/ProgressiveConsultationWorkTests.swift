@@ -528,6 +528,29 @@ struct ProgressiveConsultationWorkTests {
         #expect(session.status.contains("não foi retomada"))
     }
 
+    @Test("stores 30-second test work and refuses intervals below it")
+    func storesThirtySecondTestInterval() throws {
+        let fixture = try WorkFixture()
+        defer { fixture.remove() }
+        let store = ProgressiveConsultationWorkStore()
+        var work = ProgressiveConsultationWork(
+            binding: fixture.binding,
+            source: .microphone,
+            summaryIntervalSeconds: 30,
+            transcriptionEngine: "apple/SpeechTranscriber",
+            transcriptionModel: "pt-BR",
+            summaryEngine: "openai/responses",
+            summaryModel: "gpt-4o",
+            now: fixture.now
+        )
+        work.segments = [fixture.segment(attemptID: work.capture.attemptID)]
+        try store.save(work, binding: fixture.binding)
+        #expect(try store.load(binding: fixture.binding)?.summaryIntervalSeconds == 30)
+
+        work.summaryIntervalSeconds = 29
+        #expect(throws: (any Error).self) { try store.save(work, binding: fixture.binding) }
+    }
+
     @Test("summary insertion explains review, pending edits and stale displayed text")
     func insertionExplainsReviewAndPendingEdits() async throws {
         let fixture = try WorkFixture(); defer { fixture.remove() }

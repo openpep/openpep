@@ -38,6 +38,24 @@ struct ConsultationCaptureSettingsTests {
         #expect(throws: (any Error).self) { try ConsultationCaptureSettings.recordingFolder(in: second) }
     }
 
+    @Test func thirtySecondTestIntervalKeepsTheStoredMinutes() {
+        #expect(ConsultationCaptureSettings.summaryIntervalSeconds(minutes: 3, usesTestInterval: false) == 180)
+        #expect(ConsultationCaptureSettings.summaryIntervalSeconds(minutes: 3, usesTestInterval: true) == 30)
+        #expect(ConsultationCaptureSettings.summaryIntervalSeconds(minutes: 1, usesTestInterval: false) == 60)
+    }
+
+    @Test func progressiveConfigurationAcceptsThirtySecondsAndClampsBelowIt() {
+        let thirty = EncounterProgressiveConfiguration(
+            source: .microphone, transcriptionMode: .appleLive, summaryIntervalSeconds: 30)
+        let ten = EncounterProgressiveConfiguration(
+            source: .microphone, transcriptionMode: .appleLive, summaryIntervalSeconds: 10)
+        let long = EncounterProgressiveConfiguration(
+            source: .microphone, transcriptionMode: .appleLive, summaryIntervalSeconds: 900)
+        #expect(thirty.summaryIntervalSeconds == 30)
+        #expect(ten.summaryIntervalSeconds == 30)
+        #expect(long.summaryIntervalSeconds == 300)
+    }
+
     @Test func sideMouseButtonsFollowBrowserHistoryConvention() {
         #expect(MouseHistoryDirection(buttonNumber: 3) == .back)
         #expect(MouseHistoryDirection(buttonNumber: 4) == .forward)
