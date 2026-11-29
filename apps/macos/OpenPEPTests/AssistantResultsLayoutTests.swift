@@ -83,7 +83,7 @@ import Vision
         session.prompt = "Como está a função renal deste paciente?"
         session.submit(interpret: { _ in .askPatient("") },
             resolve: { _ in .init(patients: [patient], approximate: false) }, navigate: { _, _ in Issue.record("Unexpected navigation") },
-            answer: { _, _ in syntheticAssistantAnswer() })
+            answer: { _, _, _ in syntheticAssistantAnswer() })
         while session.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         let answer = try #require(session.answer)
         let suite = "assistant-answer-\(UUID().uuidString)"
@@ -111,7 +111,7 @@ import Vision
             let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 .joined(separator: " ").precomposedStringWithCanonicalMapping
             #expect(labels.contains("Enviar") && !labels.contains("Busca comum") && !labels.contains("OpenAI"))
-            #expect(labels.contains(mode == "source" ? "Voltar à resposta" : "Fontes da resposta"))
+            #expect(labels.contains(mode == "source" ? "Voltar à resposta" : "Ver fontes"))
             #expect(labels.contains("1,0 mg/dL"))
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
                 let path = URL(fileURLWithPath: output)

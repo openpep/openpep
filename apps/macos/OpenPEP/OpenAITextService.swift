@@ -53,6 +53,20 @@ enum OpenAITextIssue: Error, LocalizedError, Equatable, Sendable {
 
 protocol OpenAITextTransport: Sendable {
     func data(for request: URLRequest) async throws -> (Data, URLResponse)
+    /// The response body as it arrives, for a streamed request.
+    func bytes(for request: URLRequest) async throws -> (any AsyncSequence<UInt8, any Error>, URLResponse)
+}
+
+extension OpenAITextTransport {
+    /// A transport without incremental delivery hands over the whole body at once.
+    func bytes(for request: URLRequest) async throws -> (any AsyncSequence<UInt8, any Error>, URLResponse) {
+        let (data, response) = try await data(for: request)
+        let stream = AsyncThrowingStream<UInt8, any Error> { continuation in
+            for byte in data { continuation.yield(byte) }
+            continuation.finish()
+        }
+        return (stream, response)
+    }
 }
 
 struct OpenAITextService: Sendable {
@@ -61,6 +75,14 @@ struct OpenAITextService: Sendable {
     private static let maximumInstructionCharacters = 50_000
     private static let maximumResponseBytes = 1_048_576
     private static let maximumResponseCharacters = 100_000
+    /// A streamed body repeats the text (deltas, done events, final response) and wraps
+    /// each delta in an envelope, so the whole stream gets a larger cap than one event.
+    private static let maximumStreamBytes = 16 * 1_048_576
+    private static let progressInterval = Duration.milliseconds(80)
+
+    /// Receives the text received so far (never a validated answer). Calls are ordered and
+    /// spaced at least `progressInterval` apart.
+    typealias Progress = @MainActor @Sendable (String) async -> Void
 
     private let transport: any OpenAITextTransport
 
@@ -77,7 +99,8 @@ struct OpenAITextService: Sendable {
         instructions: String,
         model: String,
         apiKey: String,
-        responseFormat: OpenAITextResponseFormat? = nil
+        responseFormat: OpenAITextResponseFormat? = nil,
+        onText progress: Progress? = nil
     ) async throws -> OpenAITextResult {
         try Task.checkCancellation()
         let normalizedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,8 +129,10 @@ struct OpenAITextService: Sendable {
             store: false,
             maxOutputTokens: 8_192,
             text: responseFormat.map(RequestText.init),
-            reasoning: Self.reasoningEffort(for: normalizedModel).map(RequestReasoning.init)
+            reasoning: Self.reasoningEffort(for: normalizedModel).map(RequestReasoning.init),
+            stream: progress == nil ? nil : true
         ))
+        if let progress { return try await streamedResponse(for: request, progress: progress) }
 
         let data: Data
         let response: URLResponse
@@ -135,9 +160,76 @@ struct OpenAITextService: Sendable {
         default: throw OpenAITextIssue.requestRejected
         }
 
-        guard let decoded = try? JSONDecoder().decode(ResponseBody.self, from: data),
-              !decoded.id.isEmpty,
-              !decoded.model.isEmpty else {
+        guard let decoded = try? JSONDecoder().decode(ResponseBody.self, from: data) else {
+            throw OpenAITextIssue.invalidResponse
+        }
+        return try result(from: decoded)
+    }
+
+    /// The final answer comes only from the terminal `response.completed` event and passes
+    /// the same checks as a non-streamed response; text deltas are a preview.
+    private func streamedResponse(for request: URLRequest, progress: Progress) async throws -> OpenAITextResult {
+        let bytes: any AsyncSequence<UInt8, any Error>
+        let response: URLResponse
+        do {
+            (bytes, response) = try await transport.bytes(for: request)
+        } catch {
+            throw Self.transportIssue(error)
+        }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, http.url == Self.endpoint else {
+            throw OpenAITextIssue.invalidResponse
+        }
+        switch http.statusCode {
+        case 200..<300: break
+        case 401, 403: throw OpenAITextIssue.credentialsRejected
+        case 429: throw OpenAITextIssue.usageLimitReached
+        default: throw OpenAITextIssue.requestRejected
+        }
+
+        var reader = StreamReader()
+        var line: [UInt8] = []
+        var total = 0
+        var shown = 0
+        var lastShown = ContinuousClock.now - Self.progressInterval
+        func consume(_ line: [UInt8]) async throws {
+            try reader.consume(line)
+            guard reader.text.count > shown, ContinuousClock.now - lastShown >= Self.progressInterval else { return }
+            shown = reader.text.count; lastShown = .now
+            await progress(reader.text)
+            try Task.checkCancellation()
+        }
+        do {
+            for try await byte in bytes {
+                total += 1
+                guard total <= Self.maximumStreamBytes else { throw OpenAITextIssue.responseTooLarge }
+                if byte == 0x0A {
+                    try await consume(line); line.removeAll(keepingCapacity: true)
+                    if reader.final != nil { break }
+                } else {
+                    line.append(byte)
+                    guard line.count <= Self.maximumResponseBytes else { throw OpenAITextIssue.responseTooLarge }
+                }
+            }
+            if reader.final == nil, !line.isEmpty { try await consume(line) }
+        } catch let issue as OpenAITextIssue {
+            throw issue
+        } catch {
+            throw Self.transportIssue(error)
+        }
+        try Task.checkCancellation()
+        guard let final = reader.final else { throw OpenAITextIssue.incompleteResponse }
+        return try result(from: final)
+    }
+
+    private static func transportIssue(_ error: any Error) -> any Error {
+        if error is CancellationError { return CancellationError() }
+        if let error = error as? URLError, error.code == .cancelled { return CancellationError() }
+        return OpenAITextIssue.networkUnavailable
+    }
+
+    private func result(from decoded: ResponseBody) throws -> OpenAITextResult {
+        guard !decoded.id.isEmpty, !decoded.model.isEmpty else {
             throw OpenAITextIssue.invalidResponse
         }
         guard decoded.status == "completed" else { throw OpenAITextIssue.incompleteResponse }
@@ -187,9 +279,11 @@ struct OpenAITextService: Sendable {
         let maxOutputTokens: Int
         let text: RequestText?
         let reasoning: RequestReasoning?
+        /// Present only for a streamed request, so other requests keep the same body.
+        let stream: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case model, input, instructions, store, text, reasoning
+            case model, input, instructions, store, text, reasoning, stream
             case maxOutputTokens = "max_output_tokens"
         }
     }
@@ -318,6 +412,55 @@ struct OpenAITextService: Sendable {
         }
     }
 
+    /// Server-sent events of a streamed response, dispatched on each event's JSON `type`.
+    private struct StreamReader {
+        private(set) var text = ""
+        private(set) var final: ResponseBody?
+
+        private struct Event: Decodable {
+            let type: String
+            let delta: String?
+            let code: String?
+        }
+        private struct Terminal: Decodable { let response: ResponseBody }
+
+        mutating func consume(_ bytes: [UInt8]) throws {
+            var line = String(decoding: bytes, as: UTF8.self)
+            if line.hasSuffix("\r") { line.removeLast() }
+            guard line.hasPrefix("data:") else { return }
+            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            guard payload != "[DONE]", !payload.isEmpty else { return }
+            let data = Data(payload.utf8)
+            guard let event = try? JSONDecoder().decode(Event.self, from: data) else {
+                throw OpenAITextIssue.invalidResponse
+            }
+            switch event.type {
+            case "response.output_text.delta":
+                guard let delta = event.delta else { throw OpenAITextIssue.invalidResponse }
+                text += delta
+                guard text.count <= OpenAITextService.maximumResponseCharacters else {
+                    throw OpenAITextIssue.responseTooLarge
+                }
+            case "response.refusal.delta", "response.refusal.done":
+                throw OpenAITextIssue.refusedResponse
+            case "response.completed":
+                guard let terminal = try? JSONDecoder().decode(Terminal.self, from: data) else {
+                    throw OpenAITextIssue.invalidResponse
+                }
+                final = terminal.response
+            case "response.incomplete", "response.failed":
+                throw OpenAITextIssue.incompleteResponse
+            case "error":
+                switch event.code {
+                case "rate_limit_exceeded", "insufficient_quota": throw OpenAITextIssue.usageLimitReached
+                default: throw OpenAITextIssue.requestRejected
+                }
+            default:
+                break
+            }
+        }
+    }
+
     private struct ResponseBody: Decodable {
         struct Output: Decodable {
             struct Content: Decodable {
@@ -351,15 +494,23 @@ private final class OpenAINoRedirectDelegate: NSObject, URLSessionTaskDelegate, 
 
 private struct OpenAIURLSessionTransport: OpenAITextTransport {
     private let session: URLSession
+    private let streamingSession: URLSession
 
     init() {
+        session = Self.session(resourceTimeout: 60)
+        // A streamed answer is visible while it is written, so it may take longer in total;
+        // a silent connection still fails after 60 seconds.
+        streamingSession = Self.session(resourceTimeout: 120)
+    }
+
+    private static func session(resourceTimeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 60
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.waitsForConnectivity = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
-        session = URLSession(
+        return URLSession(
             configuration: configuration,
             delegate: OpenAINoRedirectDelegate(),
             delegateQueue: nil
@@ -368,5 +519,10 @@ private struct OpenAIURLSessionTransport: OpenAITextTransport {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await session.data(for: request)
+    }
+
+    func bytes(for request: URLRequest) async throws -> (any AsyncSequence<UInt8, any Error>, URLResponse) {
+        let (bytes, response) = try await streamingSession.bytes(for: request)
+        return (bytes, response)
     }
 }

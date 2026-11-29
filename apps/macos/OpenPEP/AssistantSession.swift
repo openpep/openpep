@@ -155,6 +155,9 @@ final class AssistantSession {
     private(set) var answer: PatientAIAnswer?
     private(set) var answerPatientName: String?
     private(set) var answerPatientID: String?
+    /// Text of the answer being written: a preview, replaced by the validated answer or
+    /// removed when the request fails or is cancelled.
+    private(set) var streamingText: String?
     /// The screen context of the request whose result is shown.
     private(set) var requestContext: AssistantRequestContext?
     private(set) var localReading: PatientWikiReadingSnapshot?
@@ -178,7 +181,7 @@ final class AssistantSession {
     private var requestID = UUID()
     private var task: Task<Void, Never>?
 
-    typealias Answer = @MainActor (String, PatientSummary) async throws -> PatientAIAnswer
+    typealias Answer = @MainActor (String, PatientSummary, @escaping OpenAITextService.Progress) async throws -> PatientAIAnswer
     typealias Interpret = @MainActor (String) async throws -> AssistantIntent
     typealias Resolve = @MainActor (String) async throws -> AssistantPatientMatches
     typealias Navigate = @MainActor (AssistantIntent, AssistantPatientMatches) async throws -> Void
@@ -215,7 +218,7 @@ final class AssistantSession {
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.task = nil } }
+            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.streamingText = nil; self.task = nil } }
             do {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
@@ -239,9 +242,10 @@ final class AssistantSession {
                 } else if case .askPatient = intent {
                     guard let answer else { throw AssistantIssue.unavailable }
                     if let patient = matches.unambiguousPatient {
-                        let result = try await answer(input, patient)
+                        self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID
+                        let result = try await answer(input, patient, self.preview(for: id))
                         guard self.isCurrent(id) else { return }
-                        self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID; self.answer = result
+                        self.streamingText = nil; self.answer = result
                     } else {
                         self.candidates = matches.patients
                         self.pendingQuestion = input
@@ -268,14 +272,15 @@ final class AssistantSession {
         }
         guard let question = pendingQuestion, let answerRequest else { return }
         cancel(); isBusy = true; message = nil
+        answerPatientName = patient.displayName; answerPatientID = patient.patientID
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.task = nil } }
+            defer { if self.requestID == id { self.isBusy = false; self.streamingText = nil; self.task = nil } }
             do {
-                let result = try await answerRequest(question, patient)
+                let result = try await answerRequest(question, patient, self.preview(for: id))
                 guard self.isCurrent(id) else { return }
-                self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID; self.answer = result
+                self.answer = result
                 self.candidates = []; self.pendingQuestion = nil
             } catch {
                 if self.isCurrent(id) { self.message = error.localizedDescription }
@@ -342,12 +347,21 @@ final class AssistantSession {
 
     func cancel() {
         requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false; isNavigating = false
+        streamingText = nil
     }
 
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
         requestContext = nil
         clearPreparation()
+    }
+
+    /// Late text from an earlier request never reaches the panel.
+    private func preview(for id: UUID) -> OpenAITextService.Progress {
+        { [weak self] text in
+            guard let self, self.isCurrent(id), self.answer == nil else { return }
+            self.streamingText = text
+        }
     }
 
     private func isCurrent(_ id: UUID) -> Bool { requestID == id && !Task.isCancelled }

@@ -147,7 +147,7 @@ import Testing
         controller.session.prompt = "Resuma este paciente"
         controller.session.submit(interpret: { _ in .askPatient("") },
             resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
-            answer: { _, _ in syntheticAssistantAnswer() },
+            answer: { _, _, _ in syntheticAssistantAnswer() },
             context: .init(patientID: ana.patientID, patientName: ana.displayName))
         let deadline = ContinuousClock.now.advanced(by: .seconds(2))
         while controller.session.isBusy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -172,7 +172,7 @@ import Testing
         controller.session.submit(interpret: { _ in
             try await Task.sleep(for: .seconds(30)); return .askPatient("")
         }, resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in },
-            answer: { _, _ in answered = true; return syntheticAssistantAnswer() })
+            answer: { _, _, _ in answered = true; return syntheticAssistantAnswer() })
         #expect(controller.session.isBusy)
         controller.setContext(patientID: "pat_sintetico_b")
         #expect(!controller.session.isBusy && !answered)
@@ -219,6 +219,59 @@ import Testing
         #expect(controller.session.prompt.isEmpty)
         controller.setContext(patientID: "pat_sintetico_a")
         #expect(controller.session.prompt.isEmpty)
+    }
+
+    @Test func theAnswerIsShownWhileWrittenAndRemovedWhenItFails() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        var seen: String?
+        controller.session.prompt = "Resuma Ana Fictícia"
+        controller.session.submit(interpret: { _ in .askPatient("Ana Fictícia") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _, progress in
+                await progress("Creatinina 1,0")
+                seen = controller.session.streamingText
+                #expect(controller.session.answerPatientName == "Ana Fictícia")
+                throw AssistantIssue.changed
+            })
+        try await finish(controller)
+        #expect(seen == "Creatinina 1,0")
+        #expect(controller.session.streamingText == nil && controller.session.answer == nil)
+        #expect(controller.session.message == AssistantIssue.changed.localizedDescription)
+
+        controller.session.prompt = "Resuma Ana Fictícia de novo"
+        controller.session.submit(interpret: { _ in .askPatient("Ana Fictícia") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _, progress in await progress("Creatinina"); return syntheticAssistantAnswer() })
+        try await finish(controller)
+        #expect(controller.session.streamingText == nil && controller.session.answer != nil)
+    }
+
+    @Test func textArrivingAfterCancellationIsIgnored() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        var late: OpenAITextService.Progress?
+        controller.setContext(patientID: ana.patientID)
+        controller.session.prompt = "Resuma este paciente"
+        controller.session.submit(interpret: { _ in .askPatient("") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _, progress in
+                late = progress; await progress("Texto parcial")
+                try await Task.sleep(for: .seconds(30)); return syntheticAssistantAnswer()
+            })
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.session.streamingText == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(controller.session.streamingText == "Texto parcial")
+        controller.setContext(patientID: "pat_sintetico_b")
+        #expect(controller.session.streamingText == nil)
+        await late?("Texto que chegou depois")
+        #expect(controller.session.streamingText == nil)
+    }
+
+    private func finish(_ controller: AssistantPanelController) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.session.isBusy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!controller.session.isBusy)
     }
 
     private func syntheticPanelPatient(_ id: String, _ name: String) -> PatientSummary {

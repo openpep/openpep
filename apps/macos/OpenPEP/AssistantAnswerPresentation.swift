@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// Formatting only; values and source numbers are never shortened or rewritten.
+/// Formatting only; clinical values are never shortened or rewritten. Source markers
+/// (`[F1]`, `[F1] [F4] [F3]`) leave the text: the sources are listed under "Ver fontes",
+/// and the raw answer keeps them for validation.
 enum AssistantAnswerPresentation {
     /// Layout directives such as `:::writing{variant="standard"}` (and their closing `:::`)
     /// are provider formatting, not answer content.
     private static let directive = #":::[A-Za-z][\w-]*\{[^}\n]*\}"#
     private static let directiveLine = #"^\s*:::([A-Za-z][\w-]*)?\s*$"#
-    private static let citation = #"\[F(\d+)\]"#
-    private static let sourceScheme = "openpep-fonte"
+    /// A run of markers such as `[F1] [F4]` or `[F1], [F2]` is removed as one unit.
+    private static let citationRun = #"\[F\d+\](?:[ \t]*[,;]?[ \t]*\[F\d+\])*"#
 
     static func plainText(_ text: String) -> String {
         let blocks = ClinicalTextPresentation.clean(text).replacingOccurrences(of: directive, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?m)^([ \\t]*)" + citationRun + "[ \\t]*", with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: "[ \\t]*" + citationRun, with: "", options: .regularExpression)
+            // What a marker leaves behind: "([F1])" and a closing "Fontes: [F1], [F2]."
+            .replacingOccurrences(of: #"[ \t]*\([ \t]*[,;]?[ \t]*\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?im)[ \t]*\b(?:fontes?|referências?)[ \t]*:[ \t]*[.;]?[ \t]*$"#, with: "", options: .regularExpression)
             .components(separatedBy: "\n").filter {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("```") &&
                 $0.range(of: directiveLine, options: .regularExpression) == nil
@@ -25,25 +32,28 @@ enum AssistantAnswerPresentation {
         }.joined(separator: "\n")
     }
 
-    /// The plain answer with each cited, existing `[Fn]` turned into a link to that source.
-    /// The marker text stays as written, so the reference remains visible when copied.
-    static func linkedText(_ text: String, citing numbers: Set<Int>) -> AttributedString {
-        let plain = plainText(text)
-        var result = AttributedString(plain)
-        guard let expression = try? NSRegularExpression(pattern: citation) else { return result }
-        let ns = plain as NSString
-        for match in expression.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
-            guard let number = Int(ns.substring(with: match.range(at: 1))), numbers.contains(number),
-                  let bounds = Range(match.range, in: plain),
-                  let lower = AttributedString.Index(bounds.lowerBound, within: result),
-                  let upper = AttributedString.Index(bounds.upperBound, within: result) else { continue }
-            result[lower..<upper].link = URL(string: "\(sourceScheme):\(number)")
+    /// Text still being written may end in the middle of a marker or directive
+    /// (`[F`, `:::writing{var`); that tail waits for the next chunk instead of flashing raw.
+    static func previewText(_ partial: String) -> String {
+        var settled = partial
+            .replacingOccurrences(of: #"\[(F\d*)?$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?:^|(?<=\n))[ \t]*:{1,3}[^\n]*$|:::[^\n]*$"#, with: "", options: .regularExpression)
+        // Emphasis or code still open on the last line would show its raw `**`, `*` or backtick.
+        let lineStart = settled.lastIndex(of: "\n").map { settled.index(after: $0) } ?? settled.startIndex
+        var last = String(settled[lineStart...])
+        let bullet = last.range(of: #"^[ \t]*[-*+][ \t]+"#, options: .regularExpression)
+        let body = bullet.map { String(last[$0.upperBound...]) } ?? last
+        let prefix = bullet.map { String(last[$0]) } ?? ""
+        var kept = body
+        for marker in ["`", "**", "*"] {
+            let count = kept.components(separatedBy: marker).count - 1
+            if count % 2 == 1, let open = kept.range(of: marker, options: .backwards) {
+                kept = String(kept[..<open.lowerBound])
+            }
+            if marker == "**" { kept = kept.replacingOccurrences(of: "**", with: "\u{0}") }
         }
-        return result
-    }
-
-    static func sourceNumber(_ url: URL) -> Int? {
-        guard url.scheme == sourceScheme else { return nil }
-        return Int(url.absoluteString.dropFirst(sourceScheme.count + 1))
+        last = prefix + kept.replacingOccurrences(of: "\u{0}", with: "**")
+        settled.replaceSubrange(lineStart..., with: last)
+        return plainText(settled)
     }
 }
