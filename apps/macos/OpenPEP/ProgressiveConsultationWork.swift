@@ -238,6 +238,20 @@ struct ConsultationIncrementalSummary: Codable, Equatable, Sendable {
         items.map(\.text).joined(separator: "\n")
     }
 
+    static let recentRevisionLimit = 5
+
+    /// Keeps the five most recent revisions. Older model text can be regenerated from the
+    /// stored transcript. The latest model revision is never dropped, because adding the
+    /// summary to the note needs its generation.
+    mutating func appendRevision(_ newRevision: ConsultationSummaryRevision) {
+        revisions.append(newRevision)
+        var start = max(0, revisions.count - Self.recentRevisionLimit)
+        if let latestModel = revisions.lastIndex(where: { $0.origin == .model }) {
+            start = min(start, latestModel)
+        }
+        if start > 0 { revisions.removeFirst(start) }
+    }
+
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(revision, forKey: .revision)
@@ -739,7 +753,12 @@ struct ProgressiveConsultationWorkStore: @unchecked Sendable {
         }
         var revisionIDs = Set<String>()
         var generationIDs = Set<String>()
-        var expectedSequence = 1
+        // Only recent revisions are kept, so the stored run may start after 1. It must stay
+        // consecutive and end at the current revision; older files keep their full history.
+        var expectedSequence = summary.revision - summary.revisions.count + 1
+        guard expectedSequence >= 1 else {
+            throw ProgressiveConsultationWorkIssue.invalidDocument("revisão e texto do resumo divergem")
+        }
         for revision in summary.revisions {
             guard validPrefixedUUID(revision.id, prefix: "revision_"),
                   revisionIDs.insert(revision.id).inserted,
@@ -777,7 +796,7 @@ struct ProgressiveConsultationWorkStore: @unchecked Sendable {
             }
             expectedSequence += 1
         }
-        guard summary.revision == summary.revisions.count,
+        guard summary.revisions.isEmpty == (summary.revision == 0),
               summary.text == (summary.revisions.last?.afterText ?? "") else {
             throw ProgressiveConsultationWorkIssue.invalidDocument("revisão e texto do resumo divergem")
         }

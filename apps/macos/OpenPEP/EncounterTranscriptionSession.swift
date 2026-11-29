@@ -669,6 +669,14 @@ final class EncounterTranscriptionSession: ObservableObject {
         }
         let generations = summary.revisions.compactMap(\.generation)
         let references = uniqueReferences(summary.coveredSegmentReferences)
+        let covered = Set(references)
+        let transcript = work.segments
+            .filter { covered.contains(.init(segmentID: $0.id, revision: $0.revision)) }
+            .sorted { $0.range.startSeconds < $1.range.startSeconds }
+            .map { segment in
+                "[\(segment.id)@\(segment.revision) \(Self.clock(segment.range.startSeconds))-\(Self.clock(segment.range.endSeconds))] \(segment.text)"
+            }
+            .joined(separator: "\n")
         let audit = summary.revisions.map { revision in
             """
             Revisão \(revision.sequence) · \(revision.origin.rawValue) · \(revision.kind.rawValue)
@@ -681,11 +689,15 @@ final class EncounterTranscriptionSession: ObservableObject {
             """
         }.joined(separator: "\n\n")
         let source = """
-        Cadeia de entradas do resumo incremental:
+        Transcrição estabilizada coberta pelo resumo:
+
+        \(transcript)
+
+        Entradas das atualizações recentes do resumo:
 
         \(generations.map(\.source).joined(separator: "\n\n--- próxima atualização ---\n\n"))
 
-        Histórico local de revisões:
+        Revisões recentes guardadas neste Mac (\(summary.revisions.count) de \(summary.revision); as anteriores podem ser refeitas a partir da transcrição):
 
         \(audit)
         """
@@ -719,6 +731,11 @@ final class EncounterTranscriptionSession: ObservableObject {
         )
     }
 
+    private static func clock(_ seconds: Double) -> String {
+        let value = max(0, Int(seconds.rounded()))
+        return String(format: "%02d:%02d", value / 60, value % 60)
+    }
+
     private func commitPendingSummaryEdit() {
         guard var work = progressiveWork, var summary = work.summary,
               summary.acceptance == nil,
@@ -748,7 +765,7 @@ final class EncounterTranscriptionSession: ObservableObject {
         ]
         let affected = summary.items.map(\.id)
         let sequence = summary.revision + 1
-        summary.revisions.append(.init(
+        summary.appendRevision(.init(
             id: "revision_\(UUID().uuidString.lowercased())",
             sequence: sequence,
             baseRevision: summary.revision,
@@ -1634,7 +1651,7 @@ final class EncounterTranscriptionSession: ObservableObject {
             guard var currentSummary = work.summary else { return false }
             currentSummary.items = update.items
             currentSummary.revision = update.revision.sequence
-            currentSummary.revisions.append(update.revision)
+            currentSummary.appendRevision(update.revision)
             currentSummary.coveredSegmentReferences = uniqueReferences(
                 currentSummary.coveredSegmentReferences + update.revision.segmentReferences
             )

@@ -284,7 +284,12 @@ function validateIncrementalSummary(
     }
   }
   const revisionIDs = new Set<string>();
-  let expectedSequence = 1;
+  // Only recent revisions are kept: the stored run may start after 1, but it must be
+  // consecutive and end at the current revision. Older files keep their full history.
+  if (summary.revision < summary.revisions.length) {
+    fail(source, "/summary/revision", "summary_revision_mismatch");
+  }
+  let expectedSequence = summary.revision - summary.revisions.length + 1;
   for (const [index, revision] of summary.revisions.entries()) {
     const path = `/summary/revisions/${index}`;
     if (revisionIDs.has(revision.id)) fail(source, `${path}/id`, "duplicate_summary_revision_id");
@@ -311,7 +316,7 @@ function validateIncrementalSummary(
     }
     expectedSequence += 1;
   }
-  if (summary.revision !== summary.revisions.length) {
+  if ((summary.revisions.length === 0) !== (summary.revision === 0)) {
     fail(source, "/summary/revision", "summary_revision_mismatch");
   }
   for (const [index, reference] of summary.covered_segment_references.entries()) {
