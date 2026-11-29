@@ -4,10 +4,13 @@ import Foundation
 @MainActor
 struct PatientQuestionService {
     typealias Request = @MainActor (String, String) async throws -> OpenAITextResult
+    /// `onText` shows the answer while it is written; it is a preview until this returns.
     func answer(question: String, context: PatientHistoryContext, selected: Set<String>? = nil,
-                request: Request = { input, instructions in
-                    try await AITextSettings.configuredRequest(input: input, instructions: instructions)
-                }) async throws -> PatientAIAnswer {
+                request: Request? = nil,
+                onText progress: OpenAITextService.Progress? = nil) async throws -> PatientAIAnswer {
+        let request = request ?? { input, instructions in
+            try await AITextSettings.configuredRequest(input: input, instructions: instructions, onText: progress)
+        }
         guard question.count <= 4_000 else { throw PatientAIIssue.tooLong }
         let loaded = try await Task.detached { try Self.load(context) }.value
         try Task.checkCancellation()

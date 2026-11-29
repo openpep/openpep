@@ -28,4 +28,13 @@ enum AssistantAnswerPresentation {
             $0.replacingOccurrences(of: #"^\s*[-*+]\s+(?=[A-Za-zÀ-ÿ])"#, with: "• ", options: .regularExpression)
         }.joined(separator: "\n")
     }
+
+    /// Text still being written may end in the middle of a marker or directive
+    /// (`[F`, `:::writing{var`); that tail waits for the next chunk instead of flashing raw.
+    static func previewText(_ partial: String) -> String {
+        let settled = partial
+            .replacingOccurrences(of: #"\[(F\d*)?$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?:^|(?<=\n))[ \t]*:{1,3}[^\n]*$|:::[^\n]*$"#, with: "", options: .regularExpression)
+        return plainText(settled)
+    }
 }

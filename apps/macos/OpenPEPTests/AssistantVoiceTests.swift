@@ -231,6 +231,44 @@ import Testing
         #expect(controller.isPresented && controller.voice.isActive)
     }
 
+    @Test func anAnswerGrowingInTheSidePanelSettlesItsLayout() async throws {
+        let controller = AssistantPanelController()
+        let suite = "assistant-streaming-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for key in [AITextSettings.enabledKey, AITextSettings.assistantEnabledKey] { defaults.set(true, forKey: key) }
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 900, height: 620),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentViewController = NSHostingController(rootView: InspectorHost(controller: controller)
+            .defaultAppStorage(defaults))
+        window.makeKeyAndOrderFront(nil)
+        controller.owner = window
+        defer { controller.session.cancel(); controller.close(restoreFocus: false); window.orderOut(nil) }
+        controller.show(submit: {})
+        let record = PatientRecord(schema: "openpep/patient@1", patientID: "pat_sintetico_a", status: .active,
+            fullName: "Ana Fictícia", preferredName: nil, birthDate: "2000-01-01", contacts: [], identifiers: [], alerts: [],
+            createdAt: "2026-09-09T00:00:00Z", updatedAt: "2026-09-09T00:00:00Z", archivedAt: nil, extensions: [:])
+        let ana = PatientSummary(patientID: "pat_sintetico_a", url: URL(fileURLWithPath: "/synthetic/a"),
+                                 record: record, rawAssets: [], encounters: [])
+        let line = "Pressão arterial 130/85 mmHg em consulta sintética, sem queixas novas [F1].\n"
+        controller.session.prompt = "Resuma Ana Fictícia"
+        controller.session.submit(interpret: { _ in .askPatient("Ana Fictícia") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            answer: { _, _, progress in
+                for count in 1...40 {
+                    await progress(String(repeating: line, count: count))
+                    try await Task.sleep(for: .milliseconds(15))
+                    window.layoutIfNeeded()
+                }
+                try await Task.sleep(for: .seconds(30)); return syntheticAssistantAnswer()
+            })
+        try await until { controller.session.streamingText?.count ?? 0 >= line.count * 40 }
+        window.setContentSize(NSSize(width: 840, height: 560))
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(controller.isPresented && controller.session.isBusy)
+    }
+
     private struct InspectorHost: View {
         let controller: AssistantPanelController
         var body: some View {

@@ -3291,14 +3291,14 @@ struct ContentView: View {
                 ? try AssistantPatientMatches.contextual(patientID: contextPatientID, in: patients)
                 : AssistantPatientMatches.resolve(query, in: patients)
         }
-        let answer: AssistantSession.Answer = { question, patient in
+        let answer: AssistantSession.Answer = { question, patient, progress in
             let current = try await reload()
             guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
                   let fresh = current.patients.first(where: { $0.patientID == patient.patientID }),
                   fresh.record == patient.record, !fresh.isArchived, let authorizationURL else { throw AssistantIssue.changed }
             let context = PatientHistoryContext(patientID: fresh.patientID, patientName: fresh.displayName,
                 vaultURL: current.url, authorizationURL: authorizationURL, insertionEncounter: nil)
-            let result = try await PatientQuestionService().answer(question: question, context: context)
+            let result = try await PatientQuestionService().answer(question: question, context: context, onText: progress)
             let latest = try await reload()
             guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
                   let stillCurrent = latest.patients.first(where: { $0.patientID == patient.patientID }),

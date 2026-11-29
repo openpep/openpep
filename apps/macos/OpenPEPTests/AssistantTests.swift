@@ -204,7 +204,7 @@ struct AssistantIntentTests {
         let original = session.prompt
         session.submit(interpret: { _ in .askPatient("Ana Fictícia") },
             resolve: { AssistantPatientMatches.resolve($0, in: people) },
-            navigate: { _, _ in Issue.record("Question must stay in panel") }, answer: { question, person in
+            navigate: { _, _ in Issue.record("Question must stay in panel") }, answer: { question, person, _ in
                 #expect(question == original)
                 requested.append(person.patientID)
                 return syntheticAssistantAnswer()
@@ -229,7 +229,7 @@ struct AssistantIntentTests {
         session.prompt = "Como está a função renal deste paciente?"
         session.submit(interpret: { _ in .askPatient("") },
             resolve: { _ in .init(patients: [person], approximate: false) },
-            navigate: { _, _ in Issue.record("Question must not navigate") }, answer: { _, _ in
+            navigate: { _, _ in Issue.record("Question must not navigate") }, answer: { _, _, _ in
                 _ = await gate.wait()
                 return syntheticAssistantAnswer()
             })
@@ -386,7 +386,7 @@ struct AssistantIntentTests {
         session.submit(interpret: { _ in .askPatient("Ana") },
             resolve: { _ in .init(patients: [patient("1", "Ana Fictícia")], approximate: false) },
             navigate: { _, _ in Issue.record("Question must not navigate") },
-            answer: { _, _ in syntheticAssistantAnswer() })
+            answer: { _, _, _ in syntheticAssistantAnswer() })
         try await settled(session)
         session.source = session.answer?.entries.first
         session.invalidateLocalReading()

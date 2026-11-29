@@ -83,7 +83,7 @@ import Vision
         session.prompt = "Como está a função renal deste paciente?"
         session.submit(interpret: { _ in .askPatient("") },
             resolve: { _ in .init(patients: [patient], approximate: false) }, navigate: { _, _ in Issue.record("Unexpected navigation") },
-            answer: { _, _ in syntheticAssistantAnswer() })
+            answer: { _, _, _ in syntheticAssistantAnswer() })
         while session.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         let answer = try #require(session.answer)
         let suite = "assistant-answer-\(UUID().uuidString)"

@@ -119,6 +119,18 @@ struct AssistantView: View {
             if let reading = session.localReading {
                 AssistantWikiReadingView(snapshot: reading, source: $session.source)
             }
+            if session.answer == nil, let text = session.streamingText {
+                if let name = session.answerPatientName { Text("Resposta sobre \(name)").font(.headline) }
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Escrevendo a resposta…").font(.caption).foregroundStyle(.secondary)
+                }
+                // Fixed height, like the final answer: growing text never changes the panel's size.
+                ScrollView {
+                    ClinicalFormattedText(text: AssistantAnswerPresentation.previewText(text))
+                        .padding(.trailing, 8)
+                }.frame(height: 300).defaultScrollAnchor(.bottom)
+            }
             if let answer = session.answer {
                 if let name = session.answerPatientName {
                     Text("Resposta sobre \(name)").font(.headline)

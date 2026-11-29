@@ -399,3 +399,83 @@ private struct OpenAITimedOutTransport: OpenAITextTransport {
         throw URLError(.timedOut)
     }
 }
+
+@Suite("AI-ROUTE-002 streamed Responses API answers")
+@MainActor struct OpenAITextStreamingTests {
+    private static func sse(_ events: [String]) -> Data {
+        Data(events.map { event -> String in
+            let type = (try? JSONSerialization.jsonObject(with: Data(event.utf8)) as? [String: Any])?["type"] as? String ?? ""
+            return "event: \(type)\ndata: \(event)\n\n"
+        }.joined().utf8)
+    }
+    private static let delta1 = #"{"type":"response.output_text.delta","delta":"Creatinina 1,0 ","sequence_number":3}"#
+    private static let delta2 = #"{"type":"response.output_text.delta","delta":"mg/dL [F1].","sequence_number":4}"#
+    private static let completed = #"{"type":"response.completed","sequence_number":5,"response":{"id":"resp_stream","model":"gpt-6.2-sol","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Creatinina 1,0 mg/dL [F1]."}]}]}}"#
+    private static let created = #"{"type":"response.created","sequence_number":0,"response":{"id":"resp_stream","model":"gpt-6.2-sol","status":"in_progress","output":[]}}"#
+
+    private func respond(_ data: Data, status: Int = 200, progress: @escaping OpenAITextService.Progress = { _ in })
+        async throws -> (OpenAITextResult, [String: Any]) {
+        let transport = OpenAIRecordingTransport(statusCode: status, data: data)
+        let result = try await OpenAITextService(transport: transport).respond(input: "Resuma", instructions: "Sintético",
+            model: "gpt-6.2-sol", apiKey: "sk-synthetic", onText: progress)
+        let body = try #require(await transport.requests().first?.httpBody)
+        return (result, try #require(JSONSerialization.jsonObject(with: body) as? [String: Any]))
+    }
+
+    @Test func theFinalTextComesFromTheCompletedResponseAndDeltasArePreview() async throws {
+        var shown: [String] = []
+        let (result, body) = try await respond(Self.sse([Self.created, Self.delta1, Self.delta2, Self.completed]) + Data("data: [DONE]\n\n".utf8),
+                                               progress: { shown.append($0) })
+        #expect(body["stream"] as? Bool == true)
+        #expect(result.text == "Creatinina 1,0 mg/dL [F1]." && result.responseID == "resp_stream")
+        #expect(shown.first == "Creatinina 1,0 ")
+        #expect(shown.allSatisfy { "Creatinina 1,0 mg/dL [F1].".hasPrefix($0) })
+    }
+
+    @Test func requestsWithoutProgressKeepTheirBodyWithoutStream() async throws {
+        let transport = OpenAIRecordingTransport(statusCode: 200, data: Data(#"{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}]}"#.utf8))
+        _ = try await OpenAITextService(transport: transport).respond(input: "Resuma", instructions: "Sintético",
+            model: "gpt-6.2-sol", apiKey: "sk-synthetic", responseFormat: .assistantIntent)
+        let body = try #require(await transport.requests().first?.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["stream"] == nil)
+    }
+
+    @Test func aStreamThatStopsBeforeCompletingIsRefused() async throws {
+        await #expect(throws: OpenAITextIssue.incompleteResponse) {
+            _ = try await respond(Self.sse([Self.created, Self.delta1]))
+        }
+        await #expect(throws: OpenAITextIssue.incompleteResponse) {
+            _ = try await respond(Self.sse([Self.delta1, #"{"type":"response.incomplete","response":{"id":"r","model":"m","status":"incomplete","output":[]}}"#]))
+        }
+        await #expect(throws: OpenAITextIssue.incompleteResponse) {
+            _ = try await respond(Self.sse([#"{"type":"response.failed","response":{"id":"r","model":"m","status":"failed","output":[]}}"#]))
+        }
+    }
+
+    @Test func errorsRefusalsAndRejectedStatusesAreMapped() async throws {
+        await #expect(throws: OpenAITextIssue.usageLimitReached) {
+            _ = try await respond(Self.sse([#"{"type":"error","code":"rate_limit_exceeded","message":"x","param":null}"#]))
+        }
+        await #expect(throws: OpenAITextIssue.requestRejected) {
+            _ = try await respond(Self.sse([#"{"type":"error","code":"server_error","message":"x","param":null}"#]))
+        }
+        await #expect(throws: OpenAITextIssue.refusedResponse) {
+            _ = try await respond(Self.sse([#"{"type":"response.refusal.delta","delta":"Não posso","item_id":"i","output_index":0,"content_index":0}"#]))
+        }
+        // A non-2xx body is not an event stream and is never read as one.
+        await #expect(throws: OpenAITextIssue.credentialsRejected) {
+            _ = try await respond(Data(#"{"error":{"message":"x"}}"#.utf8), status: 401)
+        }
+        await #expect(throws: OpenAITextIssue.invalidResponse) {
+            _ = try await respond(Data("data: não é JSON\n\n".utf8))
+        }
+    }
+
+    @Test func theCompletedResponseStillPassesTheUsualChecks() async throws {
+        let refused = #"{"type":"response.completed","response":{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"Não"}]}]}}"#
+        await #expect(throws: OpenAITextIssue.refusedResponse) { _ = try await respond(Self.sse([refused])) }
+        let empty = #"{"type":"response.completed","response":{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"  "}]}]}}"#
+        await #expect(throws: OpenAITextIssue.emptyResponse) { _ = try await respond(Self.sse([empty])) }
+    }
+}

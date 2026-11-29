@@ -31,4 +31,13 @@ struct AssistantAnswerPresentationTests {
         #expect(plain("[F2] Losartana 50 mg ao dia.\n  - Retorno em 30 dias [F1]") == "Losartana 50 mg ao dia.\n• Retorno em 30 dias")
         #expect(plain("Valor [F99] mantido.") == "Valor mantido.")
     }
+    @Test func previewHoldsBackAMarkerOrDirectiveStillBeingWritten() {
+        let preview = AssistantAnswerPresentation.previewText
+        #expect(preview("Creatinina 1,0 mg/dL [F") == "Creatinina 1,0 mg/dL")
+        #expect(preview("Creatinina 1,0 mg/dL [F1") == "Creatinina 1,0 mg/dL")
+        #expect(preview("Creatinina 1,0 mg/dL [F1]") == "Creatinina 1,0 mg/dL")
+        #expect(preview(":::writing{var").isEmpty)
+        #expect(preview(":::writing{variant=\"standard\"}\nResumo: pressão 120/80") == "Resumo: pressão 120/80")
+        #expect(preview("Pressão: 120") == "Pressão: 120")
+    }
 }

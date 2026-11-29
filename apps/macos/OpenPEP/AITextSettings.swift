@@ -21,7 +21,8 @@ enum AITextSettings {
 
     @MainActor
     static func configuredRequest(input: String, instructions: String,
-                                  responseFormat: OpenAITextResponseFormat? = nil) async throws -> OpenAITextResult {
+                                  responseFormat: OpenAITextResponseFormat? = nil,
+                                  onText progress: OpenAITextService.Progress? = nil) async throws -> OpenAITextResult {
         guard UserDefaults.standard.bool(forKey: enabledKey) else {
             throw AITextSettingsIssue.disabled
         }
@@ -32,7 +33,8 @@ enum AITextSettings {
         }
         try Task.checkCancellation()
         let result = try await OpenAITextService().respond(input: input, instructions: instructions,
-                                                        model: model, apiKey: key, responseFormat: responseFormat)
+                                                        model: model, apiKey: key, responseFormat: responseFormat,
+                                                        onText: progress)
         try Task.checkCancellation()
         guard UserDefaults.standard.bool(forKey: enabledKey),
               (UserDefaults.standard.string(forKey: modelKey) ?? defaultModel) == model else {
