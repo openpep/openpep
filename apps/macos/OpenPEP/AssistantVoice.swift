@@ -71,6 +71,9 @@ enum AssistantVoiceIssue: LocalizedError {
     private(set) var message: String?
     var isActive: Bool { state != .idle }
     static let maximumDuration: Duration = .seconds(60)
+    /// Pause after the last recognized words that ends the turn and sends the
+    /// request. Any new recognizer update restarts it; silence alone never sends.
+    static let endOfTurnSilence: Duration = .milliseconds(1_500)
     private static weak var activeSession: AssistantVoiceSession?
     private static let clinicalSessions = NSHashTable<EncounterTranscriptionSession>.weakObjects()
     static func observeClinical(_ session: EncounterTranscriptionSession) { clinicalSessions.add(session) }
@@ -87,10 +90,12 @@ enum AssistantVoiceIssue: LocalizedError {
     private let capture: any AssistantMicrophoneCapturing
     private let factory: RecognizerFactory
     private let duration: Duration
+    private let endOfTurn: Duration?
     private var recognizer: (any AppleLiveTranscribing)?
     private var operation: Task<Void, Never>?
     private var audioTask: Task<Void, Never>?
     private var timer: Task<Void, Never>?
+    private var turnTimer: Task<Void, Never>?
     private var generation = UUID()
     private var basePrompt = ""
     private var finalParts: [String] = []
@@ -99,8 +104,9 @@ enum AssistantVoiceIssue: LocalizedError {
 
     init(capture: any AssistantMicrophoneCapturing = AssistantMicrophoneCapture(),
          maximumDuration: Duration = AssistantVoiceSession.maximumDuration,
+         endOfTurnSilence: Duration? = AssistantVoiceSession.endOfTurnSilence,
          factory: @escaping RecognizerFactory = { AppleLiveTranscription(eventHandler: $0) }) {
-        self.capture = capture; self.factory = factory; duration = maximumDuration
+        self.capture = capture; self.factory = factory; duration = maximumDuration; endOfTurn = endOfTurnSilence
     }
 
     func start(basePrompt: String, permitted: @escaping () -> Bool, onReady: @escaping (String, Bool) -> Void) {
@@ -148,7 +154,7 @@ enum AssistantVoiceIssue: LocalizedError {
     func finish(interpret: Bool) {
         guard state == .listening, let recognizer else { return }
         let id = generation
-        state = .finishing; timer?.cancel(); timer = nil
+        state = .finishing; timer?.cancel(); timer = nil; turnTimer?.cancel(); turnTimer = nil
         capture.stop()
         operation = Task { [weak self] in
             guard let self else { return }
@@ -172,7 +178,7 @@ enum AssistantVoiceIssue: LocalizedError {
 
     func cancel() {
         generation = UUID()
-        operation?.cancel(); operation = nil; timer?.cancel(); timer = nil
+        operation?.cancel(); operation = nil; timer?.cancel(); timer = nil; turnTimer?.cancel(); turnTimer = nil
         capture.stop(); audioTask?.cancel(); audioTask = nil
         let old = recognizer; recognizer = nil
         Task { await old?.cancel() }
@@ -188,7 +194,23 @@ enum AssistantVoiceIssue: LocalizedError {
         case let .failed(issue): fail(issue, id: id); return
         }
         if case .final = event { preview = combine(finalParts.joined(separator: " ")) }
-        if preview.count > 4_000 { fail(AssistantVoiceIssue.tooLong, id: id) }
+        if preview.count > 4_000 { fail(AssistantVoiceIssue.tooLong, id: id); return }
+        switch event {
+        case let .partial(text), let .final(text, _, _):
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { restartTurn(id: id) }
+        case .failed: break
+        }
+    }
+    /// Ends the turn after a pause that follows recognized words. The manual
+    /// "Concluir e enviar" and "Cancelar" remain available and win over it.
+    private func restartTurn(id: UUID) {
+        guard let endOfTurn, state == .listening else { return }
+        turnTimer?.cancel()
+        turnTimer = Task { [weak self] in
+            do { try await Task.sleep(for: endOfTurn) } catch { return }
+            guard let self, self.generation == id, self.state == .listening else { return }
+            self.finish(interpret: true)
+        }
     }
     private func combine(_ text: String) -> String {
         [basePrompt, text].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
@@ -206,7 +228,7 @@ struct AssistantVoiceSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Voz no assistente · reconhecimento Apple", isOn: $enabled)
-            Text("O áudio do comando é processado neste Mac, sem arquivo de gravação. Ao concluir e interpretar, o texto reconhecido é enviado à OpenAI. Silêncio não dispara comandos.")
+            Text("O áudio do comando é processado neste Mac, sem arquivo de gravação. Quando você para de falar, o texto reconhecido é enviado à OpenAI para interpretar o pedido; você também pode concluir antes. Silêncio sem fala não envia nada.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Preparar voz e autorizar microfone") { prepare() }.disabled(task != nil)

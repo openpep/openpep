@@ -75,7 +75,7 @@ struct AssistantView: View {
                 Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             if voice.isActive {
-                Text(voice.state == .listening ? "Ouvindo o comando… pausas não executam ações." :
+                Text(voice.state == .listening ? "Ouvindo… o pedido segue quando você parar de falar." :
                      (voice.state == .finishing ? "Concluindo o reconhecimento…" : "Preparando a voz…"))
                     .font(.caption).foregroundStyle(.secondary)
             }

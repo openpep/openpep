@@ -10,7 +10,7 @@ import Testing
 @Suite("ASSISTANT-002 ephemeral command voice", .serialized,
        .enabled(if: ProcessInfo.processInfo.environment["OPENPEP_ASSISTANT_UI_TESTS"] == "1"))
 @MainActor struct AssistantVoiceTests {
-    @Test func finalWordsOnlySubmitAfterExplicitFinish() async throws {
+    @Test func explicitFinishSubmitsRecognizedWords() async throws {
         let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
         let voice = make(mic, recognizer)
         var ready: [(String, Bool)] = []
@@ -123,9 +123,64 @@ import Testing
         #expect(voice.message == AssistantVoiceIssue.occupied.localizedDescription)
     }
 
+    @Test func pauseAfterSpeechEndsTheTurnAndSubmits() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let voice = make(mic, recognizer, endOfTurn: .milliseconds(60))
+        var ready: [(String, Bool)] = []
+        voice.start(basePrompt: "Busque", permitted: { true }) { ready.append(($0, $1)) }
+        try await until { voice.state == .listening }
+        recognizer.emit?(.final(text: "Ana Fictícia", startSeconds: 0, endSeconds: 1))
+        try await until { !voice.isActive }
+        #expect(ready.count == 1 && ready.first?.0 == "Busque Ana Fictícia" && ready.first?.1 == true)
+        #expect(mic.stops > 0)
+    }
+
+    @Test func newWordsPostponeTheEndOfTurn() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let voice = make(mic, recognizer, endOfTurn: .milliseconds(400))
+        var ready: [(String, Bool)] = []
+        voice.start(basePrompt: "", permitted: { true }) { ready.append(($0, $1)) }
+        try await until { voice.state == .listening }
+        for words in ["Abra", "Abra o histórico", "Abra o histórico da"] {
+            recognizer.emit?(.partial(text: words))
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        #expect(voice.state == .listening && ready.isEmpty)
+        recognizer.emit?(.final(text: "Abra o histórico da Ana", startSeconds: 0, endSeconds: 2))
+        try await until { !voice.isActive }
+        #expect(ready.count == 1 && ready.first?.0 == "Abra o histórico da Ana")
+    }
+
+    @Test func silenceWithoutSpeechNeverSubmits() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let voice = make(mic, recognizer, endOfTurn: .milliseconds(30))
+        voice.start(basePrompt: "Texto digitado", permitted: { true }) { _, _ in Issue.record("must not submit") }
+        try await until { voice.state == .listening }
+        recognizer.emit?(.partial(text: " "))
+        mic.continuation?.yield(try chunk())
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(voice.state == .listening)
+        voice.cancel()
+    }
+
+    @Test func manualFinishAndCancelWinOverTheTimer() async throws {
+        for cancels in [false, true] {
+            let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+            let voice = make(mic, recognizer, endOfTurn: .milliseconds(150))
+            var ready: [(String, Bool)] = []
+            voice.start(basePrompt: "", permitted: { true }) { ready.append(($0, $1)) }
+            try await until { voice.state == .listening }
+            recognizer.emit?(.final(text: "Ana", startSeconds: 0, endSeconds: 1))
+            if cancels { voice.cancel() } else { voice.finish(interpret: true) }
+            try await until { !voice.isActive }
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(ready.count == (cancels ? 0 : 1))
+        }
+    }
+
     private func make(_ mic: SyntheticAssistantMicrophone, _ recognizer: SyntheticAssistantRecognizer,
-                      duration: Duration = .seconds(60)) -> AssistantVoiceSession {
-        AssistantVoiceSession(capture: mic, maximumDuration: duration) {
+                      duration: Duration = .seconds(60), endOfTurn: Duration? = nil) -> AssistantVoiceSession {
+        AssistantVoiceSession(capture: mic, maximumDuration: duration, endOfTurnSilence: endOfTurn) {
             recognizer.emit = $0; return recognizer
         }
     }
