@@ -78,31 +78,41 @@ struct SyntheticReleaseSeederTests {
           return summary.addenda.count
         }.reduce(0, +) == 3)
 
-      let orderedPatients = seeded.patients.sorted { $0.displayName < $1.displayName }
-      for (patient, scenario) in zip(orderedPatients, SyntheticPatientScenarios.patients.sorted { $0.name < $1.name }) {
+      for (index, scenario) in SyntheticPatientScenarios.patients.enumerated() {
+        let patient = try #require(seeded.patients.first { $0.displayName == scenario.name })
         let wiki = try PatientWikiStore().load(for: patient)
         let summary = try #require(wiki.summary)
         #expect(wiki.summaryIssue == nil)
-        #expect(summary.markdown.trimmingCharacters(in: .whitespacesAndNewlines) == scenario.wiki.trimmingCharacters(in: .whitespacesAndNewlines))
-        #expect(summary.markdown.contains("[F1]"))
-        #expect(summary.markdown.contains("[F2]"))
-        #expect(summary.markdown.contains("[F3]"))
-        let encounters = patient.encounters.sorted { $0.metadata.startedAt < $1.metadata.startedAt }
-        #expect(summary.sources.prefix(3).map(\.id) == encounters.map(\.metadata.encounterID))
-        #expect(summary.sources.prefix(3).allSatisfy { $0.path.hasPrefix("content/notes/final/") })
-        let finalHashes = encounters.compactMap { encounter -> String? in
-          guard case let .verified(finalization) = encounter.finalizationStatus else { return nil }
-          return PatientAIContext.digest(Data(finalization.finalNote.body.utf8))
-        }
-        #expect(summary.sources.prefix(3).map(\.sha256) == finalHashes)
-        let history = try PatientHistoryReader().load(
-          patientID: patient.patientID,
-          vaultURL: seeded.url,
-          authorizationURL: seeded.url
-        )
-        let realContext = try PatientAIContext.make(patient: patient, entries: history.entries, corrections: "")
-        #expect(summary.sourceFingerprint == realContext.fingerprint)
+        #expect(summary.model == SyntheticPatientWikiResponses.model)
+        #expect(summary.promptVersion == PatientWikiGeneration.prompt.id)
+        #expect(summary.overview?.isEmpty == false)
+        let finalLabels = summary.sources.enumerated()
+          .filter { $0.element.path.hasPrefix("content/notes/final/") }.map { "[F\($0.offset + 1)]" }
+        #expect(finalLabels.count == 3 && finalLabels.allSatisfy(summary.markdown.contains))
+        let encounterIDs = Set(patient.encounters.map(\.metadata.encounterID))
+        #expect(encounterIDs.isSubset(of: Set(summary.sources.map(\.id))))
+        let response = SyntheticPatientWikiResponses.responses[index]
+        let expectedFacts = try PatientWikiGeneration.decode(response, sourceCount: summary.sources.count).facts
+        #expect(summary.proposals.count == expectedFacts.count)
+        #expect(summary.proposals.contains { $0.draft.kind == .problem })
+        #expect(summary.proposals.filter { [.problem, .measurement].contains($0.draft.kind) }
+          .allSatisfy { !$0.draft.date.isEmpty && !$0.draft.date.hasPrefix("@") })
+
+        // The app's own reading: the wiki is current and every proposal is an accepted IPS item.
+        let reading = try PatientWikiReadingSnapshot.load(context: PatientHistoryContext(
+          patientID: patient.patientID, patientName: patient.displayName,
+          vaultURL: seeded.url, authorizationURL: seeded.url, insertionEncounter: nil))
+        #expect(reading.freshness == .current)
+        #expect(reading.reviewsIssue == nil)
+        #expect(reading.acceptedIPS.count == expectedFacts.count)
+        #expect(reading.conflictingAcceptedIDs.isEmpty && reading.outdatedAcceptedIDs.isEmpty)
+        let reviews = try PatientWikiStore().loadReviews(for: patient).0
+        #expect(reviews.records.count == expectedFacts.count)
+        #expect(reviews.records.allSatisfy {
+          $0.decision == .accepted && $0.reviewer == SyntheticPatientWikiResponses.reviewer
+        })
       }
+      #expect(SyntheticPatientWikiResponses.responses.count == SyntheticPatientScenarios.patients.count)
 
       #expect(Set(seeded.appointments.map(\.record.modality)) == Set(AppointmentModality.allCases))
       #expect(Set(seeded.appointments.map(\.record.status)) == Set(AppointmentStatus.allCases))

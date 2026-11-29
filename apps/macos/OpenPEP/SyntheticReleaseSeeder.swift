@@ -140,14 +140,23 @@ struct SyntheticReleaseSeeder {
         }
 
         openedPatient = try reopenPatient(withID: patient.patientID, in: created.url)
-        try seedWiki(
-          for: openedPatient,
-          vaultURL: created.url,
-          scenario: scenario,
-          overview: cardiology ? SyntheticCardiologyScenarios.overviews[index] : nil,
-          encounterIDs: encounterIDs,
-          generatedAt: eventDate
-        )
+        if cardiology {
+          try seedWiki(
+            for: openedPatient,
+            vaultURL: created.url,
+            scenario: scenario,
+            overview: SyntheticCardiologyScenarios.overviews[index],
+            encounterIDs: encounterIDs,
+            generatedAt: eventDate
+          )
+        } else {
+          try seedGeneratedWiki(
+            for: openedPatient,
+            vaultURL: created.url,
+            response: SyntheticPatientWikiResponses.responses[index],
+            generatedAt: eventDate
+          )
+        }
       }
 
       return try VaultReader(fileManager: fileManager).open(created.url)
@@ -428,20 +437,97 @@ struct SyntheticReleaseSeeder {
     }
   }
 
-  private func wikiContext(for patient: PatientSummary, vaultURL: URL) throws
-    -> (entries: [PatientHistoryEntry], fingerprint: String, exclusions: PatientWikiExclusions)
-  {
+  /// Persists a stored model response through the same decode, binder and store as a live
+  /// generation, then accepts every bound fact as the demo reviewer. Any fact whose source,
+  /// quote or date no longer matches the seeded text fails the whole demo instead of being dropped.
+  private func seedGeneratedWiki(
+    for patient: PatientSummary,
+    vaultURL: URL,
+    response: String,
+    generatedAt: Date
+  ) throws {
+    let context = try generationContext(for: patient, vaultURL: vaultURL)
+    let generation = try PatientWikiGeneration.decode(response, sourceCount: context.entries.count)
+    let drafts = try generation.facts.map { try resolvingEncounterDate($0, entries: context.entries) }
+    let facts = try PatientWikiFact.bind(drafts, to: context)
+    let store = PatientWikiStore(fileManager: fileManager)
+    let validateSources = {
+      let latest = try generationContext(for: patient, vaultURL: vaultURL)
+      guard latest.fingerprint == context.fingerprint else {
+        throw VaultValidationIssue(
+          rule: "synthetic_release.wiki_changed",
+          path: patient.patientID,
+          message: "As fontes da wiki sintética mudaram durante a gravação."
+        )
+      }
+    }
+    _ = try store.saveSummary(
+      for: patient,
+      input: PatientWikiSummaryInput(
+        markdown: generation.markdown,
+        sourceFingerprint: context.fingerprint,
+        model: SyntheticPatientWikiResponses.model,
+        generatedAt: syntheticTimestamp(generatedAt),
+        sources: context.entries.map {
+          PatientWikiSource(id: $0.id, path: $0.source, sha256: PatientAIContext.digest(Data($0.text.utf8)))
+        },
+        overview: generation.overviewText,
+        exclusions: context.exclusions,
+        proposals: facts,
+        promptVersion: PatientWikiGeneration.prompt.id
+      ),
+      expectedData: nil,
+      expectedCorrectionsData: nil,
+      validateSources: validateSources
+    )
+    guard !facts.isEmpty else { return }
+    let reviewedAt = syntheticTimestamp(generatedAt.addingTimeInterval(1))
+    try store.saveReviews(
+      facts.map {
+        PatientWikiReview(fact: $0, decision: .accepted, reviewer: SyntheticPatientWikiResponses.reviewer,
+                          reviewedAt: reviewedAt)
+      },
+      for: patient,
+      expectedData: nil,
+      validateSources: validateSources
+    )
+  }
+
+  /// `@F#` stands for the date of finalized note F#, which depends on the seeding day.
+  private func resolvingEncounterDate(
+    _ draft: PatientWikiFactDraft,
+    entries: [PatientHistoryEntry]
+  ) throws -> PatientWikiFactDraft {
+    guard draft.date.hasPrefix("@") else { return draft }
+    guard draft.date.dropFirst() == draft.source, let index = Int(draft.source.dropFirst()),
+      entries.indices.contains(index - 1),
+      entries[index - 1].source.hasPrefix("content/notes/final/")
+    else {
+      throw VaultValidationIssue(
+        rule: "synthetic_release.wiki_date",
+        path: draft.source,
+        message: "A data de um fato da wiki sintética não aponta para a própria consulta finalizada."
+      )
+    }
+    var resolved = draft
+    resolved.date = String(entries[index - 1].timestamp.prefix(10))
+    return resolved
+  }
+
+  private func generationContext(for patient: PatientSummary, vaultURL: URL) throws -> PatientWikiContext {
     let history = try PatientHistoryReader().load(
       patientID: patient.patientID,
       vaultURL: vaultURL,
       authorizationURL: vaultURL
     )
-    if cardiology {
-      let context = try PatientWikiContext.make(patient: patient, entries: history.entries, corrections: "")
-      return (context.entries, context.fingerprint, context.exclusions)
-    }
-    let context = try PatientAIContext.make(patient: patient, entries: history.entries, corrections: "")
-    return (context.entries, context.fingerprint, PatientWikiExclusions())
+    return try PatientWikiContext.make(patient: patient, entries: history.entries, corrections: "")
+  }
+
+  private func wikiContext(for patient: PatientSummary, vaultURL: URL) throws
+    -> (entries: [PatientHistoryEntry], fingerprint: String, exclusions: PatientWikiExclusions)
+  {
+    let context = try generationContext(for: patient, vaultURL: vaultURL)
+    return (context.entries, context.fingerprint, context.exclusions)
   }
 
   private func wikiSources(
