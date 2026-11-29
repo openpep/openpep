@@ -15,10 +15,12 @@ struct LayoutPolishTests {
         var fields = try ConsultationFields.read(from: "Nota sintética.")
         fields.items.append(.init(kind: .diagnosis, values: [.code: "I25", .title: "Doença isquêmica crônica do coração", .course: "Crônico"]))
         let body = try fields.replacing(in: "Nota sintética.")
+        let citingBody = try fields.replacing(in: "Nota sintética. Hipóteses: K21.9 e J00.")
         for (name, width, height, root) in [
             ("home", 1000.0, 700.0, AnyView(HomeView(searchText: .constant(""), canWrite: true,
                 onStartEncounter: {}, onOpenAgenda: {}, onIssueDocument: {}, onSearch: {}, doctorProfile: profile))),
             ("diagnoses", 520.0, 160.0, AnyView(DiagnosisEditor(bodyText: .constant(body)).padding(20))),
+            ("diagnoses-cited", 520.0, 240.0, AnyView(DiagnosisEditor(bodyText: .constant(citingBody)).padding(20))),
             ("settings", 760.0, 900.0, AnyView(SettingsIndexView(onOpen: { _ in })))
         ] {
             for scheme in [ColorScheme.light, .dark] {
