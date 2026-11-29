@@ -551,6 +551,95 @@ struct ProgressiveConsultationWorkTests {
         #expect(throws: (any Error).self) { try store.save(work, binding: fixture.binding) }
     }
 
+    @Test("keeps five recent revisions and never drops the latest model revision")
+    func keepsRecentRevisions() throws {
+        let work = try ProgressiveConsultationWorkStore().decode(data: Data(contentsOf: repositoryRoot.appending(
+            path: "fixtures/progressive-summary-work-v2/valid/incremental/work.json")))
+        let generation = try #require(work.summary?.revisions.first?.generation)
+        func revision(_ sequence: Int, _ origin: ConsultationSummaryRevisionOrigin) -> ConsultationSummaryRevision {
+            .init(id: "revision_\(UUID().uuidString.lowercased())", sequence: sequence,
+                  baseRevision: sequence - 1, savedAt: Date(), origin: origin, kind: .update,
+                  affectedItemIDs: [], segmentReferences: [],
+                  beforeText: "\(sequence - 1)", afterText: "\(sequence)",
+                  computedDiff: ConsultationSummaryDiff.make(before: "\(sequence - 1)", after: "\(sequence)"),
+                  generation: origin == .model ? generation : nil)
+        }
+        var summary = ConsultationIncrementalSummary.empty
+        for sequence in 1...8 { summary.appendRevision(revision(sequence, .model)) }
+        #expect(summary.revisions.map(\.sequence) == [4, 5, 6, 7, 8])
+        for sequence in 9...14 { summary.appendRevision(revision(sequence, .professional)) }
+        #expect(summary.revisions.map(\.sequence) == Array(8...14))
+        summary.appendRevision(revision(15, .model))
+        #expect(summary.revisions.map(\.sequence) == [11, 12, 13, 14, 15])
+    }
+
+    @Test("accepts recent revisions only as a run ending at the current one, and adds the whole transcript")
+    func validatesRecentRevisionRunAndSnapshotsTranscript() throws {
+        let fixture = try WorkFixture(); defer { fixture.remove() }
+        let store = ProgressiveConsultationWorkStore()
+        var work = try store.decode(data: Data(contentsOf: repositoryRoot.appending(
+            path: "fixtures/progressive-summary-work-v2/valid/incremental/work.json")))
+        let earlier = ConsultationTranscriptSegment(
+            id: "segment_0198f7a5-0000-7000-8000-000000000098", revision: 1,
+            range: .init(startSeconds: 60, endSeconds: 90, isApproximate: true),
+            text: "Trecho sintético de uma atualização já descartada.",
+            engine: "apple/SpeechTranscriber", model: "system", attemptID: work.capture.attemptID)
+        work.segments.append(earlier)
+        work.capture.capturedSeconds = 90
+        var summary = try #require(work.summary)
+        let original = try #require(summary.revisions.first)
+        summary.coveredSegmentReferences.append(.init(segmentID: earlier.id, revision: 1))
+        summary.revisions = [.init(
+            id: original.id, sequence: 7, baseRevision: 6, savedAt: original.savedAt,
+            origin: original.origin, kind: original.kind, affectedItemIDs: original.affectedItemIDs,
+            segmentReferences: original.segmentReferences, beforeText: original.beforeText,
+            afterText: original.afterText, computedDiff: original.computedDiff,
+            generation: original.generation)]
+        summary.revision = 7
+        work.summary = summary
+        let data = try store.encode(work)
+        #expect(try store.decode(data: data).summary?.revision == 7)
+
+        var behind = work
+        behind.summary?.revision = 8
+        #expect(throws: (any Error).self) { try store.decode(data: store.encode(behind)) }
+
+        let session = EncounterTranscriptionSession()
+        #expect(session.prepare(binding: .init(vaultURL: fixture.root, vaultID: work.vaultID,
+            patientID: work.patientID, encounterID: work.encounterID, patientName: "Paciente Sintético"),
+            onPersist: { _, _, _ in }, onLoadWork: { (work, data) },
+            onPersistWork: { document, _ in try store.encode(document) }))
+        let source = try #require(session.progressiveSummaryBlockForInsertion()?.generation.source)
+        #expect(source.contains("Trecho sintético de uma atualização já descartada."))
+        #expect(source.contains("Paciente sintético relata melhora."))
+        #expect(source.contains("(1 de 7;"))
+        session.shutdown()
+    }
+
+    @Test("six edits after one model update keep the summary ready to add to the note")
+    func editsKeepLatestGeneration() async throws {
+        let fixture = try WorkFixture(); defer { fixture.remove() }
+        let store = ProgressiveConsultationWorkStore()
+        let work = try store.decode(data: Data(contentsOf: repositoryRoot.appending(
+            path: "fixtures/progressive-summary-work-v2/valid/incremental/work.json")))
+        let data = try store.encode(work)
+        let session = EncounterTranscriptionSession()
+        #expect(session.prepare(binding: .init(vaultURL: fixture.root, vaultID: work.vaultID,
+            patientID: work.patientID, encounterID: work.encounterID, patientName: "Paciente Sintético"),
+            onPersist: { _, _, _ in }, onLoadWork: { (work, data) },
+            onPersistWork: { document, _ in try store.encode(document) }))
+        for edit in 1...6 {
+            session.editProgressiveSummary("Texto sintético revisado \(edit).")
+            await waitUntil { !session.progressiveSummaryHasPendingEdit && session.progressiveSummaryRevision == 1 + edit }
+        }
+        let revisions = try #require(session.progressiveWork?.summary?.revisions)
+        #expect(revisions.count == 7)
+        #expect(revisions.first?.origin == .model)
+        #expect(session.progressiveSummaryInsertionIssue(editorText: "Texto sintético revisado 6.") == nil)
+        #expect(session.progressiveSummaryBlockForInsertion() != nil)
+        session.shutdown()
+    }
+
     @Test("summary insertion explains review, pending edits and stale displayed text")
     func insertionExplainsReviewAndPendingEdits() async throws {
         let fixture = try WorkFixture(); defer { fixture.remove() }

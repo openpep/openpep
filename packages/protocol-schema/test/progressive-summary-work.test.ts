@@ -62,6 +62,29 @@ test("accepts 30-second incremental summaries only in the v2 work format", async
   assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v1))));
 });
 
+test("accepts only a consecutive run of recent revisions ending at the current one", async () => {
+  type Revision = { sequence: number; base_revision: number };
+  type Work = { summary: { revision: number; revisions: Revision[] } };
+  const base = await readFile(join(fixtureRootV2, "valid/incremental/work.json"), "utf8");
+
+  const recent = JSON.parse(base) as Work;
+  recent.summary.revision = 7;
+  recent.summary.revisions[0]!.sequence = 7;
+  recent.summary.revisions[0]!.base_revision = 6;
+  const document = validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(recent)));
+  assert.equal(document.summary?.revision, 7);
+
+  const behind = JSON.parse(base) as Work;
+  behind.summary.revision = 8;
+  behind.summary.revisions[0]!.sequence = 7;
+  behind.summary.revisions[0]!.base_revision = 6;
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(behind))));
+
+  const missing = JSON.parse(base) as Work;
+  missing.summary.revisions = [];
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(missing))));
+});
+
 test("accepts an incremental summary with an auditable revision", async () => {
   const document = validateProgressiveSummaryWorkJson(await readFile(
     join(fixtureRootV2, "valid/incremental/work.json"),
