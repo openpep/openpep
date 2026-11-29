@@ -205,6 +205,8 @@ struct ContentView: View {
     @AppStorage(AITextSettings.liveTranscriptionEnabledKey)
     private var allowsOpenAILiveTranscription = false
     @State private var assistant = AssistantPanelController()
+    /// The bottom bars sit over the detail column; the assistant's request field stays above them.
+    @State private var bottomBarHeight: CGFloat = 0
     @AppStorage(AITextSettings.assistantVoiceEnabledKey) private var assistantVoiceEnabled = false
     @AppStorage(AITextSettings.enabledKey) private var assistantTextEnabled = false
     @AppStorage(AITextSettings.assistantEnabledKey) private var assistantEnabled = false
@@ -360,6 +362,11 @@ struct ContentView: View {
         if previewAssistantOpen { controller.show(submit: {}) }
         _assistant = State(initialValue: controller)
     }
+    /// The test drives the window's assistant directly, as the panel's own actions would.
+    init(previewVault: VaultSummary, previewPatientID: String?, previewAssistant: AssistantPanelController) {
+        self.init(previewVault: previewVault, previewPatientID: previewPatientID)
+        _assistant = State(initialValue: previewAssistant)
+    }
     init(previewVault: VaultSummary, previewEncounterPatientID: String, previewEncounterID: String) {
         self.init(previewVault: previewVault, previewPatientID: nil)
         _selection = State(initialValue: .encounter(patientID: previewEncounterPatientID, encounterID: previewEncounterID))
@@ -436,6 +443,7 @@ struct ContentView: View {
                 .padding(6)
                 .background(.bar)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBarHeight = $0 }
         }
         .disabled(isExportingClinical || backupActivityMessage != nil || isImportingDocuments)
         .overlay {
@@ -3331,6 +3339,7 @@ struct ContentView: View {
                 }
                 assistantPanelContent
             }
+            .padding(.bottom, bottomBarHeight)
             .frame(width: 360)
             if case .encounter(_, _) = selection, let patient = selectedPatient, let encounter = selectedEncounter {
                 encounterRail(patient: patient, encounter: encounter)

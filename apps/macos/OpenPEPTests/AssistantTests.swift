@@ -188,10 +188,13 @@ struct AssistantIntentTests {
             return .init(patients: [patient("1", "Ana Fictícia")], approximate: false)
         }, navigate: { _, _ in opened += 1 })
         try await until { gate.continuation != nil }
+        // Typing the next request does not stop this one; cancelling does.
         session.prompt = "Novo pedido"
+        #expect(session.isBusy)
+        session.cancel()
         gate.continuation?.resume(returning: .unsupported)
         for _ in 0..<20 { await Task.yield() }
-        #expect(opened == 0)
+        #expect(opened == 0 && session.prompt == "Novo pedido")
     }
 
     @Test func questionsChooseIdentityAndKeepSourceInPanel() async throws {
@@ -218,9 +221,8 @@ struct AssistantIntentTests {
         session.source = answer.entries.first
         #expect(session.source?.text.contains("1,0 mg/dL") == true)
         session.source = nil
-        #expect(session.answer?.result.text == answer.result.text && session.prompt == original)
-        session.prompt = ""
-        #expect(session.answer == nil && session.source == nil && session.candidates.isEmpty)
+        #expect(session.answer?.result.text == answer.result.text)
+        #expect(session.currentTurn?.request == original && session.prompt.isEmpty && session.turns.isEmpty)
     }
 
     @Test func cancelledQuestionCannotPublishAndUnconnectedQuestionIsRefused() async throws {
@@ -285,7 +287,12 @@ struct AssistantIntentTests {
             #expect(session.documentPatient == (query.isEmpty ? jose : ana))
             session.documentTitle = "Título"; session.documentText = "Texto"
             session.prompt = "Novo pedido"
+            #expect(session.documentPatient != nil && session.documentText == "Texto")
+            session.submit(interpret: { _ in .unsupported }, resolve: { _ in .init(patients: [], approximate: false) },
+                navigate: { _, _ in Issue.record("must stay in panel") })
+            try await settled(session)
             #expect(session.documentPatient == nil && session.documentText.isEmpty && !session.canOpenDocumentComposer)
+            #expect(session.turns.last?.note == "Pedido não concluído.")
         }
         let session = AssistantSession()
         session.prompt = "Prepare um documento personalizado"
@@ -346,19 +353,18 @@ struct AssistantIntentTests {
         #expect(session.message?.contains("fontes atuais") == true)
         #expect(session.prompt == "Pedido profissional preservado")
         session.prompt = "Novo pedido"
-        #expect(session.localReading == nil && session.message == nil)
+        #expect(session.localReading == nil && session.message?.contains("fontes atuais") == true)
     }
 
     @Test func localWikiReadingRejectsLateResultsAfterEditCancelResetOrInvalidation() async throws {
         let snapshot = try syntheticLocalWikiReading()
-        for action in ["edit", "cancel", "reset", "invalidate"] {
+        for action in ["cancel", "reset", "invalidate"] {
             let session = AssistantSession(), gate = AssistantLocalReadingGate()
             session.prompt = "Pedido inicial"
             session.readWiki { await gate.wait() }
             try await until { gate.continuation != nil }
             #expect(session.isReadingWiki && session.localReading == nil)
             switch action {
-            case "edit": session.prompt = "Pedido revisado"
             case "cancel": session.cancel()
             case "reset": session.reset()
             default: session.invalidateLocalReading()
@@ -383,6 +389,7 @@ struct AssistantIntentTests {
         gate.continuation?.resume(returning: .unsupported)
         try await settled(session)
         #expect(session.message != nil && session.localReading == nil)
+        session.prompt = "Como está Ana?"
         session.submit(interpret: { _ in .askPatient("Ana") },
             resolve: { _ in .init(patients: [patient("1", "Ana Fictícia")], approximate: false) },
             navigate: { _, _ in Issue.record("Question must not navigate") },

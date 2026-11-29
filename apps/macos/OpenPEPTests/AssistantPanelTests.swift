@@ -72,7 +72,7 @@ import Testing
         window.beginSheet(sheet, completionHandler: { _ in })
         try await until { window.attachedSheet === sheet }
         #expect(controller.isPresented && !controller.canNavigate)
-        #expect(controller.session.isBusy && controller.session.prompt == "Busque Ana Fictícia")
+        #expect(controller.session.isBusy && controller.session.currentTurn?.request == "Busque Ana Fictícia")
         window.endSheet(sheet); sheet.orderOut(nil)
         try await until { window.attachedSheet == nil }
         #expect(controller.canNavigate)
@@ -160,8 +160,9 @@ import Testing
         #expect(!controller.session.answerIsAboutAnotherPatient(screenPatientID: ana.patientID))
         // Home has no screen patient: an answer about a named patient is not a mismatch.
         #expect(!controller.session.answerIsAboutAnotherPatient(screenPatientID: nil))
+        // Typing the next request keeps the answer on screen until it is sent.
         controller.session.prompt = "Outra pergunta"
-        #expect(controller.session.answer == nil && controller.session.requestContext == nil)
+        #expect(controller.session.answer != nil && controller.session.requestContext != nil)
     }
 
     @Test func changingPatientCancelsARequestStillRunning() async throws {
@@ -198,7 +199,7 @@ import Testing
         #expect(controller.session.message == nil)
     }
 
-    @Test func settingChangesCancelWorkButKeepThePrompt() {
+    @Test func settingChangesCancelWorkAndReturnTheRequestToTheField() {
         let controller = AssistantPanelController()
         controller.session.prompt = "Busque Ana Fictícia"
         controller.session.submit(interpret: { _ in
@@ -207,6 +208,87 @@ import Testing
         controller.cancelRequests()
         #expect(!controller.session.isBusy)
         #expect(controller.session.prompt == "Busque Ana Fictícia")
+    }
+
+    @Test func earlierTurnsStayInOrderAndOnlyTheNewRequestIsSent() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        var interpreted: [String] = [], asked: [String] = []
+        func send(_ text: String) async throws {
+            controller.session.prompt = text
+            controller.session.submit(interpret: { interpreted.append($0); return .askPatient("") },
+                resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+                answer: { question, _, _ in asked.append(question); return syntheticAssistantAnswer() },
+                context: .init(patientID: ana.patientID, patientName: ana.displayName))
+            #expect(controller.session.prompt.isEmpty)
+            try await until { !controller.session.isBusy }
+        }
+        try await send("Resuma este paciente")
+        try await send("Qual a última creatinina?")
+        #expect(interpreted == ["Resuma este paciente", "Qual a última creatinina?"])
+        #expect(asked == ["Resuma este paciente", "Qual a última creatinina?"])
+        let earlier = try #require(controller.session.turns.first)
+        #expect(controller.session.turns.count == 1 && earlier.request == "Resuma este paciente")
+        #expect(earlier.answer != nil && earlier.answerPatientName == "Ana Fictícia" && earlier.duration != nil)
+        #expect(controller.session.currentTurn?.request == "Qual a última creatinina?")
+        #expect(controller.session.currentTurn?.duration != nil && controller.session.answer != nil)
+        controller.resetAll()
+        #expect(controller.session.turns.isEmpty && controller.session.currentTurn == nil && controller.session.answer == nil)
+    }
+
+    @Test func aStaleReadingLeavesEarlierTurnsToo() async throws {
+        let controller = AssistantPanelController()
+        let snapshot = try syntheticLocalWikiReading()
+        controller.session.readWiki { snapshot }
+        try await until { controller.session.localReading != nil }
+        controller.session.prompt = "Busque Ana Fictícia"
+        controller.session.submit(interpret: { _ in .unsupported },
+            resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in })
+        try await until { !controller.session.isBusy }
+        #expect(controller.session.turns.first?.reading != nil && controller.session.localReading == nil)
+        controller.clinicalChange(patientURL: snapshot.patient.url)
+        #expect(controller.session.turns.first?.reading == nil)
+        #expect(controller.session.turns.first?.message == AssistantSession.staleReadingMessage)
+        #expect(!controller.session.hasLocalReading)
+    }
+
+    @Test func cancellingAPreparationKeepsTheConversation() async throws {
+        let controller = AssistantPanelController()
+        let ana = syntheticPanelPatient("pat_sintetico_a", "Ana Fictícia")
+        controller.session.prompt = "Busque José"
+        controller.session.submit(interpret: { _ in .unsupported },
+            resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in })
+        try await until { !controller.session.isBusy }
+        controller.session.prompt = "Prepare um documento para Ana Fictícia"
+        controller.session.submit(interpret: { _ in .prepareDocument("Ana Fictícia") },
+            resolve: { _ in .init(patients: [ana], approximate: false) }, navigate: { _, _ in },
+            prepare: { _, _ in Issue.record("must not prepare") })
+        try await until { controller.session.documentPatient != nil }
+        controller.session.documentText = "Texto"
+        controller.session.cancelPreparation()
+        #expect(controller.session.documentPatient == nil && controller.session.documentText.isEmpty)
+        #expect(controller.session.turns.count == 1 && controller.session.currentTurn?.note == "Preparação cancelada.")
+    }
+
+    @Test func aRequestFromHomeReplacesOneStillRunning() async throws {
+        let controller = AssistantPanelController()
+        var sent: [String] = []
+        let submit = {
+            sent.append(controller.session.prompt)
+            controller.session.submit(interpret: { _ in try await Task.sleep(for: .seconds(30)); return .unsupported },
+                resolve: { _ in .init(patients: [], approximate: false) }, navigate: { _, _ in })
+        }
+        controller.session.prompt = "Pedido em andamento"
+        submit()
+        #expect(controller.session.isBusy)
+        controller.show(initialPrompt: "Pedido no Início", autoSubmit: true, submit: submit)
+        #expect(sent == ["Pedido em andamento", "Pedido no Início"])
+        #expect(controller.session.currentTurn?.request == "Pedido no Início" && controller.session.isBusy)
+        #expect(controller.session.turns.last?.note == "Pedido cancelado." && controller.session.prompt.isEmpty)
+        // Dictation from Home starts empty: the cancelled request does not return under it.
+        controller.show(startVoice: true, submit: submit, voicePermitted: { false })
+        #expect(!controller.session.isBusy && controller.session.prompt.isEmpty)
+        controller.session.cancel()
     }
 
     @Test func anotherVaultDiscardsEverySession() {
@@ -280,5 +362,11 @@ import Testing
             createdAt: "2026-09-09T00:00:00Z", updatedAt: "2026-09-09T00:00:00Z", archivedAt: nil, extensions: [:])
         return PatientSummary(patientID: id, url: URL(fileURLWithPath: "/synthetic/" + id),
                               record: record, rawAssets: [], encounters: [])
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition())
     }
 }

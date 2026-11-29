@@ -13,7 +13,40 @@ enum AssistantAnswerPresentation {
     private static let citationRun = #"\[F\d+\](?:[ \t]*[,;]?[ \t]*\[F\d+\])*"#
 
     static func plainText(_ text: String) -> String {
-        let blocks = ClinicalTextPresentation.clean(text).replacingOccurrences(of: directive, with: "", options: .regularExpression)
+        let blocks = cleanedMarkdown(text)
+        guard let parsed = try? AttributedString(markdown: blocks,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return blocks }
+        return String(parsed.characters).components(separatedBy: "\n").map {
+            $0.replacingOccurrences(of: #"^\s*[-*+]\s+(?=[A-Za-zÀ-ÿ])"#, with: "• ", options: .regularExpression)
+        }.joined(separator: "\n")
+    }
+
+    /// The answer as the panel shows it: paragraphs separated by blank lines, with bold and
+    /// inline code kept. Italic and links are dropped, so provider text never becomes a
+    /// clickable address.
+    static func paragraphs(_ text: String) -> [AttributedString] {
+        let bulleted = cleanedMarkdown(text).components(separatedBy: "\n").map {
+            $0.replacingOccurrences(of: #"^\s*[-*+]\s+(?=\S)"#, with: "• ", options: .regularExpression)
+        }.joined(separator: "\n")
+        return bulleted.split(separator: /\n[ \t]*\n/).compactMap { block in
+            let block = block.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !block.isEmpty else { return nil }
+            guard var parsed = try? AttributedString(markdown: block,
+                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(block) }
+            for run in parsed.runs {
+                parsed[run.range].link = nil
+                if var intent = run.inlinePresentationIntent {
+                    intent.remove(.emphasized); intent.remove(.strikethrough)
+                    parsed[run.range].inlinePresentationIntent = intent
+                }
+            }
+            return parsed
+        }
+    }
+
+    /// Provider formatting and source markers removed; inline Markdown still in place.
+    private static func cleanedMarkdown(_ text: String) -> String {
+        ClinicalTextPresentation.clean(text).replacingOccurrences(of: directive, with: "", options: .regularExpression)
             .replacingOccurrences(of: "(?m)^([ \\t]*)" + citationRun + "[ \\t]*", with: "$1", options: .regularExpression)
             .replacingOccurrences(of: "[ \\t]*" + citationRun, with: "", options: .regularExpression)
             // What a marker leaves behind: "([F1])" and a closing "Fontes: [F1], [F2]."
@@ -25,16 +58,16 @@ enum AssistantAnswerPresentation {
         }.map {
             $0.replacingOccurrences(of: #"^\s*>\s?"#, with: "", options: .regularExpression)
         }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parsed = try? AttributedString(markdown: blocks,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return blocks }
-        return String(parsed.characters).components(separatedBy: "\n").map {
-            $0.replacingOccurrences(of: #"^\s*[-*+]\s+(?=[A-Za-zÀ-ÿ])"#, with: "• ", options: .regularExpression)
-        }.joined(separator: "\n")
     }
 
     /// Text still being written may end in the middle of a marker or directive
     /// (`[F`, `:::writing{var`); that tail waits for the next chunk instead of flashing raw.
-    static func previewText(_ partial: String) -> String {
+    static func previewText(_ partial: String) -> String { plainText(settledPreview(partial)) }
+
+    /// The text being written, shown with the same formatting as the final answer.
+    static func previewParagraphs(_ partial: String) -> [AttributedString] { paragraphs(settledPreview(partial)) }
+
+    private static func settledPreview(_ partial: String) -> String {
         var settled = partial
             .replacingOccurrences(of: #"\[(F\d*)?$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?:^|(?<=\n))[ \t]*:{1,3}[^\n]*$|:::[^\n]*$"#, with: "", options: .regularExpression)
@@ -54,6 +87,6 @@ enum AssistantAnswerPresentation {
         }
         last = prefix + kept.replacingOccurrences(of: "\u{0}", with: "**")
         settled.replaceSubrange(lineStart..., with: last)
-        return plainText(settled)
+        return settled
     }
 }
