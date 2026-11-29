@@ -90,6 +90,25 @@ struct OpenAITextServiceTests {
         #expect(json["store"] as? Bool == false)
         #expect(json["max_output_tokens"] as? Int == 8_192)
         #expect(json["tools"] == nil)
+        #expect(json["reasoning"] == nil)
+    }
+
+    @Test("sends the low reasoning effort only to the clinical model family")
+    func reasoningEffort() async throws {
+        let transport = OpenAIRecordingTransport(statusCode: 200, data: Data(#"""
+        {"id":"resp_synthetic_003","model":"gpt-6.2-sol-healthcare","status":"completed",
+         "output":[{"type":"message","content":[{"type":"output_text","text":"Sintético."}]}]}
+        """#.utf8))
+        _ = try await OpenAITextService(transport: transport).respond(
+            input: "Pergunta inteiramente sintética.", instructions: "Responda em português.",
+            model: "gpt-6.2-sol-healthcare", apiKey: "sk-synthetic-never-sent")
+        let body = try #require(await transport.requests().first?.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["model"] as? String == "gpt-6.2-sol-healthcare")
+        #expect((json["reasoning"] as? [String: Any])?["effort"] as? String == "low")
+        #expect(OpenAITextService.reasoningEffort(for: "gpt-4o") == nil)
+        #expect(AITextSettings.defaultModel == "gpt-6.2-sol-healthcare")
+        #expect(AITextSettings.defaultConsultationSummaryModel == AITextSettings.defaultModel)
     }
 
     @Test("refuses incomplete, refusal, and empty responses")
