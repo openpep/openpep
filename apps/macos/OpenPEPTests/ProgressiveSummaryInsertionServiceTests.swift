@@ -7,7 +7,7 @@ import Testing
 
 @Suite("CONSULTATION-LIVE-001/002 progressive summary acceptance")
 struct ProgressiveSummaryInsertionServiceTests {
-    @Test("adds current and previous prompts, reopens the note and restores it only while unchanged", arguments: ["openpep/progressive-consultation-summary-pt-BR@4", "openpep/progressive-consultation-summary-pt-BR@5"])
+    @Test("adds current and previous prompts, reopens the note and restores it only while unchanged", arguments: ["openpep/progressive-consultation-summary-pt-BR@4", "openpep/progressive-consultation-summary-pt-BR@5", "openpep/progressive-consultation-summary-pt-BR@6"])
     func insertsAndUndoes(prompt: String) throws {
         try withFixture { fixture in
             let result = try ProgressiveSummaryInsertionService().insert(

@@ -202,7 +202,7 @@ struct ProgressiveConsultationWorkTests {
         #expect(update.revision.generation?.segmentReferences == [previousReference, newReference])
     }
 
-    @Test("a correction to professional text is preserved as review-needed")
+    @Test("the model never replaces text written by the professional and adds no review item")
     func protectsProfessionalCorrection() async throws {
         let fixture = try WorkFixture()
         defer { fixture.remove() }
@@ -232,10 +232,8 @@ struct ProgressiveConsultationWorkTests {
             newSegments: [segment],
             verificationSegments: []
         ))
-        #expect(update.items.first == professional)
-        #expect(update.items.last?.state == .needsReview)
-        #expect(update.items.last?.text.contains("10 mg") == true)
-        #expect(update.revision.computedDiff.contains("+2:"))
+        #expect(update.items == [professional])
+        #expect(!update.items.contains { $0.state == .needsReview })
     }
 
     @Test("repeated information does not grow the summary")
@@ -309,41 +307,6 @@ struct ProgressiveConsultationWorkTests {
         #expect(update.revision.kind == .update)
         #expect(update.revision.computedDiff.contains("5 mg"))
         #expect(update.revision.computedDiff.contains("10 mg"))
-    }
-
-    @Test("an unresolved contradiction remains visibly pending review")
-    func flagsAmbiguousContradiction() async throws {
-        let fixture = try WorkFixture()
-        defer { fixture.remove() }
-        let segment = fixture.segment(attemptID: "attempt_0198f5df-0000-7000-8000-000000000501")
-        let reference = ConsultationTranscriptSegmentReference(segmentID: segment.id, revision: 1)
-        let existing = ConsultationSummaryItem(
-            id: "summary_item_0198f5dc-0000-7000-8000-000000000501",
-            text: "- Uso referido de medicamento sintético.",
-            state: .proposed,
-            segmentReferences: [reference]
-        )
-        let now = fixture.now
-        let service = ProgressiveConsultationSummaryService(
-            generator: StaticSummaryGenerator(operations: [.init(
-                action: .flag,
-                targetItemID: existing.id,
-                text: "Há falas incompatíveis sobre a dose.",
-                references: [reference]
-            )]),
-            now: { now }
-        )
-
-        let update = try await service.generateUpdate(for: .init(
-            baseRevision: 1,
-            currentItems: [existing],
-            newSegments: [segment],
-            verificationSegments: [segment]
-        ))
-
-        #expect(update.items.first == existing)
-        #expect(update.items.last?.state == .needsReview)
-        #expect(update.items.last?.text.contains("Revisar divergência") == true)
     }
 
     @Test("the add limit scales to the minutes in a forced remaining interval")

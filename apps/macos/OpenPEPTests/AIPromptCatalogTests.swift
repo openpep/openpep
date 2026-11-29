@@ -44,13 +44,16 @@ struct AIPromptCatalogTests {
             == "f504901dee2fc1919e93d52c50fa4a05df46ca6e18bb81bf7c8d353cb5cc8de9")
         #expect(AIPromptCatalog.definition(id: "openpep/patient-history-question-openai-pt-BR@1").map { digest($0.instructions) }
             == "210b574a8b2fb00c029f7da23305fbf53b806bf10db44daaf5c06f4feaca1ae2")
+        #expect(AIPromptCatalog.progressiveConsultationSummary.instructions.contains("use flag") == false)
+        #expect(AIPromptCatalog.definition(id: "openpep/progressive-consultation-summary-pt-BR@5").map { digest($0.instructions) }
+            == "d82c6a4f2aa06a1155d4bef36b9d11c87227a7f51a08ab0d327442884f0903a5")
     }
 
     @Test("versioned instruction bytes remain explicit")
     func defaultInstructionDigests() {
         let expected = [
             "openpep/consultation-summary-pt-BR@1": "b420c2a690f4dbf47a50cc50cf0f89507323af346452b072762625b0d40078df",
-            "openpep/progressive-consultation-summary-pt-BR@5": "d82c6a4f2aa06a1155d4bef36b9d11c87227a7f51a08ab0d327442884f0903a5",
+            "openpep/progressive-consultation-summary-pt-BR@6": "e62cb1e452d4b1b8bed5ca51719f426a86c9fcf01dd8ca4a432f30d85bcdd095",
             "openpep/final-consultation-summary-apple-pt-BR@1": "7b6ccd2d67a72244845d56dd0cc7e0dd1ff4af4732dd7d160f8ad2629910678e",
             "openpep/patient-history-question-apple-pt-BR@1": "38e7ac42701ebeb7dae2492315f386453f427b5b9014dc60256a870ba34a7f55",
             "openpep/patient-history-question-openai-pt-BR@4": "539f7081042deb6fb151fef5e9c07cb8288f2d1b3b3429ba41221ac51244dcad",

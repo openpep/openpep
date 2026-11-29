@@ -55,7 +55,6 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
 enum ProgressiveSummaryOperationKind: String, Codable, Equatable, Sendable {
     case add
     case replace
-    case flag
 }
 
 struct ProgressiveSummaryOperation: Equatable, Sendable {
@@ -253,48 +252,14 @@ struct ProgressiveConsultationSummaryService: Sendable {
                       let index = items.firstIndex(where: { $0.id == targetID }) else {
                     throw ProgressiveSummaryIssue.invalidResponse
                 }
-                if items[index].state == .professional {
-                    let reviewText = normalizedItem("Revisar possível correção: \(text)")
-                    guard !items.contains(where: {
-                        $0.state == .needsReview
-                            && normalizedForComparison($0.text) == normalizedForComparison(reviewText)
-                    }) else { continue }
-                    let id = itemID()
-                    items.append(.init(
-                        id: id,
-                        text: reviewText,
-                        state: .needsReview,
-                        segmentReferences: unique(items[index].segmentReferences + operation.references)
-                    ))
-                    affectedIDs.append(id)
-                } else {
-                    items[index].text = text
-                    items[index].state = .proposed
-                    items[index].segmentReferences = unique(
-                        items[index].segmentReferences + operation.references
-                    )
-                    affectedIDs.append(targetID)
-                }
-            case .flag:
-                guard operation.targetItemID == nil || items.contains(where: {
-                    $0.id == operation.targetItemID
-                }) else { throw ProgressiveSummaryIssue.invalidResponse }
-                let id = itemID()
-                let targetReferences = items.first(where: {
-                    $0.id == operation.targetItemID
-                })?.segmentReferences ?? []
-                let reviewText = normalizedItem("Revisar divergência: \(text)")
-                guard !items.contains(where: {
-                    $0.state == .needsReview
-                        && normalizedForComparison($0.text) == normalizedForComparison(reviewText)
-                }) else { continue }
-                items.append(.init(
-                    id: id,
-                    text: reviewText,
-                    state: .needsReview,
-                    segmentReferences: unique(targetReferences + operation.references)
-                ))
-                affectedIDs.append(id)
+                // Text written by the professional is never replaced by the model.
+                guard items[index].state != .professional else { continue }
+                items[index].text = text
+                items[index].state = .proposed
+                items[index].segmentReferences = unique(
+                    items[index].segmentReferences + operation.references
+                )
+                affectedIDs.append(targetID)
             }
         }
 

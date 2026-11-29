@@ -267,7 +267,7 @@ struct OpenAITextService: Sendable {
                     "operations": .array(
                         items: .object(ObjectSchema(
                             properties: [
-                                "action": .string(enumValues: ["add", "replace", "flag"]),
+                                "action": .string(enumValues: ["add", "replace"]),
                                 "target_item_index": .nullableInteger,
                                 "text": .string(enumValues: nil),
                             ],
