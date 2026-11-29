@@ -111,7 +111,7 @@ import Vision
             let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 .joined(separator: " ").precomposedStringWithCanonicalMapping
             #expect(labels.contains("Enviar") && !labels.contains("Busca comum") && !labels.contains("OpenAI"))
-            #expect(labels.contains(mode == "source" ? "Voltar à resposta" : "Fontes da resposta"))
+            #expect(labels.contains(mode == "source" ? "Voltar à resposta" : "Ver fontes"))
             #expect(labels.contains("1,0 mg/dL"))
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
                 let path = URL(fileURLWithPath: output)

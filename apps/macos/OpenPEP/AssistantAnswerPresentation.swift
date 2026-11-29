@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// Formatting only; values and source numbers are never shortened or rewritten.
+/// Formatting only; clinical values are never shortened or rewritten. Source markers
+/// (`[F1]`, `[F1] [F4] [F3]`) leave the text: the sources are listed under "Ver fontes",
+/// and the raw answer keeps them for validation.
 enum AssistantAnswerPresentation {
     /// Layout directives such as `:::writing{variant="standard"}` (and their closing `:::`)
     /// are provider formatting, not answer content.
     private static let directive = #":::[A-Za-z][\w-]*\{[^}\n]*\}"#
     private static let directiveLine = #"^\s*:::([A-Za-z][\w-]*)?\s*$"#
-    private static let citation = #"\[F(\d+)\]"#
-    private static let sourceScheme = "openpep-fonte"
+    /// A run of markers such as `[F1] [F4]` or `[F1], [F2]` is removed as one unit.
+    private static let citationRun = #"\[F\d+\](?:[ \t]*[,;]?[ \t]*\[F\d+\])*"#
 
     static func plainText(_ text: String) -> String {
         let blocks = ClinicalTextPresentation.clean(text).replacingOccurrences(of: directive, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?m)^([ \\t]*)" + citationRun + "[ \\t]*", with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: "[ \\t]*" + citationRun, with: "", options: .regularExpression)
             .components(separatedBy: "\n").filter {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("```") &&
                 $0.range(of: directiveLine, options: .regularExpression) == nil
@@ -23,27 +27,5 @@ enum AssistantAnswerPresentation {
         return String(parsed.characters).components(separatedBy: "\n").map {
             $0.replacingOccurrences(of: #"^\s*[-*+]\s+(?=[A-Za-zÀ-ÿ])"#, with: "• ", options: .regularExpression)
         }.joined(separator: "\n")
-    }
-
-    /// The plain answer with each cited, existing `[Fn]` turned into a link to that source.
-    /// The marker text stays as written, so the reference remains visible when copied.
-    static func linkedText(_ text: String, citing numbers: Set<Int>) -> AttributedString {
-        let plain = plainText(text)
-        var result = AttributedString(plain)
-        guard let expression = try? NSRegularExpression(pattern: citation) else { return result }
-        let ns = plain as NSString
-        for match in expression.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
-            guard let number = Int(ns.substring(with: match.range(at: 1))), numbers.contains(number),
-                  let bounds = Range(match.range, in: plain),
-                  let lower = AttributedString.Index(bounds.lowerBound, within: result),
-                  let upper = AttributedString.Index(bounds.upperBound, within: result) else { continue }
-            result[lower..<upper].link = URL(string: "\(sourceScheme):\(number)")
-        }
-        return result
-    }
-
-    static func sourceNumber(_ url: URL) -> Int? {
-        guard url.scheme == sourceScheme else { return nil }
-        return Int(url.absoluteString.dropFirst(sourceScheme.count + 1))
     }
 }

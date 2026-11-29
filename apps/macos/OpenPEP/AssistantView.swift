@@ -27,6 +27,7 @@ struct AssistantView: View {
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
 
     @AppStorage(AITextSettings.assistantVoiceEnabledKey) private var allowsVoice = false
+    @State private var showsSources = false
 
     var body: some View {
         // In the side panel the content scrolls, so its minimum size never depends on the
@@ -137,31 +138,9 @@ struct AssistantView: View {
                             ClinicalFormattedText(text: source.text).textSelection(.enabled)
                         } else {
                             Text("Proposta para revisão").font(.caption).foregroundStyle(.secondary)
-                            Text(AssistantAnswerPresentation.linkedText(answer.result.text, citing: answer.citedSourceNumbers))
-                                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                                .environment(\.openURL, OpenURLAction { url in
-                                    guard let number = AssistantAnswerPresentation.sourceNumber(url),
-                                          answer.entries.indices.contains(number - 1) else { return .discarded }
-                                    session.source = answer.entries[number - 1]
-                                    return .handled
-                                })
-                            Text("Rascunhos e documentos sem texto disponível não foram consultados.")
-                                .font(.caption).foregroundStyle(.secondary)
-                            if !answer.citedSourceNumbers.isEmpty {
-                                Text("Fontes da resposta").font(.headline)
-                                ForEach(Array(answer.entries.enumerated()).filter { answer.citedSourceNumbers.contains($0.offset + 1) }, id: \.offset) { index, entry in
-                                    Button("[F\(index + 1)] \(entry.title) · \(entry.displayDate)") { session.source = entry }.buttonStyle(.link)
-                                }
-                            }
-                            if answer.citedSourceNumbers.count < answer.entries.count {
-                                DisclosureGroup("Outras fontes consultadas") {
-                                    ForEach(Array(answer.entries.enumerated()).filter { !answer.citedSourceNumbers.contains($0.offset + 1) }, id: \.offset) { index, entry in
-                                        Button("[F\(index + 1)] \(entry.title) · \(entry.displayDate)") { session.source = entry }.buttonStyle(.link)
-                                    }
-                                }
-                            }
-                            if !answer.corrections.isEmpty {
-                                DisclosureGroup("Correções humanas consideradas") { Text(answer.corrections).textSelection(.enabled) }
+                            ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(answer.result.text))
+                            DisclosureGroup("Ver fontes", isExpanded: $showsSources) {
+                                AssistantAnswerSources(answer: answer, source: $session.source)
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
@@ -196,6 +175,33 @@ struct AssistantView: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .onExitCommand(perform: close)
+    }
+}
+
+/// The answer's sources stay collapsed, so the answer reads without source markers.
+/// Cited sources come first; the rest of what was consulted follows.
+private struct AssistantAnswerSources: View {
+    let answer: PatientAIAnswer
+    @Binding var source: PatientHistoryEntry?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let cited = answer.citedSourceNumbers
+            let entries = Array(answer.entries.enumerated())
+            ForEach(entries.filter { cited.contains($0.offset + 1) }, id: \.offset) { _, entry in
+                Button("\(entry.title) · \(entry.displayDate)") { source = entry }.buttonStyle(.link)
+            }
+            if cited.count < answer.entries.count {
+                Text("Também consultadas").font(.caption).foregroundStyle(.secondary)
+                ForEach(entries.filter { !cited.contains($0.offset + 1) }, id: \.offset) { _, entry in
+                    Button("\(entry.title) · \(entry.displayDate)") { source = entry }.buttonStyle(.link)
+                }
+            }
+            Text("Rascunhos e documentos sem texto disponível não foram consultados.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !answer.corrections.isEmpty {
+                DisclosureGroup("Correções humanas consideradas") { Text(answer.corrections).textSelection(.enabled) }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
     }
 }
 
