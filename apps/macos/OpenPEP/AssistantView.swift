@@ -53,7 +53,7 @@ struct AssistantView: View {
                     .disabled(voice.isActive)
                     .frame(height: 80)
                 if session.prompt.isEmpty && !voice.isActive {
-                    Text("Busque o paciente Ana Fictícia")
+                    Text("Peça qualquer coisa…")
                         .font(.title3).foregroundStyle(.secondary)
                         .padding(.leading, 5).allowsHitTesting(false)
                         .accessibilityHidden(true)

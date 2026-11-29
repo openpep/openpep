@@ -9,6 +9,8 @@ import SwiftUI
 struct ConsultationLiveNote: View {
     @ObservedObject var session: EncounterTranscriptionSession
     var minimumHeight: CGFloat = 420
+    /// The recording ended and the final note is being written into the draft.
+    var isFinishing = false
     @State private var notesText = ""
     @State private var showsHistory = false
     @FocusState private var notesFocused: Bool
@@ -42,9 +44,10 @@ struct ConsultationLiveNote: View {
                 .font(.callout).foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            if session.summaryIsUpdating {
+            if isFinishing || session.summaryIsUpdating || (session.isBusy && !session.isRecording) {
                 ProgressView().controlSize(.small)
-                Text("Atualizando").font(.callout).foregroundStyle(.secondary)
+                Text(session.isRecording ? "Atualizando" : "Concluindo a nota")
+                    .font(.callout).foregroundStyle(.secondary)
             } else if session.progressiveSummaryCoveredThrough > 0 {
                 Text("Cobre até \(ConsultationLiveStatusStrip.durationLabel(session.progressiveSummaryCoveredThrough))")
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
@@ -100,8 +103,10 @@ struct ConsultationLiveNote: View {
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(items) { item in
+                    // Provisional: slightly lighter than the final note that replaces it.
                     Text(item.text)
                         .font(.body)
+                        .foregroundStyle(Color.primary.opacity(0.72))
                         .lineSpacing(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

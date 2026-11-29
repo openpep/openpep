@@ -290,6 +290,9 @@ struct ContentView: View {
     @State private var progressiveSummaryUndoTokens: [String: ProgressiveSummaryUndoToken] = [:]
     /// Work session whose finished summary still has to go into the note.
     @State private var pendingSummaryInclusion: String?
+    /// True while a finished summary is being written into the note, so the live note stays on
+    /// screen until the final text replaces it.
+    @State private var summaryInclusionInFlight = false
     @State private var encounterDetailsContext: EncounterDetailsContext?
     @State private var isOpeningEncounterDetails = false
     @State private var remoteLinkContext: EncounterDetailsContext?
@@ -2335,70 +2338,9 @@ struct ContentView: View {
                                 }
                             }
                         }
-                        VStack(spacing: 28) {
-                            encounterRailButton("Videochamada", icon: "video", linked: encounterRemoteLink(encounter) != nil) { openConfiguredVideoCall() }
-                                .disabled(isOpeningEncounterDetails || googleMeetController.state == .creating)
-                            encounterRailButton("Wiki", icon: "book.closed") { showWiki(patientID: patient.patientID) }
-                            encounterRailButton("Histórico", icon: "clock.arrow.circlepath") { openPatientHistory(patient) }
-                            encounterRailButton("Documentos", icon: "doc") { showsEncounterDocuments = true }
-                            encounterRailButton("Mais", icon: "ellipsis.circle") { showsEncounterMore = true }
-                                .popover(isPresented: $showsEncounterMore) {
-                                    VStack(alignment: .leading, spacing: 16) {
-                                        documentImportActions(for: patient, encounterID: encounter.metadata.encounterID)
-                                        Button("Alergias e alertas", systemImage: "exclamationmark.circle") {
-                                            showsEncounterMore = false
-                                            showsClinicalAlerts = true
-                                        }.disabled(summary?.writingAllowed != true || patient.record == nil)
-                                        if encounter.finalizationStatus == .draft {
-                                            Button("Salvar rascunho") {
-                                                Task { await saveDraft(announcingSuccess: true) }
-                                            }.disabled(!hasUnsavedDraft || isSavingDraft || summary?.writingAllowed != true)
-                                            Button("Resumir transcrição com Apple Intelligence…", systemImage: "sparkles") {
-                                                showsEncounterMore = false
-                                                openConsultationSummary()
-                                            }.disabled(
-                                                summary?.writingAllowed != true || isSavingDraft || isFinalizing || isOpeningConsultationSummary
-                                                    || progressiveWorkMatchesSelectedEncounter
-                                                    || encounter.draft.metadata.schema != "openpep/clinical-note@1")
-                                        }
-                                        Button("Detalhes do atendimento", systemImage: "info.circle") { showsEncounterInfo = true }
-                                            .popover(isPresented: $showsEncounterInfo) {
-                                                VStack(alignment: .leading, spacing: 12) {
-                                                    Text("Detalhes do atendimento").font(.headline)
-                                                    Text(encounterSafetyMessage(encounter.finalizationStatus))
-                                                        .font(.callout).foregroundStyle(.secondary)
-                                                    if let facts = encounter.metadata.telemedicine {
-                                                        TelemedicineFactsView(facts: facts)
-                                                        if encounter.finalizationStatus == .draft {
-                                                            Button("Editar fatos…") {
-                                                                showsEncounterInfo = false
-                                                                openEncounterDetails()
-                                                            }
-                                                            .disabled(
-                                                                summary?.writingAllowed != true || isSavingDraft || isFinalizing
-                                                                    || isOpeningEncounterDetails || isChangingModality)
-                                                        }
-                                                    }
-                                                    LabeledContent("Encontro", value: encounter.metadata.encounterID)
-                                                        .font(.caption.monospaced()).textSelection(.enabled)
-                                                }.padding(20).frame(width: 420)
-                                            }
-                                        if encounter.finalizationStatus == .draft {
-                                            Button("Excluir rascunho", systemImage: "trash", role: .destructive, action: { confirmsDraftDeletion = true })
-                                                .font(.callout)
-                                                .disabled(
-                                                    summary?.writingAllowed != true || isSavingDraft || isFinalizing || isOpeningEncounterDetails
-                                                        || isChangingModality || transcriptionBlocksSelectedEncounter)
-                                        }
-                                    }.padding(20).frame(width: 360)
-                                }
-                            Spacer(minLength: 0)
+                        if !assistant.isPresented {
+                            encounterRail(patient: patient, encounter: encounter)
                         }
-                        .padding(.top, 100).padding(.horizontal, 8)
-                        .frame(width: 96)
-                        .frame(maxHeight: .infinity)
-                        .background(.bar)
-                        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
                     }
                     .padding(.bottom, max(24, geometry.safeAreaInsets.bottom))
                 }
@@ -2646,7 +2588,8 @@ struct ContentView: View {
     /// While this consultation's capture runs, the note area shows the live note instead of
     /// the draft editor.
     private var liveNoteIsActive: Bool {
-        progressiveWorkMatchesSelectedEncounter && transcriptionSession.acceptsDoctorNotes
+        progressiveWorkMatchesSelectedEncounter
+            && (transcriptionSession.acceptsDoctorNotes || pendingSummaryInclusion != nil || summaryInclusionInFlight)
     }
 
     private var captureIsActiveForSelectedEncounter: Bool {
@@ -2691,16 +2634,24 @@ struct ContentView: View {
     private func draftEditorContent() -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                if liveNoteIsActive {
-                    ConsultationLiveNote(session: transcriptionSession)
-                } else {
-                    if showsSummaryInclusionFallback { summaryInclusionFallback }
-                    ConsultationFieldsEditor(bodyText: $draftText, onPrepare: prepareConsultationDocument,
-                        patientName: selectedPatient?.record?.fullName ?? selectedPatient?.displayName ?? "", includesDocuments: false, previousPatient: selectedPatient,
-                        consultationMinimumHeight: 420)
-                        .id(selectedEncounter?.metadata.encounterID)
-                        .disabled(summary?.writingAllowed != true || isFinalizing)
+                ZStack(alignment: .top) {
+                    if liveNoteIsActive {
+                        ConsultationLiveNote(session: transcriptionSession, isFinishing: summaryInclusionInFlight
+                                             || pendingSummaryInclusion != nil)
+                            .transition(.opacity)
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if showsSummaryInclusionFallback { summaryInclusionFallback }
+                            ConsultationFieldsEditor(bodyText: $draftText, onPrepare: prepareConsultationDocument,
+                                patientName: selectedPatient?.record?.fullName ?? selectedPatient?.displayName ?? "", includesDocuments: false, previousPatient: selectedPatient,
+                                consultationMinimumHeight: 420)
+                                .id(selectedEncounter?.metadata.encounterID)
+                                .disabled(summary?.writingAllowed != true || isFinalizing)
+                        }
+                        .transition(.opacity)
+                    }
                 }
+                .animation(.easeInOut(duration: 0.45), value: liveNoteIsActive)
 
                 HStack {
                     Spacer()
@@ -3276,6 +3227,75 @@ struct ContentView: View {
         patientWikiSheet = PatientWikiSheetContext(vaultID: vaultID, patientID: patientID)
     }
 
+    /// The consultation's tools. With the side panel open they move to its right, so the note
+    /// and the panel sit together.
+    private func encounterRail(patient: PatientSummary, encounter: EncounterSummary) -> some View {
+        VStack(spacing: 28) {
+            encounterRailButton("Videochamada", icon: "video", linked: encounterRemoteLink(encounter) != nil) { openConfiguredVideoCall() }
+                .disabled(isOpeningEncounterDetails || googleMeetController.state == .creating)
+            encounterRailButton("Wiki", icon: "book.closed") { showWiki(patientID: patient.patientID) }
+            encounterRailButton("Histórico", icon: "clock.arrow.circlepath") { openPatientHistory(patient) }
+            encounterRailButton("Documentos", icon: "doc") { showsEncounterDocuments = true }
+            encounterRailButton("Mais", icon: "ellipsis.circle") { showsEncounterMore = true }
+                .popover(isPresented: $showsEncounterMore) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        documentImportActions(for: patient, encounterID: encounter.metadata.encounterID)
+                        Button("Alergias e alertas", systemImage: "exclamationmark.circle") {
+                            showsEncounterMore = false
+                            showsClinicalAlerts = true
+                        }.disabled(summary?.writingAllowed != true || patient.record == nil)
+                        if encounter.finalizationStatus == .draft {
+                            Button("Salvar rascunho") {
+                                Task { await saveDraft(announcingSuccess: true) }
+                            }.disabled(!hasUnsavedDraft || isSavingDraft || summary?.writingAllowed != true)
+                            Button("Resumir transcrição com Apple Intelligence…", systemImage: "sparkles") {
+                                showsEncounterMore = false
+                                openConsultationSummary()
+                            }.disabled(
+                                summary?.writingAllowed != true || isSavingDraft || isFinalizing || isOpeningConsultationSummary
+                                    || progressiveWorkMatchesSelectedEncounter
+                                    || encounter.draft.metadata.schema != "openpep/clinical-note@1")
+                        }
+                        Button("Detalhes do atendimento", systemImage: "info.circle") { showsEncounterInfo = true }
+                            .popover(isPresented: $showsEncounterInfo) {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text("Detalhes do atendimento").font(.headline)
+                                    Text(encounterSafetyMessage(encounter.finalizationStatus))
+                                        .font(.callout).foregroundStyle(.secondary)
+                                    if let facts = encounter.metadata.telemedicine {
+                                        TelemedicineFactsView(facts: facts)
+                                        if encounter.finalizationStatus == .draft {
+                                            Button("Editar fatos…") {
+                                                showsEncounterInfo = false
+                                                openEncounterDetails()
+                                            }
+                                            .disabled(
+                                                summary?.writingAllowed != true || isSavingDraft || isFinalizing
+                                                    || isOpeningEncounterDetails || isChangingModality)
+                                        }
+                                    }
+                                    LabeledContent("Encontro", value: encounter.metadata.encounterID)
+                                        .font(.caption.monospaced()).textSelection(.enabled)
+                                }.padding(20).frame(width: 420)
+                            }
+                        if encounter.finalizationStatus == .draft {
+                            Button("Excluir rascunho", systemImage: "trash", role: .destructive, action: { confirmsDraftDeletion = true })
+                                .font(.callout)
+                                .disabled(
+                                    summary?.writingAllowed != true || isSavingDraft || isFinalizing || isOpeningEncounterDetails
+                                        || isChangingModality || transcriptionBlocksSelectedEncounter)
+                        }
+                    }.padding(20).frame(width: 360)
+                }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 100).padding(.horizontal, 8)
+        .frame(width: 96)
+        .frame(maxHeight: .infinity)
+        .background(.bar)
+        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
+    }
+
     /// The capture stays visible in the side panel while it runs, wherever the doctor is, and
     /// after it ends on its own consultation.
     private var showsRecordingCard: Bool {
@@ -3312,6 +3332,9 @@ struct ContentView: View {
                 assistantPanelContent
             }
             .frame(width: 360)
+            if case .encounter(_, _) = selection, let patient = selectedPatient, let encounter = selectedEncounter {
+                encounterRail(patient: patient, encounter: encounter)
+            }
         }
         .frame(maxHeight: .infinity)
         .background(.background)
@@ -5646,7 +5669,9 @@ struct ContentView: View {
             accepted: session.progressiveSummaryWasAccepted,
             insertionIssue: session.progressiveSummaryInsertionIssue(editorText: session.progressiveSummaryText)
         ) else { return }
+        summaryInclusionInFlight = true
         Task { @MainActor in
+            defer { summaryInclusionInFlight = false }
             guard await saveDraft(announcingSuccess: false),
                   session.progressiveWork?.sessionID == pending,
                   !session.progressiveSummaryWasAccepted,
