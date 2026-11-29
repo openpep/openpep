@@ -290,7 +290,6 @@ struct ContentView: View {
     @State private var progressiveSummaryUndoTokens: [String: ProgressiveSummaryUndoToken] = [:]
     /// Work session whose finished summary still has to go into the note.
     @State private var pendingSummaryInclusion: String?
-    @State private var transcriptionPanelCollapsed = false
     @State private var encounterDetailsContext: EncounterDetailsContext?
     @State private var isOpeningEncounterDetails = false
     @State private var remoteLinkContext: EncounterDetailsContext?
@@ -460,6 +459,7 @@ struct ContentView: View {
         }
         .onChange(of: transcriptionSession.isRecording) { _, recording in
             if recording { AssistantVoiceSession.suspendForClinicalCapture() }
+            if recording, !assistant.isPresented { showAssistant() }
         }
         .onChange(of: transcriptionSession.isStartingRecording) { _, starting in
             if starting { AssistantVoiceSession.suspendForClinicalCapture() }
@@ -1043,16 +1043,28 @@ struct ContentView: View {
                                 systemImage: "stethoscope"
                             )
                             .lineLimit(2)
-                            Label(
-                                activeEncounterSavePresentation.label,
-                                systemImage: activeEncounterSavePresentation.systemImage
-                            )
-                            .font(.caption)
-                            .foregroundStyle(
-                                activeEncounterSavePresentation == .failed
-                                    ? Color.red
-                                    : Color.secondary
-                            )
+                            if isRecording(activeEncounterItem) {
+                                HStack(spacing: 6) {
+                                    Circle().fill(.red).frame(width: 7, height: 7)
+                                    Text(transcriptionSession.isPaused ? "Pausado" : "Gravando")
+                                    Text(ConsultationLiveStatusStrip.durationLabel(
+                                        transcriptionSession.progressiveWork?.capture.capturedSeconds ?? 0))
+                                        .monospacedDigit()
+                                }
+                                .font(.caption)
+                                .foregroundStyle(transcriptionSession.isPaused ? Color.secondary : Color.red)
+                            } else {
+                                Label(
+                                    activeEncounterSavePresentation.label,
+                                    systemImage: activeEncounterSavePresentation.systemImage
+                                )
+                                .font(.caption)
+                                .foregroundStyle(
+                                    activeEncounterSavePresentation == .failed
+                                        ? Color.red
+                                        : Color.secondary
+                                )
+                            }
                         }
                     }
                     .accessibilityLabel(
@@ -2310,21 +2322,16 @@ struct ContentView: View {
                                 }
 
                             }
-                            if !progressiveWorkMatchesSelectedEncounter, encounter.finalizationStatus == .draft {
-                                encounterIdleFooter
-                            }
-                            if progressiveWorkMatchesSelectedEncounter, encounter.finalizationStatus == .draft {
-                                VStack(spacing: 0) {
-                                    progressiveSummaryPanel
-                                        .frame(
-                                            height: transcriptionPanelCollapsed
-                                                ? (geometry.size.width < 820 ? 112 : 68)
-                                                : min(480, max(280, geometry.size.height * 0.52)))
+                            if encounter.finalizationStatus == .draft {
+                                if captureIsActiveForSelectedEncounter {
                                     HStack {
                                         Spacer(); encounterFinalizationButton
                                     }
                                     .padding(.horizontal, 16).padding(.vertical, 10)
                                     .background(.bar)
+                                    .overlay(alignment: .top) { Divider() }
+                                } else {
+                                    encounterIdleFooter
                                 }
                             }
                         }
@@ -2596,34 +2603,14 @@ struct ContentView: View {
             && binding.encounterID == selectedEncounter?.metadata.encounterID
     }
 
-    private var progressiveSummaryPanel: some View {
-        ConsultationLivePanel(
-            session: transcriptionSession,
-            onAccept: { block in
-                do { try acceptProgressiveSummaryBlock(block) }
-                catch { errorMessage = error.localizedDescription }
-            },
-            onUndo: { block in
-                do { try undoProgressiveSummaryBlock(block) }
-                catch { errorMessage = error.localizedDescription }
-            },
-            canUndo: { progressiveSummaryUndoTokens[$0.id] != nil },
-            isCollapsed: $transcriptionPanelCollapsed,
-            onResume: { resumeEncounterTranscription() }
-        )
-        // Lives with the panel: it exists only while the work belongs to the consultation on screen.
-        .onChange(of: transcriptionSession.finishedCaptureCount) { _, _ in
-            pendingSummaryInclusion = transcriptionSession.progressiveWork?.sessionID
-            includeFinishedSummaryIfReady()
-        }
-        .onChange(of: transcriptionSession.isBusy) { _, _ in includeFinishedSummaryIfReady() }
-    }
-
     private var encounterIdleFooter: some View {
         ZStack {
                         HStack {
                             Spacer()
-                            Button(action: openEncounterTranscription) {
+                            Button {
+                                if progressiveWorkMatchesSelectedEncounter { resumeEncounterTranscription() }
+                                else { openEncounterTranscription() }
+                            } label: {
                                 VStack(spacing: 6) {
                                     Image(systemName: "mic.fill").font(.system(size: 28))
                                         .foregroundStyle(.white).frame(width: 56, height: 56)
@@ -2647,13 +2634,73 @@ struct ContentView: View {
     }
 
     private func draftEditor() -> some View {
+        draftEditorContent()
+            // Lives with the draft, which stays on screen when the live note gives way to it.
+            .onChange(of: transcriptionSession.finishedCaptureCount) { _, _ in
+                pendingSummaryInclusion = transcriptionSession.progressiveWork?.sessionID
+                includeFinishedSummaryIfReady()
+            }
+            .onChange(of: transcriptionSession.isBusy) { _, _ in includeFinishedSummaryIfReady() }
+    }
+
+    /// While this consultation's capture runs, the note area shows the live note instead of
+    /// the draft editor.
+    private var liveNoteIsActive: Bool {
+        progressiveWorkMatchesSelectedEncounter && transcriptionSession.acceptsDoctorNotes
+    }
+
+    private var captureIsActiveForSelectedEncounter: Bool {
+        progressiveWorkMatchesSelectedEncounter
+            && (transcriptionSession.isRecording || transcriptionSession.isBusy || transcriptionSession.acceptsDoctorNotes)
+    }
+
+    /// A finished summary that could not go into the note by itself.
+    private var showsSummaryInclusionFallback: Bool {
+        let session = transcriptionSession
+        guard progressiveWorkMatchesSelectedEncounter, !session.progressiveSummaryWasAccepted,
+              !session.isRecording, !session.isBusy, !session.summaryIsUpdating,
+              let status = session.progressiveWork?.status,
+              status == .ready || status == .incomplete else { return false }
+        return !session.progressiveSummaryText.isEmpty
+    }
+
+    private var summaryInclusionFallback: some View {
+        let session = transcriptionSession
+        let issue = session.progressiveSummaryInsertionIssue(editorText: session.progressiveSummaryText)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("A nota escrita durante a gravação ainda não está no rascunho.")
+                    .font(.callout.weight(.medium))
+                if let issue {
+                    Text(issue).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if let block = session.progressiveSummaryBlockForInsertion() {
+                Button("Incluir na nota") {
+                    do { try acceptProgressiveSummaryBlock(block) }
+                    catch { errorMessage = error.localizedDescription }
+                }
+                .disabled(issue != nil)
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func draftEditorContent() -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                ConsultationFieldsEditor(bodyText: $draftText, onPrepare: prepareConsultationDocument,
-                    patientName: selectedPatient?.record?.fullName ?? selectedPatient?.displayName ?? "", includesDocuments: false, previousPatient: selectedPatient,
-                    consultationMinimumHeight: progressiveWorkMatchesSelectedEncounter && !transcriptionPanelCollapsed ? 160 : 420)
-                    .id(selectedEncounter?.metadata.encounterID)
-                    .disabled(summary?.writingAllowed != true || isFinalizing)
+                if liveNoteIsActive {
+                    ConsultationLiveNote(session: transcriptionSession)
+                } else {
+                    if showsSummaryInclusionFallback { summaryInclusionFallback }
+                    ConsultationFieldsEditor(bodyText: $draftText, onPrepare: prepareConsultationDocument,
+                        patientName: selectedPatient?.record?.fullName ?? selectedPatient?.displayName ?? "", includesDocuments: false, previousPatient: selectedPatient,
+                        consultationMinimumHeight: 420)
+                        .id(selectedEncounter?.metadata.encounterID)
+                        .disabled(summary?.writingAllowed != true || isFinalizing)
+                }
 
                 HStack {
                     Spacer()
@@ -2854,6 +2901,12 @@ struct ContentView: View {
             return nil
         }
         return EncounterListItem(patient: patient, encounter: encounter)
+    }
+
+    private func isRecording(_ item: EncounterListItem) -> Bool {
+        transcriptionSession.isRecording
+            && transcriptionSession.binding?.patientID == item.patient.patientID
+            && transcriptionSession.binding?.encounterID == item.encounter.metadata.encounterID
     }
 
     private var activeEncounterSavePresentation: EncounterSavePresentation {
@@ -3223,6 +3276,20 @@ struct ContentView: View {
         patientWikiSheet = PatientWikiSheetContext(vaultID: vaultID, patientID: patientID)
     }
 
+    /// The capture stays visible in the side panel while it runs, wherever the doctor is, and
+    /// after it ends on its own consultation.
+    private var showsRecordingCard: Bool {
+        let session = transcriptionSession
+        guard session.hasProgressiveWork, session.binding != nil else { return false }
+        return session.isRecording || session.isBusy || session.acceptsDoctorNotes
+            || (progressiveWorkMatchesSelectedEncounter && selectedEncounter?.finalizationStatus == .draft)
+    }
+
+    private var recordingCardResume: (() -> Void)? {
+        progressiveWorkMatchesSelectedEncounter && selectedEncounter?.finalizationStatus == .draft
+            ? { resumeEncounterTranscription() } : nil
+    }
+
     private func toggleAssistant() {
         if assistant.isPresented { assistant.close() } else { showAssistant() }
     }
@@ -3237,7 +3304,14 @@ struct ContentView: View {
     private var assistantSidePanel: some View {
         HStack(spacing: 0) {
             Divider()
-            assistantPanelContent.frame(width: 360)
+            VStack(spacing: 0) {
+                if showsRecordingCard {
+                    ConsultationRecordingCard(session: transcriptionSession, onResume: recordingCardResume)
+                    Divider()
+                }
+                assistantPanelContent
+            }
+            .frame(width: 360)
         }
         .frame(maxHeight: .infinity)
         .background(.background)
@@ -5190,7 +5264,6 @@ struct ContentView: View {
                     at: destination, application: .allSystemAudio, consent: true, authorizationURL: authorizationURL)
             }
             if transcriptionSession.progressiveWork != nil {
-                transcriptionPanelCollapsed = false
             }
             noticeMessage = transcriptionSession.status
         } catch {
@@ -5274,7 +5347,6 @@ struct ContentView: View {
     }
 
     private func showProgressiveSummary() {
-        transcriptionPanelCollapsed = false
         returnToRecordingEncounter()
     }
 
