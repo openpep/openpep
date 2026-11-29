@@ -1110,7 +1110,11 @@ struct ContentView: View {
                 onStartEncounter: { homePatientAction = .startEncounter },
                 onOpenAgenda: { requestNavigation(to: .agenda) },
                 onIssueDocument: { homePatientAction = .issueDocument },
-                onSearch: requestHomeSearch
+                onSearch: requestHomeSearch,
+                voiceOccupied: transcriptionSession.isRecording || transcriptionSession.isStartingRecording
+                    || transcriptionSession.isPaused,
+                onVoice: { showAssistant(initialPrompt: clinicalSearchQuery, autoSubmit: false, startVoice: true) },
+                onAssistantSettings: { requestNavigation(to: .settingsTopic(.aiAssistance)) }
             )
         case .agenda:
             agendaView
@@ -3169,7 +3173,7 @@ struct ContentView: View {
 
     private func showAssistant() { showAssistant(initialPrompt: "", autoSubmit: false) }
 
-    private func showAssistant(initialPrompt: String, autoSubmit: Bool) {
+    private func showAssistant(initialPrompt: String, autoSubmit: Bool, startVoice: Bool = false) {
         let vaultURL = summary?.url
         let vaultID = summary?.manifest.vaultID
         let initialSelection = selection
@@ -3296,7 +3300,7 @@ struct ContentView: View {
             assistant.close()
             requestNavigation(to: destination)
         }
-        assistant.show(contextLabel: summary?.patients.first(where: { $0.patientID == contextPatientID })?.displayName, initialPrompt: initialPrompt, autoSubmit: autoSubmit, submit: {
+        assistant.show(contextLabel: summary?.patients.first(where: { $0.patientID == contextPatientID })?.displayName, initialPrompt: initialPrompt, autoSubmit: autoSubmit, startVoice: startVoice, submit: {
             guard assistantEnabled, assistantTextEnabled else {
                 assistant.session.showMessage(AssistantIssue.unavailable.localizedDescription)
                 return

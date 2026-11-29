@@ -222,29 +222,22 @@ enum AssistantVoiceIssue: LocalizedError {
     }
 }
 
-struct AssistantVoiceSettingsView: View {
-    @AppStorage(AITextSettings.assistantVoiceEnabledKey) private var enabled = false
-    @State private var task: Task<Void, Never>?
-    @State private var message: String?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("Voz no assistente · reconhecimento Apple", isOn: $enabled)
-            Text("O áudio do comando é processado neste Mac, sem arquivo de gravação. Quando você para de falar, o texto reconhecido é enviado à OpenAI para interpretar o pedido; você também pode concluir antes. Silêncio sem fala não envia nada.")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("Preparar voz e autorizar microfone") { prepare() }.disabled(task != nil)
-                if task != nil { ProgressView().controlSize(.small); Button("Cancelar") { task?.cancel() } }
-            }
-            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
-        }
-        .onDisappear { task?.cancel() }
-        .onChange(of: enabled) { _, allowed in if !allowed { task?.cancel() } }
-    }
-    private func prepare() {
+/// One-time voice setup shared by Settings and the Home microphone. It asks
+/// macOS for the microphone, installs the Portuguese recognizer if needed and
+/// only then turns on "Voz no assistente". The task lives here, not in a view,
+/// so a system permission prompt that closes a popover does not cancel it.
+@MainActor @Observable final class AssistantVoicePreparation {
+    static let consent = "O áudio do comando é processado neste Mac, sem arquivo de gravação. Quando você para de falar, o texto reconhecido é enviado à OpenAI para interpretar o pedido; você também pode concluir antes. Silêncio sem fala não envia nada."
+    private(set) var isPreparing = false
+    private(set) var message: String?
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    func prepare(defaults: UserDefaults = .standard) {
         guard task == nil else { return }
+        isPreparing = true
         message = "Preparando reconhecimento em português…"
         task = Task { @MainActor in
-            defer { task = nil }
+            defer { task = nil; isPreparing = false }
             let recognizer = AppleLiveTranscription { _ in }
             do {
                 guard !AssistantVoiceSession.clinicalCaptureActive else { throw AssistantVoiceIssue.occupied }
@@ -255,11 +248,32 @@ struct AssistantVoiceSettingsView: View {
                 try await recognizer.start(locale: LocalTranscriptionService.portugueseBrazil)
                 await recognizer.cancel()
                 try Task.checkCancellation()
-                enabled = true; message = "Voz preparada. Abra o assistente para falar um comando."
+                defaults.set(true, forKey: AITextSettings.assistantVoiceEnabledKey)
+                message = "Voz preparada. Toque no microfone do Início ou em Falar, no assistente."
             } catch {
                 await recognizer.cancel()
                 message = error is CancellationError ? "Preparação cancelada." : error.localizedDescription
             }
         }
+    }
+    func cancel() { task?.cancel() }
+}
+
+struct AssistantVoiceSettingsView: View {
+    @AppStorage(AITextSettings.assistantVoiceEnabledKey) private var enabled = false
+    @State private var preparation = AssistantVoicePreparation()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Voz no assistente · reconhecimento Apple", isOn: $enabled)
+            Text(AssistantVoicePreparation.consent)
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Preparar voz e autorizar microfone") { preparation.prepare() }.disabled(preparation.isPreparing)
+                if preparation.isPreparing { ProgressView().controlSize(.small); Button("Cancelar") { preparation.cancel() } }
+            }
+            if let message = preparation.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+        }
+        .onDisappear { preparation.cancel() }
+        .onChange(of: enabled) { _, allowed in if !allowed { preparation.cancel() } }
     }
 }
