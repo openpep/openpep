@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import AVFoundation
 import Foundation
 import Security
 import Testing
@@ -72,5 +73,70 @@ import Testing
         #expect(FirstRunSetup.existingOpenAIModel(defaults: settings, store: store(errSecSuccess)) == AITextSettings.defaultModel)
         settings.set("gpt-synthetic-model", forKey: AITextSettings.modelKey)
         #expect(FirstRunSetup.existingOpenAIModel(defaults: settings, store: store(errSecSuccess)) == "gpt-synthetic-model")
+    }
+    @Test func doctorEssentialsRequireNameValidCRMAndSpecialty() {
+        var profile = DoctorProfile()
+        #expect(!FirstRunSetup.doctorEssentialsComplete(profile))
+        profile.fullName = "Dra. Sintética Exemplo"
+        profile.specialty = "Clínica médica"
+        profile.registration = "CRM 12 / XX"
+        #expect(!FirstRunSetup.doctorEssentialsComplete(profile))
+        profile.registration = "CRM 123456 / RS"
+        #expect(FirstRunSetup.doctorEssentialsComplete(profile))
+        profile.specialty = "  "
+        #expect(!FirstRunSetup.doctorEssentialsComplete(profile))
+    }
+
+    @Test func savingDoctorEssentialsKeepsTheRestOfTheProfile() throws {
+        let (name, settings) = defaults(); defer { settings.removePersistentDomain(forName: name) }
+        var profile = DoctorProfile()
+        profile.cpf = "000.000.000-00"
+        profile.offices = [DoctorOffice(name: "Consultório sintético")]
+        profile.signaturePNG = Data([1, 2, 3])
+        try DoctorProfileStore.save(profile, defaults: settings)
+        try FirstRunSetup.saveDoctorEssentials(fullName: " Dra. Sintética ", registration: "crm 123456 rs",
+                                               specialty: "Cardiologia", defaults: settings)
+        let saved = DoctorProfileStore.load(defaults: settings)
+        #expect(saved.fullName == "Dra. Sintética")
+        #expect(saved.registration == DoctorProfileInput.crm("crm 123456 rs"))
+        #expect(DoctorProfileInput.crmIssue(saved.registration) == nil)
+        #expect(saved.specialty == "Cardiologia")
+        #expect(saved.cpf == profile.cpf && saved.offices == profile.offices && saved.signaturePNG == profile.signaturePNG)
+        #expect(FirstRunSetup.doctorEssentialsComplete(saved))
+    }
+
+    @Test func existingOpenAITestUsesStoredKeyAndModelOnly() async throws {
+        let (name, settings) = defaults(); defer { settings.removePersistentDomain(forName: name) }
+        func store(_ key: String?) -> IntegrationCredentialStore {
+            .init(service: "synthetic.onboarding", operations: .init(
+                copy: { _, result in
+                    guard let key else { return errSecItemNotFound }
+                    result?.pointee = Data(key.utf8) as CFData
+                    return errSecSuccess
+                },
+                add: { _ in errSecSuccess }, update: { _, _ in errSecSuccess }, delete: { _ in errSecSuccess }))
+        }
+        await #expect(throws: AITextSettingsIssue.self) {
+            _ = try await FirstRunSetup.testExistingOpenAI(defaults: settings, store: store(nil)) { _, _ in "unused" }
+        }
+        settings.set("gpt-synthetic-model", forKey: AITextSettings.modelKey)
+        var sent: (String, String)?
+        let model = try await FirstRunSetup.testExistingOpenAI(defaults: settings, store: store("sk-synthetic-stored")) {
+            sent = ($0, $1); return "gpt-synthetic-model-2026"
+        }
+        #expect(sent?.0 == "sk-synthetic-stored" && sent?.1 == "gpt-synthetic-model")
+        #expect(model == "gpt-synthetic-model-2026")
+    }
+
+    @Test func microphoneLevelIsBoundedRMS() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+        buffer.frameLength = 480
+        #expect(MicrophoneLevelMeter.rms(buffer) == 0)
+        for index in 0..<480 { buffer.floatChannelData![0][index] = index.isMultiple(of: 2) ? 0.5 : -0.5 }
+        #expect(MicrophoneLevelMeter.rms(buffer) == 1)
+        for index in 0..<480 { buffer.floatChannelData![0][index] = 0.01 }
+        #expect(abs(MicrophoneLevelMeter.rms(buffer) - 0.04) < 0.0001)
+        #expect(MicrophoneLevelMeter.rms(buffer) >= MicrophoneLevelMeter.soundThreshold)
     }
 }

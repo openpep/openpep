@@ -120,7 +120,7 @@ struct DoctorProfileSettingsView: View {
     }
 }
 
-private struct DoctorProfileField: View {
+struct DoctorProfileField: View {
     let title: String
     @Binding var text: String
     var prompt = ""
