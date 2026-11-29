@@ -230,6 +230,10 @@ final class EncounterTranscriptionSession: ObservableObject {
     private var nextAutomaticSummarySecond = 60.0
     private var workEditSaveTask: Task<Void, Never>?
     private var notesSaveTask: Task<Void, Never>?
+    private var notesSummaryTask: Task<Void, Never>?
+    /// Quiet time after a note changes before the summary is asked to include it: one
+    /// update per insertion, not per keystroke.
+    var notesSummaryDelay: Duration = .seconds(2)
     private var pendingSummaryEditText: String?
     private var pendingSummaryEditBaseText: String?
     private var pendingSummaryEditBaseRevision: Int?
@@ -664,9 +668,21 @@ final class EncounterTranscriptionSession: ObservableObject {
             self.notesSaveTask = nil
             self.saveProgressiveWork()
         }
+        guard progressiveWork?.summaryEngine == "openai/responses" else { return }
+        notesSummaryTask?.cancel()
+        notesSummaryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: self?.notesSummaryDelay ?? .seconds(2)) }
+            catch { return }
+            guard let self else { return }
+            self.notesSummaryTask = nil
+            guard self.isRecording, self.acceptsDoctorNotes else { return }
+            self.scheduleProgressiveSummary(force: true)
+        }
     }
 
     private func flushDoctorNotes() {
+        notesSummaryTask?.cancel()
+        notesSummaryTask = nil
         guard notesSaveTask != nil else { return }
         notesSaveTask?.cancel()
         notesSaveTask = nil
@@ -1679,7 +1695,8 @@ final class EncounterTranscriptionSession: ObservableObject {
                 newSegments: newSegments,
                 verificationSegments: adjacentSegments,
                 historicalSegments: historicalSegments,
-                isFinalReview: finalReview
+                isFinalReview: finalReview,
+                doctorNotes: work.doctorNotes
             ))
             guard !Task.isCancelled else { return false }
             guard let current = progressiveWork, current.sessionID == work.sessionID,

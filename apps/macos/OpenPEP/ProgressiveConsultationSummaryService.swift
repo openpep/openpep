@@ -24,6 +24,8 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
     let verificationSegments: [ConsultationTranscriptSegment]
     let historicalSegments: [ConsultationTranscriptSegment]
     let isFinalReview: Bool
+    /// The professional's notes, sent with every update; they outweigh the transcript.
+    let doctorNotes: String?
 
     init(
         baseRevision: Int,
@@ -31,7 +33,8 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
         newSegments: [ConsultationTranscriptSegment],
         verificationSegments: [ConsultationTranscriptSegment],
         historicalSegments: [ConsultationTranscriptSegment] = [],
-        isFinalReview: Bool = false
+        isFinalReview: Bool = false,
+        doctorNotes: String? = nil
     ) {
         self.baseRevision = baseRevision
         self.currentItems = currentItems
@@ -39,6 +42,7 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
         self.verificationSegments = verificationSegments
         self.historicalSegments = historicalSegments
         self.isFinalReview = isFinalReview
+        self.doctorNotes = ProgressiveConsultationWork.normalizedDoctorNotes(doctorNotes)
     }
 
     var availableReferences: Set<ConsultationTranscriptSegmentReference> {
@@ -312,6 +316,11 @@ struct ProgressiveConsultationSummaryService: Sendable {
             })
         }
         parts.append("</resumo_atual_nao_confiavel>")
+        if let notes = request.doctorNotes {
+            parts.append("<anotacoes_do_medico>")
+            parts.append(notes)
+            parts.append("</anotacoes_do_medico>")
+        }
         if !request.verificationSegments.isEmpty {
             parts.append("<fontes_anteriores_para_conferencia>")
             parts.append(contentsOf: request.verificationSegments.map(segmentLine))
@@ -474,8 +483,12 @@ func progressiveOperations(
 /// to maintain item indices or fit an ever-growing summary in its context.
 private actor AppleFinalSummaryGenerator: ProgressiveSummaryGenerating {
     func generate(_ request: ProgressiveSummaryRequest) async throws -> ProgressiveSummaryEngineOutput {
+        let transcript = request.newSegments.map(\.text).joined(separator: "\n")
+        let source = request.doctorNotes.map {
+            "Anotações do médico (prevalecem sobre a transcrição):\n\($0)\n\nTranscrição:\n\(transcript)"
+        } ?? transcript
         let proposal = try await ConsultationSummaryService(engine: AppleFinalSummaryEngine()).propose(
-            from: request.newSegments.map(\.text).joined(separator: "\n"),
+            from: source,
             includeSourceMarkers: false
         )
         return .init(

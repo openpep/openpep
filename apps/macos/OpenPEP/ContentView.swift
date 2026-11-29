@@ -2056,7 +2056,7 @@ struct ContentView: View {
                     .pickerStyle(.radioGroup)
 
                     if configuredSummaryProvider == .openAI {
-                        Toggle("Permitir enviar texto estabilizado para resumo na OpenAI",
+                        Toggle("Permitir enviar texto estabilizado e suas anotações para resumo na OpenAI",
                                isOn: $allowsOpenAIConsultationSummary)
                         TextField("Modelo do resumo", text: $consultationSummaryModel)
                             .disabled(!allowsOpenAIConsultationSummary)
@@ -2072,7 +2072,7 @@ struct ContentView: View {
                             Text("Opção de testes: o texto estabilizado é enviado à OpenAI a cada 30 segundos, com mais chamadas e mais custo que nos intervalos em minutos.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("Somente o texto estabilizado usado no bloco é enviado; caminhos locais e identificadores internos ficam fora da solicitação.")
+                        Text("São enviados o texto estabilizado usado no bloco e as anotações que você escrever durante a gravação; caminhos locais e identificadores internos ficam fora da solicitação.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text("O resumo é produzido neste Mac ao encerrar a gravação. O texto não é enviado à OpenAI.")

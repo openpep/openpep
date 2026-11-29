@@ -341,7 +341,7 @@ test("accepts progressive-summary provenance in clinical-note@4", async () => {
   );
   assert.equal(valid.metadata.ai_assistance.generations[1]?.model, "gpt-4o");
 
-  for (const version of [3, 4, 5, 6]) {
+  for (const version of [3, 4, 5, 6, 7]) {
     const currentPrompt = validateClinicalDraftMarkdown(Buffer.from(
       validSource.replaceAll(
         "openpep/progressive-consultation-summary-pt-BR@1",

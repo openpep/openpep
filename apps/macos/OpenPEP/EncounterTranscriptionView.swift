@@ -56,7 +56,7 @@ struct EncounterTranscriptionView: View {
                             }
                             .pickerStyle(.segmented)
                             Text(summaryProvider == ProgressiveSummaryProvider.openAI.rawValue
-                                 ? "Somente texto estabilizado é enviado para o resumo configurado na OpenAI."
+                                 ? "Somente o texto estabilizado e suas anotações são enviados para o resumo configurado na OpenAI."
                                  : "A Apple gera o resumo neste Mac ao encerrar a gravação.")
                                 .font(.caption).foregroundStyle(.secondary)
                             if summaryProvider == ProgressiveSummaryProvider.openAI.rawValue
