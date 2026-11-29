@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 enum FirstRunSetup {
     static let completedKey = "openpep.first-run.completed.v1"
-    static let textModel = "gpt-4.1-mini"
+    static let textModel = AITextSettings.defaultModel
     static let cloudKeys = [AITextSettings.enabledKey, AITextSettings.assistantEnabledKey,
         AITextSettings.assistantVoiceEnabledKey, AITextSettings.autoWikiKey,
         AITextSettings.consultationSummaryEnabledKey, AITextSettings.liveTranscriptionEnabledKey]

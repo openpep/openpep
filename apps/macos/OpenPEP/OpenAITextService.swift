@@ -105,7 +105,8 @@ struct OpenAITextService: Sendable {
             instructions: instructions,
             store: false,
             maxOutputTokens: 8_192,
-            text: responseFormat.map(RequestText.init)
+            text: responseFormat.map(RequestText.init),
+            reasoning: Self.reasoningEffort(for: normalizedModel).map(RequestReasoning.init)
         ))
 
         let data: Data
@@ -159,6 +160,12 @@ struct OpenAITextService: Sendable {
         return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id)
     }
 
+    /// Reasoning effort sent only to the model family chosen for clinical text;
+    /// other models may reject the parameter, so they keep the API default.
+    static func reasoningEffort(for model: String) -> String? {
+        model.hasPrefix("gpt-6.2-sol") ? "low" : nil
+    }
+
     private func isSafeModel(_ model: String) -> Bool {
         guard (1...256).contains(model.utf8.count) else { return false }
         return model.unicodeScalars.allSatisfy {
@@ -179,11 +186,16 @@ struct OpenAITextService: Sendable {
         let store: Bool
         let maxOutputTokens: Int
         let text: RequestText?
+        let reasoning: RequestReasoning?
 
         enum CodingKeys: String, CodingKey {
-            case model, input, instructions, store, text
+            case model, input, instructions, store, text, reasoning
             case maxOutputTokens = "max_output_tokens"
         }
+    }
+
+    private struct RequestReasoning: Encodable, Sendable {
+        let effort: String
     }
 
     private struct RequestText: Encodable, Sendable {
