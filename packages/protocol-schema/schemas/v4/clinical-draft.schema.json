@@ -80,7 +80,7 @@
                   "properties": {
                     "engine": { "enum": ["apple/FoundationModels.SystemLanguageModel", "openai/responses"] },
                     "accepted_at": { "type": "string", "format": "date-time", "pattern": "Z$" },
-                    "prompt_version": { "enum": ["openpep/progressive-consultation-summary-pt-BR@1", "openpep/progressive-consultation-summary-pt-BR@2", "openpep/progressive-consultation-summary-pt-BR@3", "openpep/progressive-consultation-summary-pt-BR@4", "openpep/progressive-consultation-summary-pt-BR@5", "openpep/progressive-consultation-summary-pt-BR@6", "openpep/final-consultation-summary-apple-pt-BR@1"] },
+                    "prompt_version": { "enum": ["openpep/progressive-consultation-summary-pt-BR@1", "openpep/progressive-consultation-summary-pt-BR@2", "openpep/progressive-consultation-summary-pt-BR@3", "openpep/progressive-consultation-summary-pt-BR@4", "openpep/progressive-consultation-summary-pt-BR@5", "openpep/progressive-consultation-summary-pt-BR@6", "openpep/progressive-consultation-summary-pt-BR@7", "openpep/final-consultation-summary-apple-pt-BR@1"] },
                     "locale": { "const": "pt-BR" },
                     "generated_at": { "type": "string", "format": "date-time", "pattern": "Z$" },
                     "chunk_count": { "type": "integer", "minimum": 1, "maximum": 9999 }

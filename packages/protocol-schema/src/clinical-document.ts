@@ -118,6 +118,7 @@ export interface ProgressiveSummaryAIGeneration {
     "openpep/progressive-consultation-summary-pt-BR@4" |
     "openpep/progressive-consultation-summary-pt-BR@5" |
     "openpep/progressive-consultation-summary-pt-BR@6" |
+    "openpep/progressive-consultation-summary-pt-BR@7" |
     "openpep/final-consultation-summary-apple-pt-BR@1";
   readonly locale: "pt-BR";
   readonly generated_at: string;
@@ -336,7 +337,8 @@ function validateV4GenerationLinks(
       item.prompt_version === "openpep/progressive-consultation-summary-pt-BR@3" ||
       item.prompt_version === "openpep/progressive-consultation-summary-pt-BR@4" ||
       item.prompt_version === "openpep/progressive-consultation-summary-pt-BR@5" ||
-      item.prompt_version === "openpep/progressive-consultation-summary-pt-BR@6";
+      item.prompt_version === "openpep/progressive-consultation-summary-pt-BR@6" ||
+      item.prompt_version === "openpep/progressive-consultation-summary-pt-BR@7";
     const finalApplePrompt = item.prompt_version ===
       "openpep/final-consultation-summary-apple-pt-BR@1";
     const shared = item.accepted_at === null || item.generated_at === null ||

@@ -337,6 +337,19 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
     var pendingRanges: [ConsultationTimeRange]
     var status: ConsultationWorkStatus
     var lastError: String?
+    /// The professional's own notes typed during the capture. Kept as written; the
+    /// model may use them, but never rewrites them.
+    var doctorNotes: String? = nil
+
+    static let doctorNotesLimit = 20_000
+
+    /// NFC text with surrounding blank lines removed; nil when nothing is left.
+    static func normalizedDoctorNotes(_ notes: String?) -> String? {
+        guard let notes else { return nil }
+        let text = notes.precomposedStringWithCanonicalMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
 
     enum CodingKeys: String, CodingKey {
         case schema, capture, segments, blocks, summary, status
@@ -353,6 +366,7 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         case summaryModel = "summary_model"
         case pendingRanges = "pending_ranges"
         case lastError = "last_error"
+        case doctorNotes = "doctor_notes"
     }
 
     init(
@@ -417,6 +431,9 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         try container.encode(pendingRanges, forKey: .pendingRanges)
         try container.encode(status, forKey: .status)
         try encodeNullable(lastError, into: &container, forKey: .lastError)
+        if schema != Self.legacySchema, let notes = Self.normalizedDoctorNotes(doctorNotes) {
+            try container.encode(notes, forKey: .doctorNotes)
+        }
     }
 
     init(from decoder: Decoder) throws {
@@ -440,6 +457,7 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         pendingRanges = try container.decode([ConsultationTimeRange].self, forKey: .pendingRanges)
         status = try container.decode(ConsultationWorkStatus.self, forKey: .status)
         lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
+        doctorNotes = try container.decodeIfPresent(String.self, forKey: .doctorNotes)
     }
 
     mutating func migrateToCurrentSchema() {
@@ -669,7 +687,9 @@ struct ProgressiveConsultationWorkStore: @unchecked Sendable {
               document.summaryModel.map(safeProvider) != false,
               document.segments.count <= 50_000,
               document.blocks.isEmpty,
-              document.pendingRanges.count <= 10_000 else {
+              document.pendingRanges.count <= 10_000,
+              (document.doctorNotes?.count ?? 0) <= ProgressiveConsultationWork.doctorNotesLimit,
+              document.doctorNotes?.contains("\0") != true else {
             throw ProgressiveConsultationWorkIssue.invalidDocument("campos básicos fora dos limites")
         }
         if let binding, document.vaultID != binding.vaultID || document.patientID != binding.patientID

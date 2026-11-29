@@ -53,6 +53,7 @@ struct ProgressiveSummaryInsertionService {
         "openpep/progressive-consultation-summary-pt-BR@4",
         "openpep/progressive-consultation-summary-pt-BR@5",
         "openpep/progressive-consultation-summary-pt-BR@6",
+        "openpep/progressive-consultation-summary-pt-BR@7",
     ])
     private static let appleEngine = "apple/FoundationModels.SystemLanguageModel"
     private static let openAIEngine = "openai/responses"
@@ -604,4 +605,17 @@ struct ProgressiveSummaryInsertionService {
 
 private func issue(_ rule: String, _ path: String, _ message: String) -> VaultValidationIssue {
     VaultValidationIssue(rule: rule, path: path, message: message)
+}
+
+/// Whether a finished capture's summary goes into the note without a click.
+enum ProgressiveSummaryAutoInclusion {
+    static func shouldInclude(
+        matchesScreen: Bool,
+        isDraft: Bool,
+        status: ConsultationWorkStatus?,
+        accepted: Bool,
+        insertionIssue: String?
+    ) -> Bool {
+        matchesScreen && isDraft && status == .ready && !accepted && insertionIssue == nil
+    }
 }

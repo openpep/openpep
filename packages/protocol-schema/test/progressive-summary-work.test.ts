@@ -62,6 +62,31 @@ test("accepts 30-second incremental summaries only in the v2 work format", async
   assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v1))));
 });
 
+test("accepts the professional's notes only as optional, non-blank, NFC v2 text", async () => {
+  const v2 = JSON.parse(await readFile(
+    join(fixtureRootV2, "valid/incremental/work.json"),
+    "utf8",
+  )) as { doctor_notes?: unknown };
+  assert.equal(validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))).doctor_notes, undefined);
+
+  v2.doctor_notes = "Paciente sintético parece ansioso.\nCreatinina 1,1 mg/dL em outubro.";
+  assert.equal(
+    validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))).doctor_notes,
+    v2.doctor_notes,
+  );
+  for (const invalid of ["", "  \n ", "Pressa\u0303o", "a".repeat(20_001), 7, null]) {
+    v2.doctor_notes = invalid;
+    assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))));
+  }
+
+  const v1 = JSON.parse(await readFile(
+    join(fixtureRoot, "valid/complete/work.json"),
+    "utf8",
+  )) as { doctor_notes?: string };
+  v1.doctor_notes = "Anotação sintética.";
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v1))));
+});
+
 test("accepts only a consecutive run of recent revisions ending at the current one", async () => {
   type Revision = { sequence: number; base_revision: number };
   type Work = { summary: { revision: number; revisions: Revision[] } };
