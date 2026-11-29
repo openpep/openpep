@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
+import AVFoundation
 import SwiftUI
 
 enum HomePatientAction: String, Identifiable {
@@ -38,6 +40,9 @@ struct HomeView: View {
     let onOpenAgenda: () -> Void
     let onIssueDocument: () -> Void
     let onSearch: () -> Void
+    var voiceOccupied = false
+    var onVoice: () -> Void = {}
+    var onAssistantSettings: () -> Void = {}
     var doctorProfile: DoctorProfile = DoctorProfileStore.load()
 
     var body: some View {
@@ -69,6 +74,8 @@ struct HomeView: View {
                 .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .contain)
+                HomeVoiceButton(occupied: voiceOccupied, onVoice: onVoice, onSettings: onAssistantSettings)
+                    .padding(.top, -10)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
                     homeCard("Atender", icon: "stethoscope", enabled: canWrite, action: onStartEncounter)
                     homeCard("Agenda", icon: "calendar", enabled: true, action: onOpenAgenda)
@@ -102,6 +109,140 @@ struct HomeView: View {
         .disabled(!enabled)
     }
 
+}
+
+/// What the Home microphone shows and does, in order of precedence.
+enum HomeVoiceState: Equatable {
+    case assistantOff, preparing, occupied, blocked, needsVoice, ready
+
+    static func resolve(allowsText: Bool, allowsAssistant: Bool, voiceEnabled: Bool,
+                        authorization: AVAuthorizationStatus, occupied: Bool, preparing: Bool) -> HomeVoiceState {
+        guard allowsText, allowsAssistant else { return .assistantOff }
+        if preparing { return .preparing }
+        if occupied { return .occupied }
+        switch authorization {
+        case .denied, .restricted: return .blocked
+        case .authorized: return voiceEnabled ? .ready : .needsVoice
+        default: return .needsVoice
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .assistantOff: "Ativar assistente"
+        case .preparing: "Preparando…"
+        case .occupied: "Em uso na consulta"
+        case .blocked: "Microfone bloqueado"
+        case .needsVoice: "Ativar voz"
+        case .ready: "Falar com o assistente"
+        }
+    }
+}
+
+/// Same geometry as the consultation "Transcrição" button, but tinted: the
+/// solid blue circle means recording a consultation into the vault, while
+/// this one is a temporary command with no audio file.
+struct HomeVoiceButton: View {
+    let occupied: Bool
+    let onVoice: () -> Void
+    let onSettings: () -> Void
+    @AppStorage(AITextSettings.enabledKey) private var allowsText = false
+    @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
+    @AppStorage(AITextSettings.assistantVoiceEnabledKey) private var voiceEnabled = false
+    @State private var authorization = AVCaptureDevice.authorizationStatus(for: .audio)
+    @State private var preparation = AssistantVoicePreparation()
+    @State private var showsDetails = false
+
+    private var state: HomeVoiceState {
+        .resolve(allowsText: allowsText, allowsAssistant: allowsAssistant, voiceEnabled: voiceEnabled,
+                 authorization: authorization, occupied: occupied, preparing: preparation.isPreparing)
+    }
+    private var tint: Color {
+        switch state {
+        case .assistantOff, .occupied: .secondary
+        case .blocked: .orange
+        case .preparing, .needsVoice, .ready: .accentColor
+        }
+    }
+
+    var body: some View {
+        Button(action: tap) {
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(tint.opacity(0.15))
+                    Circle().strokeBorder(tint.opacity(0.35))
+                    if state == .preparing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: state == .blocked ? "mic.slash" : "mic")
+                            .font(.system(size: 24)).foregroundStyle(tint)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .overlay(alignment: .topTrailing) {
+                    if state == .ready {
+                        Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(tint).padding(4)
+                            .background(.background, in: Circle())
+                            .offset(x: 4, y: -4)
+                    }
+                }
+                Text(state.label).font(.caption).foregroundStyle(tint)
+            }
+            .padding(8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(state == .occupied)
+        .help(state == .occupied ? AssistantVoiceIssue.occupied.localizedDescription : state.label)
+        .accessibilityLabel(state.label)
+        .popover(isPresented: $showsDetails, arrowEdge: .bottom) { details }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: preparation.isPreparing) { refresh() }
+        .onChange(of: state) { _, current in if current == .ready { showsDetails = false } }
+        .onAppear(perform: refresh)
+    }
+
+    private func tap() {
+        switch state {
+        case .assistantOff: onSettings()
+        case .ready: onVoice()
+        case .preparing, .needsVoice, .blocked: showsDetails = true
+        case .occupied: break
+        }
+    }
+    private func refresh() { authorization = AVCaptureDevice.authorizationStatus(for: .audio) }
+
+    @ViewBuilder private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if state == .blocked {
+                Label("Microfone bloqueado para o OpenPEP", systemImage: "mic.slash").font(.headline)
+                Text("O macOS não deixa o app perguntar de novo. Libere o OpenPEP em Ajustes do Sistema › Privacidade e Segurança › Microfone.")
+                    .foregroundStyle(.secondary)
+                Link("Abrir ajustes do microfone", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+            } else {
+                Label("Usar o assistente por voz", systemImage: "sparkle").font(.headline)
+                Text(AssistantVoicePreparation.consent)
+                Text("Cada comando dura até um minuto. Para desligar, use Configurações › Assistência de IA.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let message = preparation.message {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                }
+                HStack {
+                    if preparation.isPreparing { ProgressView().controlSize(.small) }
+                    Spacer()
+                    if preparation.isPreparing {
+                        Button("Cancelar") { preparation.cancel() }
+                    } else {
+                        Button("Agora não") { showsDetails = false }.keyboardShortcut(.cancelAction)
+                        Button("Ativar voz e autorizar microfone") { preparation.prepare() }
+                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(20).frame(width: 400)
+    }
 }
 
 private struct HomeActionCard: View {

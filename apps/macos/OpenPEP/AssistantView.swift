@@ -190,7 +190,7 @@ struct AssistantView: View {
 @MainActor
 final class AssistantPanelController: NSObject, NSWindowDelegate {
     let session = AssistantSession()
-    let voice = AssistantVoiceSession()
+    let voice: AssistantVoiceSession
     weak var owner: NSWindow?
     private var panel: NSPanel?
     private weak var previousResponder: NSResponder?
@@ -198,7 +198,12 @@ final class AssistantPanelController: NSObject, NSWindowDelegate {
     var isPresented: Bool { panel?.isVisible == true }
     var canNavigate: Bool { panel?.isKeyWindow == true && owner?.attachedSheet == nil }
 
-    func show(contextLabel: String? = nil, initialPrompt: String = "", autoSubmit: Bool = false, submit: @escaping () -> Void,
+    init(voice: AssistantVoiceSession = AssistantVoiceSession()) { self.voice = voice; super.init() }
+
+    /// `startVoice` opens the panel already listening, with `initialPrompt` as
+    /// the start of the request (the Home microphone).
+    func show(contextLabel: String? = nil, initialPrompt: String = "", autoSubmit: Bool = false, startVoice: Bool = false,
+              submit: @escaping () -> Void,
               settings: @escaping () -> Void,
               readWiki: AssistantSession.ReadWiki? = nil,
               voicePermitted: @escaping () -> Bool = { !AssistantVoiceSession.clinicalCaptureActive }) {
@@ -215,7 +220,7 @@ final class AssistantPanelController: NSObject, NSWindowDelegate {
         panel.isFloatingPanel = true; panel.becomesKeyOnlyIfNeeded = false
         panel.worksWhenModal = true; panel.hidesOnDeactivate = true
         panel.isReleasedWhenClosed = false; panel.delegate = self
-        panel.contentView = NSHostingView(rootView: AssistantView(session: session, voice: voice, contextLabel: contextLabel, startVoice: { [weak self] in
+        let beginVoice: () -> Void = { [weak self] in
             guard let self else { return }
             self.session.cancel(); self.session.showMessage(nil)
             self.voice.start(basePrompt: self.session.prompt, permitted: voicePermitted) { [weak self] text, interpret in
@@ -223,14 +228,15 @@ final class AssistantPanelController: NSObject, NSWindowDelegate {
                 self.session.prompt = text
                 if interpret { submit() }
             }
-        },
+        }
+        panel.contentView = NSHostingView(rootView: AssistantView(session: session, voice: voice, contextLabel: contextLabel, startVoice: beginVoice,
             submit: submit, close: { [weak self] in self?.close() }, settings: settings, readWiki: readWiki))
         panel.setFrameOrigin(NSPoint(x: owner.frame.midX - panel.frame.width / 2,
                                      y: owner.frame.maxY - panel.frame.height - 100))
         self.panel = panel
         parent.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
-        if autoSubmit { submit() }
+        if startVoice { beginVoice() } else if autoSubmit { submit() }
     }
 
     func close(restoreFocus: Bool = true) {

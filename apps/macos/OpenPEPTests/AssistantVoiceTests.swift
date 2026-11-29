@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Foundation
 import Testing
 @testable import OpenPEP
@@ -176,6 +177,24 @@ import Testing
             try await Task.sleep(for: .milliseconds(300))
             #expect(ready.count == (cancels ? 0 : 1))
         }
+    }
+
+    @Test func homeMicrophoneOpensPanelListeningWithTypedText() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 800, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.orderFront(nil)
+        let controller = AssistantPanelController(voice: make(mic, recognizer, endOfTurn: .milliseconds(60)))
+        controller.owner = window
+        defer { controller.close(restoreFocus: false); window.orderOut(nil) }
+        var submitted: [String] = []
+        controller.show(initialPrompt: "Busque", startVoice: true,
+                        submit: { submitted.append(controller.session.prompt) }, settings: {})
+        try await until { controller.voice.state == .listening }
+        #expect(controller.isPresented && submitted.isEmpty && controller.voice.preview == "Busque")
+        recognizer.emit?(.final(text: "Ana Fictícia", startSeconds: 0, endSeconds: 1))
+        try await until { !submitted.isEmpty }
+        #expect(submitted == ["Busque Ana Fictícia"])
     }
 
     private func make(_ mic: SyntheticAssistantMicrophone, _ recognizer: SyntheticAssistantRecognizer,
