@@ -29,6 +29,28 @@ struct OpenAITextServiceTests {
         #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "unsupported"])
     }
 
+    @Test("diagnosis suggestions ask for at most three codes in a closed schema")
+    func diagnosisSchema() async throws {
+        let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.completedResponse)
+        _ = try await OpenAITextService(transport: transport).respond(
+            input: DiagnosisSuggestionService.input(note: "Nota sintética."),
+            instructions: AIPromptCatalog.diagnosisSuggestion.instructions,
+            model: "synthetic-model", apiKey: "sk-synthetic", responseFormat: .diagnosisSuggestions)
+        let request = try #require(await transport.requests().first)
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["tools"] == nil && json["store"] as? Bool == false)
+        let format = try #require((json["text"] as? [String: Any])?["format"] as? [String: Any])
+        let schema = try #require(format["schema"] as? [String: Any])
+        let diagnoses = try #require((schema["properties"] as? [String: Any])?["diagnoses"] as? [String: Any])
+        let item = try #require(diagnoses["items"] as? [String: Any])
+        #expect(format["strict"] as? Bool == true)
+        #expect(schema["additionalProperties"] as? Bool == false)
+        #expect(diagnoses["maxItems"] as? Int == 3)
+        #expect(item["required"] as? [String] == ["code"])
+        #expect(item["additionalProperties"] as? Bool == false)
+    }
+
     @Test("wiki transport requires citations and complete structured evidence fields")
     func wikiSchema() async throws {
         let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.completedResponse)

@@ -93,6 +93,9 @@ enum ConsultationDiagnoses {
 struct DiagnosisEditor: View {
     @Binding var bodyText: String
     var previousPatient: PatientSummary? = nil
+    /// CID-10 codes proposed by the AI from the finished note; added only on click.
+    var aiSuggestions: [ConsultationFieldItem] = []
+    var aiSuggestionsLoading = false
     @State private var query = ""
     @State private var showsSearch = false
     @State private var commentCode: String?
@@ -158,7 +161,18 @@ struct DiagnosisEditor: View {
                     .help("Crônicos de consultas finalizadas são recuperados automaticamente. Desmarque Crônico quando deixar de se aplicar. A edição histórica não inclui códigos posteriores a 2008.")
             }
             }
+            let proposed = notIncluded(aiSuggestions)
+            if aiSuggestionsLoading {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Sugerindo diagnósticos a partir da nota…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if !proposed.isEmpty {
+                suggestionGroup("Sugeridos pela IA a partir da nota · confira antes de incluir", items: proposed)
+            }
+            let proposedCodes = Set(proposed.map { BundledDiagnosisCatalog.normalizedCode($0[.code]) })
             let cited = notIncluded(ConsultationDiagnoses.cited(in: bodyText))
+                .filter { !proposedCodes.contains(BundledDiagnosisCatalog.normalizedCode($0[.code])) }
             if !cited.isEmpty { suggestionGroup("Citados na nota", items: cited) }
             let citedCodes = Set(cited.map { BundledDiagnosisCatalog.normalizedCode($0[.code]) })
             let previous = notIncluded(ConsultationDiagnoses.previous(for: previousPatient))

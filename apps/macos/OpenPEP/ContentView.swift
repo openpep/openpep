@@ -295,6 +295,9 @@ struct ContentView: View {
     /// True while a finished summary is being written into the note, so the live note stays on
     /// screen until the final text replaces it.
     @State private var summaryInclusionInFlight = false
+    /// AI-proposed CID-10 codes per consultation, kept in memory until the doctor picks them.
+    @State private var aiDiagnosisSuggestions: [String: [ConsultationFieldItem]] = [:]
+    @State private var aiDiagnosisLoading: Set<String> = []
     @State private var encounterDetailsContext: EncounterDetailsContext?
     @State private var isOpeningEncounterDetails = false
     @State private var remoteLinkContext: EncounterDetailsContext?
@@ -2079,7 +2082,7 @@ struct ContentView: View {
                     .pickerStyle(.radioGroup)
 
                     if configuredSummaryProvider == .openAI {
-                        Toggle("Permitir enviar texto estabilizado e suas anotações para resumo na OpenAI",
+                        Toggle("Permitir enviar texto estabilizado, suas anotações e a nota final para resumo e sugestão de diagnósticos na OpenAI",
                                isOn: $allowsOpenAIConsultationSummary)
                         TextField("Modelo do resumo", text: $consultationSummaryModel)
                             .disabled(!allowsOpenAIConsultationSummary)
@@ -2095,7 +2098,7 @@ struct ContentView: View {
                             Text("Opção de testes: o texto estabilizado é enviado à OpenAI a cada 30 segundos, com mais chamadas e mais custo que nos intervalos em minutos.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("São enviados o texto estabilizado usado no bloco e as anotações que você escrever durante a gravação; caminhos locais e identificadores internos ficam fora da solicitação.")
+                        Text("São enviados o texto estabilizado usado no bloco e as anotações que você escrever durante a gravação. Ao encerrar, se a nota não tiver diagnóstico, o texto dela é enviado uma vez para sugerir códigos CID-10, que você confirma. Caminhos locais e identificadores internos ficam fora da solicitação.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text("O resumo é produzido neste Mac ao encerrar a gravação. O texto não é enviado à OpenAI.")
@@ -2652,6 +2655,8 @@ struct ContentView: View {
                             if showsSummaryInclusionFallback { summaryInclusionFallback }
                             ConsultationFieldsEditor(bodyText: $draftText, onPrepare: prepareConsultationDocument,
                                 patientName: selectedPatient?.record?.fullName ?? selectedPatient?.displayName ?? "", includesDocuments: false, previousPatient: selectedPatient,
+                                aiDiagnosisSuggestions: aiDiagnosisSuggestions[selectedEncounter?.metadata.encounterID ?? ""] ?? [],
+                                aiDiagnosisSuggestionsLoading: aiDiagnosisLoading.contains(selectedEncounter?.metadata.encounterID ?? ""),
                                 consultationMinimumHeight: 420)
                                 .id(selectedEncounter?.metadata.encounterID)
                                 .disabled(summary?.writingAllowed != true || isFinalizing)
@@ -5688,9 +5693,28 @@ struct ContentView: View {
             do {
                 try acceptProgressiveSummaryBlock(block)
                 noticeMessage = "Resumo incluído na nota. Revise e edite no rascunho antes de finalizar."
+                suggestDiagnosesIfNone()
             } catch {
                 noticeMessage = "O resumo não foi incluído automaticamente: \(error.localizedDescription) Use Incluir na nota."
             }
+        }
+    }
+
+    /// When the note arrives without a diagnosis, ask the AI for CID-10 proposals. They show as
+    /// one-click suggestions; nothing is added to the note on its own.
+    @MainActor
+    private func suggestDiagnosesIfNone() {
+        guard let encounterID = selectedEncounter?.metadata.encounterID,
+              allowsOpenAIConsultationSummary, configuredSummaryProvider == .openAI,
+              !aiDiagnosisLoading.contains(encounterID),
+              let fields = try? ConsultationFields.read(from: draftText),
+              !fields.items.contains(where: { $0.kind == .diagnosis }) else { return }
+        let note = (try? LinearConsultationPage(body: draftText).consultation) ?? ""
+        guard !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        aiDiagnosisLoading.insert(encounterID)
+        Task { @MainActor in
+            defer { aiDiagnosisLoading.remove(encounterID) }
+            aiDiagnosisSuggestions[encounterID] = (try? await DiagnosisSuggestionService.suggest(note: note)) ?? []
         }
     }
 
