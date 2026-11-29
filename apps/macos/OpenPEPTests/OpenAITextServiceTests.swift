@@ -472,6 +472,25 @@ private struct OpenAITimedOutTransport: OpenAITextTransport {
         }
     }
 
+    @Test func oversizedEventsAndTextAreRefused() async throws {
+        let huge = String(repeating: "a", count: 1_100_000)
+        await #expect(throws: OpenAITextIssue.responseTooLarge) {
+            _ = try await respond(Data("data: {\"type\":\"response.output_text.delta\",\"delta\":\"\(huge)\"}\n\n".utf8))
+        }
+        let chunk = #"{"type":"response.output_text.delta","delta":"\#(String(repeating: "b", count: 40_000))"}"#
+        await #expect(throws: OpenAITextIssue.responseTooLarge) {
+            _ = try await respond(Self.sse([chunk, chunk, chunk, Self.completed]))
+        }
+    }
+
+    @Test func manyQuickDeltasAreCoalesced() async throws {
+        var shown: [String] = []
+        let deltas = (0..<50).map { _ in #"{"type":"response.output_text.delta","delta":"x"}"# }
+        let completed = #"{"type":"response.completed","response":{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"\#(String(repeating: "x", count: 50))"}]}]}}"#
+        _ = try await respond(Self.sse(deltas + [completed]), progress: { shown.append($0) })
+        #expect(!shown.isEmpty && shown.count < 5)
+    }
+
     @Test func theCompletedResponseStillPassesTheUsualChecks() async throws {
         let refused = #"{"type":"response.completed","response":{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"Não"}]}]}}"#
         await #expect(throws: OpenAITextIssue.refusedResponse) { _ = try await respond(Self.sse([refused])) }

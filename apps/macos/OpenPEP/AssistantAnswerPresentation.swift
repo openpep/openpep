@@ -16,6 +16,9 @@ enum AssistantAnswerPresentation {
         let blocks = ClinicalTextPresentation.clean(text).replacingOccurrences(of: directive, with: "", options: .regularExpression)
             .replacingOccurrences(of: "(?m)^([ \\t]*)" + citationRun + "[ \\t]*", with: "$1", options: .regularExpression)
             .replacingOccurrences(of: "[ \\t]*" + citationRun, with: "", options: .regularExpression)
+            // What a marker leaves behind: "([F1])" and a closing "Fontes: [F1], [F2]."
+            .replacingOccurrences(of: #"[ \t]*\([ \t]*[,;]?[ \t]*\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?im)[ \t]*\b(?:fontes?|referências?)[ \t]*:[ \t]*[.;]?[ \t]*$"#, with: "", options: .regularExpression)
             .components(separatedBy: "\n").filter {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("```") &&
                 $0.range(of: directiveLine, options: .regularExpression) == nil
@@ -32,9 +35,25 @@ enum AssistantAnswerPresentation {
     /// Text still being written may end in the middle of a marker or directive
     /// (`[F`, `:::writing{var`); that tail waits for the next chunk instead of flashing raw.
     static func previewText(_ partial: String) -> String {
-        let settled = partial
+        var settled = partial
             .replacingOccurrences(of: #"\[(F\d*)?$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?:^|(?<=\n))[ \t]*:{1,3}[^\n]*$|:::[^\n]*$"#, with: "", options: .regularExpression)
+        // Emphasis or code still open on the last line would show its raw `**`, `*` or backtick.
+        let lineStart = settled.lastIndex(of: "\n").map { settled.index(after: $0) } ?? settled.startIndex
+        var last = String(settled[lineStart...])
+        let bullet = last.range(of: #"^[ \t]*[-*+][ \t]+"#, options: .regularExpression)
+        let body = bullet.map { String(last[$0.upperBound...]) } ?? last
+        let prefix = bullet.map { String(last[$0]) } ?? ""
+        var kept = body
+        for marker in ["`", "**", "*"] {
+            let count = kept.components(separatedBy: marker).count - 1
+            if count % 2 == 1, let open = kept.range(of: marker, options: .backwards) {
+                kept = String(kept[..<open.lowerBound])
+            }
+            if marker == "**" { kept = kept.replacingOccurrences(of: "**", with: "\u{0}") }
+        }
+        last = prefix + kept.replacingOccurrences(of: "\u{0}", with: "**")
+        settled.replaceSubrange(lineStart..., with: last)
         return plainText(settled)
     }
 }

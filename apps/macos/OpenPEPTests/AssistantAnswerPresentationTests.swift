@@ -40,4 +40,20 @@ struct AssistantAnswerPresentationTests {
         #expect(preview(":::writing{variant=\"standard\"}\nResumo: pressão 120/80") == "Resumo: pressão 120/80")
         #expect(preview("Pressão: 120") == "Pressão: 120")
     }
+    @Test func previewHoldsBackEmphasisStillOpen() {
+        let preview = AssistantAnswerPresentation.previewText
+        #expect(preview("**Creatinina:").isEmpty)
+        #expect(preview("**Creatinina:** 1,0 mg/dL e *Ure") == "Creatinina: 1,0 mg/dL e")
+        #expect(preview("Resumo\n- **Pressão") == "Resumo\n-")
+        #expect(preview("Valor `1,0") == "Valor")
+        #expect(preview("**Creatinina:** 1,0 mg/dL") == "Creatinina: 1,0 mg/dL")
+    }
+    @Test func removingMarkersLeavesNoEmptyRemainder() {
+        let plain = AssistantAnswerPresentation.plainText
+        #expect(plain("Hipertensão ([F1]).") == "Hipertensão.")
+        #expect(plain("Hipertensão (desde 2020 [F2]).") == "Hipertensão (desde 2020).")
+        #expect(plain("Dados recentes.\nFontes: [F1], [F2].") == "Dados recentes.")
+        #expect(plain("Dados recentes. Fontes: [F1].") == "Dados recentes.")
+        #expect(plain("Fontes: prontuário e exames de 2026.") == "Fontes: prontuário e exames de 2026.")
+    }
 }
