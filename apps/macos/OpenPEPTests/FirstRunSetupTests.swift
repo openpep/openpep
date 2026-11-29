@@ -57,4 +57,20 @@ import Testing
         #expect(FirstRunSetup.cloudKeys.allSatisfy { !settings.bool(forKey: $0) })
         #expect(settings.string(forKey: AITextSettings.consultationSummaryProviderKey) == "apple")
     }
+    @Test func existingSetupIsReportedOnlyWhenAKeyIsStored() {
+        let (name, settings) = defaults(); defer { settings.removePersistentDomain(forName: name) }
+        func store(_ status: OSStatus) -> IntegrationCredentialStore {
+            .init(service: "synthetic.onboarding", operations: .init(
+                copy: { _, result in
+                    if status == errSecSuccess { result?.pointee = Data("sk-synthetic".utf8) as CFData }
+                    return status
+                },
+                add: { _ in errSecSuccess }, update: { _, _ in errSecSuccess }, delete: { _ in errSecSuccess }))
+        }
+        #expect(FirstRunSetup.existingOpenAIModel(defaults: settings, store: store(errSecItemNotFound)) == nil)
+        #expect(FirstRunSetup.existingOpenAIModel(defaults: settings, store: store(errSecMissingEntitlement)) == nil)
+        #expect(FirstRunSetup.existingOpenAIModel(defaults: settings, store: store(errSecSuccess)) == AITextSettings.defaultModel)
+        settings.set("gpt-synthetic-model", forKey: AITextSettings.modelKey)
+        #expect(FirstRunSetup.existingOpenAIModel(defaults: settings, store: store(errSecSuccess)) == "gpt-synthetic-model")
+    }
 }

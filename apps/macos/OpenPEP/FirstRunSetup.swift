@@ -32,6 +32,14 @@ enum FirstRunSetup {
         defaults.set(ProgressiveSummaryProvider.openAI.rawValue, forKey: AITextSettings.consultationSummaryProviderKey)
     }
 
+    /// Text model of an OpenAI setup already stored on this Mac, or nil when
+    /// no key is stored or the Keychain cannot be read (the setup is offered).
+    static func existingOpenAIModel(defaults: UserDefaults = .standard,
+                                    store: IntegrationCredentialStore = .init()) -> String? {
+        guard (try? store.read(account: OpenAIKeyInput.account)) != nil else { return nil }
+        return defaults.string(forKey: AITextSettings.modelKey) ?? AITextSettings.defaultModel
+    }
+
     static func useLocal(defaults: UserDefaults = .standard) {
         for setting in cloudKeys { defaults.set(false, forKey: setting) }
         defaults.set(ConsultationTranscriptionMode.appleLive.rawValue, forKey: ConsultationCaptureSettings.transcriptionModeKey)
@@ -47,6 +55,8 @@ struct FirstRunSetupView: View {
     @State private var issue: String?
     @State private var task: Task<Void, Never>?
     @State private var microphoneAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    @State private var existingModel: String?
+    @State private var reconfigures = false
 
     var body: some View {
         ScrollView {
@@ -58,7 +68,24 @@ struct FirstRunSetupView: View {
                 }
                 Text(step == 0 ? "Vamos preparar sua primeira consulta." : "Agora, o microfone.")
                     .font(.title2.weight(.semibold))
-                if step == 0 {
+                if step == 0, let existingModel, !reconfigures {
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("A IA já está configurada neste Mac", systemImage: "checkmark.circle")
+                                .font(.headline)
+                            Text("Há uma chave da OpenAI guardada no Chaves deste Mac. Modelo de texto: \(existingModel).")
+                            Text("Não é preciso criar outra chave. Para trocar a chave ou o modelo, use Configurações › OpenAI.")
+                                .foregroundStyle(.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack {
+                        Button("Seguir para o microfone") { issue = nil; step = 1 }
+                            .buttonStyle(.borderedProminent)
+                        Button("Configurar a IA novamente") { reconfigures = true }
+                    }
+                } else if step == 0 {
                     GroupBox {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Versão alfa pré-operacional", systemImage: "exclamationmark.triangle")
@@ -109,6 +136,7 @@ struct FirstRunSetupView: View {
                 Text("Alfa experimental. Use somente dados de demonstração.").font(.caption).foregroundStyle(.secondary)
             }.padding(32).frame(maxWidth: 650, alignment: .leading).frame(maxWidth: .infinity)
         }
+        .onAppear { existingModel = FirstRunSetup.existingOpenAIModel() }
         .onDisappear { key = ""; task?.cancel() }
     }
 
