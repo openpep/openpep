@@ -51,13 +51,15 @@ struct EncounterProgressiveConfiguration: Equatable, Sendable {
     let summaryIntervalSeconds: Int
     let summaryProvider: ProgressiveSummaryProvider
     let summaryModel: String?
+    let noteBlocks: [String]
 
     init(
         source: ConsultationCaptureSource,
         transcriptionMode: ConsultationTranscriptionMode,
         summaryIntervalSeconds: Int,
         summaryProvider: ProgressiveSummaryProvider = .openAI,
-        summaryModel: String? = AITextSettings.defaultConsultationSummaryModel
+        summaryModel: String? = AITextSettings.defaultConsultationSummaryModel,
+        noteBlocks: [String] = ConsultationNoteBlocks.standard
     ) {
         self.source = source
         self.transcriptionMode = transcriptionMode
@@ -65,6 +67,7 @@ struct EncounterProgressiveConfiguration: Equatable, Sendable {
         self.summaryIntervalSeconds = min(range.upperBound, max(range.lowerBound, summaryIntervalSeconds))
         self.summaryProvider = summaryProvider
         self.summaryModel = summaryProvider == .openAI ? summaryModel : nil
+        self.noteBlocks = ConsultationNoteBlocks.sanitized(noteBlocks)
     }
 
     init(
@@ -1090,7 +1093,8 @@ final class EncounterTranscriptionSession: ObservableObject {
                 transcriptionModel: configuration.transcriptionMode == .openAILive
                     ? OpenAIRealtimeTranscription.model : LocalTranscriptionService.portugueseBrazil.identifier(.bcp47),
                 summaryEngine: configuration.summaryProvider == .openAI ? "openai/responses" : ConsultationSummaryProvenance.engine,
-                summaryModel: configuration.summaryProvider == .openAI ? configuration.summaryModel : nil)
+                summaryModel: configuration.summaryProvider == .openAI ? configuration.summaryModel : nil,
+                noteBlocks: configuration.noteBlocks)
         }
         document.capture.audioFilename = audioURL.lastPathComponent
         document.summaryIntervalSeconds = configuration.summaryIntervalSeconds
