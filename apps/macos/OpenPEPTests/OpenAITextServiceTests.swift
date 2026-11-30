@@ -186,7 +186,7 @@ struct OpenAITextServiceTests {
         #expect(format["strict"] as? Bool == true)
         #expect(schema["additionalProperties"] as? Bool == false)
         #expect(Set(items["required"] as? [String] ?? []) == Set([
-            "action", "target_item_index", "text",
+            "action", "target_item_index", "block_index", "text",
         ]))
         #expect(items["additionalProperties"] as? Bool == false)
     }

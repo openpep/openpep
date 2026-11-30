@@ -1166,6 +1166,93 @@ struct ProgressiveConsultationWorkTests {
         #expect(text.range(of: "<anotacoes_do_medico>")!.lowerBound < text.range(of: "<novo_intervalo>")!.lowerBound)
     }
 
+    @Test("note blocks group items in title order, loose items first, plain when there are none")
+    func rendersNoteBlocks() {
+        let reference = ConsultationTranscriptSegmentReference(segmentID: "segment_0198f5da-0000-7000-8000-000000000411", revision: 1)
+        func item(_ n: Int, _ text: String, _ block: Int?) -> ConsultationSummaryItem {
+            .init(id: "summary_item_0198f5dc-0000-7000-8000-00000000060\(n)", text: text, state: .proposed,
+                  segmentReferences: [reference], block: block)
+        }
+        let items = [item(1, "- Conduta.", 3), item(2, "- Sem bloco.", nil), item(3, "- Queixa.", 1), item(4, "- Bloco 9.", 9)]
+        #expect(ConsultationNoteBlocks.render(items, titles: ConsultationNoteBlocks.standard) == """
+        - Sem bloco.
+        - Bloco 9.
+
+        Motivo da consulta, queixa e duração
+        - Queixa.
+
+        Impressão e conduta
+        - Conduta.
+        """)
+        #expect(ConsultationNoteBlocks.render(items, titles: []) == "- Conduta.\n- Sem bloco.\n- Queixa.\n- Bloco 9.")
+        #expect(ConsultationNoteBlocks.sanitized(["  A <b>  ", "A b", "", "Linha\nquebrada", String(repeating: "x", count: 81)])
+            == ["A b", "Linha quebrada"])
+    }
+
+    @Test("a block index is kept when known and dropped, without failing the update, when not")
+    func blockIndexIsLenient() throws {
+        let json = #"{"operations":[{"action":"add","target_item_index":null,"block_index":2,"text":"Abdome indolor."},{"action":"add","target_item_index":null,"block_index":7,"text":"Outro."},{"action":"add","target_item_index":null,"block_index":null,"text":"Solto."}]}"#
+        let operations = try progressiveOperations(from: json, currentItems: [], blockCount: 3)
+        #expect(operations.map(\.block) == [2, nil, nil])
+        #expect(try progressiveOperations(from: json, currentItems: [], blockCount: 0).allSatisfy { $0.block == nil })
+    }
+
+    @Test("blocks are sent to the model, kept on add and preserved on replace")
+    func blocksThroughTheService() async throws {
+        let fixture = try WorkFixture()
+        defer { fixture.remove() }
+        let segment = fixture.segment(attemptID: "attempt_0198f5df-0000-7000-8000-000000000501")
+        let reference = ConsultationTranscriptSegmentReference(segmentID: segment.id, revision: 1)
+        let existing = ConsultationSummaryItem(
+            id: "summary_item_0198f5dc-0000-7000-8000-000000000701", text: "- Uso de 5 mg.",
+            state: .proposed, segmentReferences: [reference], block: 3)
+        let source = ProgressiveConsultationSummaryService.sourceText(for: .init(
+            baseRevision: 1, currentItems: [existing], newSegments: [segment], verificationSegments: [],
+            noteBlocks: ConsultationNoteBlocks.standard))
+        #expect(source.contains("<blocos_da_nota>\n1. Motivo da consulta, queixa e duração\n2. Anamnese e exame físico\n3. Impressão e conduta\n</blocos_da_nota>"))
+        #expect(source.contains("[item_index=1 estado=proposed bloco=3] - Uso de 5 mg."))
+        let now = fixture.now
+        let service = ProgressiveConsultationSummaryService(
+            generator: StaticSummaryGenerator(operations: [
+                .init(action: .replace, targetItemID: existing.id, text: "Uso de 10 mg.", references: [reference]),
+                .init(action: .add, targetItemID: nil, text: "Queixa de azia.", references: [reference], block: 1),
+            ]),
+            now: { now },
+            generationID: { _ in "gen_0198f5de-0000-7000-8000-000000000701" },
+            revisionID: { "revision_0198f5dd-0000-7000-8000-000000000701" },
+            itemID: { "summary_item_0198f5db-0000-7000-8000-000000000701" }
+        )
+        let update = try await service.generateUpdate(for: .init(
+            baseRevision: 1, currentItems: [existing], newSegments: [segment], verificationSegments: [],
+            noteBlocks: ConsultationNoteBlocks.standard))
+        #expect(update.items.map(\.block) == [3, 1])
+    }
+
+    @Test("note block titles are fixed in the work document and items cannot point past them")
+    func noteBlocksInWorkDocument() throws {
+        let fixture = try WorkFixture()
+        defer { fixture.remove() }
+        let store = ProgressiveConsultationWorkStore()
+        var work = ProgressiveConsultationWork(
+            binding: fixture.binding, source: .microphone, summaryIntervalSeconds: 180,
+            transcriptionEngine: "apple/SpeechTranscriber", transcriptionModel: "system",
+            summaryEngine: "apple/FoundationModels.SystemLanguageModel", summaryModel: nil, now: fixture.now)
+        #expect(work.noteBlocks == ConsultationNoteBlocks.standard)
+        #expect(try store.decode(data: store.encode(work)).noteBlocks == ConsultationNoteBlocks.standard)
+        let segment = fixture.segment(attemptID: work.capture.attemptID)
+        work.segments = [segment]
+        work.summary?.items = [.init(id: "summary_item_0198f5dc-0000-7000-8000-000000000801", text: "- Item.",
+            state: .proposed, segmentReferences: [.init(segmentID: segment.id, revision: segment.revision)], block: 4)]
+        #expect(throws: ProgressiveConsultationWorkIssue.self) { try store.validate(work) }
+        let empty = ProgressiveConsultationWork(
+            binding: fixture.binding, source: .microphone, summaryIntervalSeconds: 180,
+            transcriptionEngine: "apple/SpeechTranscriber", transcriptionModel: "system",
+            summaryEngine: "apple/FoundationModels.SystemLanguageModel", summaryModel: nil,
+            noteBlocks: ["", " "], now: fixture.now)
+        #expect(empty.noteBlocks == nil)
+        #expect(!String(decoding: try store.encode(empty), as: UTF8.self).contains("note_blocks"))
+    }
+
     @Test("failed startup can retry in the configured folder without replacing captured content")
     func retriesEmptyCaptureWithFolderAuthorization() async throws {
         let fixture = try WorkFixture()

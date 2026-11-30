@@ -371,9 +371,10 @@ struct OpenAITextService: Sendable {
                             properties: [
                                 "action": .string(enumValues: ["add", "replace"]),
                                 "target_item_index": .nullableInteger,
+                                "block_index": .nullableInteger,
                                 "text": .string(enumValues: nil),
                             ],
-                            required: ["action", "target_item_index", "text"]
+                            required: ["action", "target_item_index", "block_index", "text"]
                         )),
                         maxItems: 16
                     ),

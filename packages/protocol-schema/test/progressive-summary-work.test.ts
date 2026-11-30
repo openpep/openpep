@@ -87,6 +87,26 @@ test("accepts the professional's notes only as optional, non-blank, NFC v2 text"
   assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v1))));
 });
 
+test("accepts note block titles and item blocks only within them", async () => {
+  const v2 = JSON.parse(await readFile(
+    join(fixtureRootV2, "valid/incremental/work.json"),
+    "utf8",
+  )) as { note_blocks?: unknown; summary: { items: { block?: unknown }[] } };
+  v2.note_blocks = ["Motivo da consulta, queixa e duração", "Anamnese e exame físico", "Impressão e conduta"];
+  v2.summary.items[0]!.block = 3;
+  assert.deepEqual(validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))).note_blocks, v2.note_blocks);
+
+  v2.summary.items[0]!.block = 4;
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))));
+  v2.summary.items[0]!.block = 1;
+  for (const invalid of [[], [""], ["<b>"], ["a", "a"], [" a"], Array.from({ length: 9 }, (_, i) => `B${i}`)]) {
+    v2.note_blocks = invalid;
+    assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))));
+  }
+  delete v2.note_blocks;
+  assert.throws(() => validateProgressiveSummaryWorkJson(Buffer.from(JSON.stringify(v2))));
+});
+
 test("accepts only a consecutive run of recent revisions ending at the current one", async () => {
   type Revision = { sequence: number; base_revision: number };
   type Work = { summary: { revision: number; revisions: Revision[] } };

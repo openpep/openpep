@@ -149,6 +149,7 @@ final class EncounterTranscriptionSession: ObservableObject {
     }
     var progressiveSummaryText: String { progressiveWork?.summary?.text ?? "" }
     var progressiveDoctorNotes: String { progressiveWork?.doctorNotes ?? "" }
+    var progressiveNoteBlocks: [String] { progressiveWork?.noteBlocks ?? [] }
     /// Notes are taken only while the capture is running and the summary is not yet in the note.
     var acceptsDoctorNotes: Bool {
         guard let work = progressiveWork, work.summary?.acceptance == nil else { return false }
@@ -773,7 +774,8 @@ final class EncounterTranscriptionSession: ObservableObject {
                          isApproximate: true),
             subject: "Resumo da consulta",
             generatedText: generatedText,
-            editedText: summary.text,
+            // Grouped under the note block titles; acceptance still records the plain items.
+            editedText: ConsultationNoteBlocks.render(summary.items, titles: work.noteBlocks ?? []),
             state: summary.acceptance == nil
                 ? (summary.items.contains(where: { $0.state == .needsReview }) ? .needsReview : .edited)
                 : .added,
@@ -1696,7 +1698,8 @@ final class EncounterTranscriptionSession: ObservableObject {
                 verificationSegments: adjacentSegments,
                 historicalSegments: historicalSegments,
                 isFinalReview: finalReview,
-                doctorNotes: work.doctorNotes
+                doctorNotes: work.doctorNotes,
+                noteBlocks: work.noteBlocks ?? []
             ))
             guard !Task.isCancelled else { return false }
             guard let current = progressiveWork, current.sessionID == work.sessionID,
