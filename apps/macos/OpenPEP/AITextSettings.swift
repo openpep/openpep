@@ -6,6 +6,9 @@ import Foundation
 enum AITextSettings {
     static let enabledKey = "openpep.ai.openai.text-enabled"
     static let assistantVoiceEnabledKey = "openpep.ai.assistant.voice-enabled"
+    /// Consent to send the audio of voice commands to OpenAI. Separate from
+    /// the consultation audio consent and off until the doctor turns it on.
+    static let assistantVoiceOpenAIEnabledKey = "openpep.ai.assistant.voice-openai-enabled"
     static let assistantEnabledKey = "openpep.ai.openai.assistant-enabled"
     static let autoWikiKey = "openpep.ai.openai.auto-wiki"
     static let modelKey = "openpep.ai.openai.text-model"
@@ -86,6 +89,14 @@ enum AITextSettings {
         let model = defaults.string(forKey: liveTranscriptionModelKey)
             ?? defaultLiveTranscriptionModel
         return (try apiKey(), model)
+    }
+
+    /// The key for OpenAI to listen to a voice command, or nil when the doctor
+    /// did not allow it or no key is stored: the command then uses Apple.
+    @MainActor
+    static func assistantVoiceOpenAIKey(defaults: UserDefaults = .standard) -> String? {
+        guard defaults.bool(forKey: assistantVoiceOpenAIEnabledKey) else { return nil }
+        return try? apiKey()
     }
 
     @MainActor

@@ -157,8 +157,7 @@ struct AssistantView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 if voice.isActive {
-                    Text(voice.state == .listening ? "Ouvindo… o pedido segue quando você parar de falar." :
-                         (voice.state == .finishing ? "Concluindo o reconhecimento…" : "Preparando a voz…"))
+                    Text(voice.statusLine)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 } else {
                     Text(contextLabel.map { "Paciente da tela: \($0)" } ?? "Nenhum paciente na tela")

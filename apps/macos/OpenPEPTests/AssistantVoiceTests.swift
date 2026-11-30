@@ -307,11 +307,160 @@ import Testing
         #expect(controller.session.prompt.isEmpty)
     }
 
+    // MARK: OpenAI listening, with Apple as the fallback
+
+    @Test func openAIListensAndItsFinalTextIsSent() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let socket = SyntheticVoiceSocket(), sockets = SyntheticVoiceSockets(socket)
+        socket.transcriptOnCommit = "Abra o histórico da Ana Fictícia."
+        let voice = makeOpenAI(mic, recognizer, sockets, endOfTurn: .milliseconds(150))
+        var ready: [(String, Bool)] = []
+        voice.start(basePrompt: "", permitted: { true }) { ready.append(($0, $1)) }
+        try await until { voice.state == .listening }
+        #expect(voice.engine == .openAI && voice.statusLine.contains("OpenAI"))
+        mic.continuation?.yield(try chunk(samples: 4_800))
+        try await until { socket.sentTypes.contains("input_audio_buffer.append") }
+        socket.emit(delta: "Abra o histórico ")
+        socket.emit(delta: "da Ana")
+        try await until { voice.preview == "Abra o histórico da Ana" }
+        #expect(ready.isEmpty)
+        try await until { !voice.isActive }
+        #expect(ready.count == 1 && ready.first?.0 == "Abra o histórico da Ana Fictícia." && ready.first?.1 == true)
+        #expect(socket.sentTypes.contains("input_audio_buffer.commit") && socket.closed)
+        #expect(recognizer.starts == 0 && mic.stops > 0 && sockets.connects == 1)
+    }
+
+    @Test func deltasPostponeTheEndOfTurnAndAMissingFinalKeepsTheStreamedText() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let socket = SyntheticVoiceSocket(), sockets = SyntheticVoiceSockets(socket)
+        let voice = makeOpenAI(mic, recognizer, sockets, endOfTurn: .milliseconds(400))
+        var ready: [(String, Bool)] = []
+        voice.start(basePrompt: "Busque", permitted: { true }) { ready.append(($0, $1)) }
+        try await until { voice.state == .listening }
+        mic.continuation?.yield(try chunk(samples: 4_800))
+        for words in ["Ana ", "Fictícia ", "de quarenta anos"] {
+            socket.emit(delta: words)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        #expect(voice.state == .listening && ready.isEmpty)
+        try await until { !voice.isActive }
+        #expect(ready.count == 1 && ready.first?.0 == "Busque Ana Fictícia de quarenta anos" && ready.first?.1 == true)
+    }
+
+    @Test func failureBeforeSpeechListensWithApple() async throws {
+        for holdsAcknowledgement in [false, true] {
+            let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+            let socket = SyntheticVoiceSocket(acknowledgement: holdsAcknowledgement ? nil
+                : #"{"type":"error","error":{"code":"insufficient_quota"}}"#)
+            let voice = makeOpenAI(mic, recognizer, SyntheticVoiceSockets(socket), endOfTurn: .milliseconds(60))
+            var ready: [(String, Bool)] = []
+            voice.start(basePrompt: "", permitted: { true }) { ready.append(($0, $1)) }
+            try await until { voice.state == .listening }
+            #expect(voice.engine == .apple && voice.statusLine.contains("Apple") && socket.closed)
+            #expect(recognizer.starts == 1 && !socket.sentTypes.contains("input_audio_buffer.append"))
+            mic.continuation?.yield(try chunk(samples: 4_800))
+            try await until { recognizer.chunks.count == 1 }
+            recognizer.emit?(.final(text: "Abra Ana Fictícia", startSeconds: 0, endSeconds: 1))
+            try await until { !voice.isActive }
+            #expect(ready.count == 1 && ready.first?.0 == "Abra Ana Fictícia")
+        }
+    }
+
+    @Test func dropInTheMiddleKeepsTheWordsAndContinuesWithApple() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let socket = SyntheticVoiceSocket(), sockets = SyntheticVoiceSockets(socket)
+        let voice = makeOpenAI(mic, recognizer, sockets, endOfTurn: .milliseconds(400))
+        var ready: [(String, Bool)] = []
+        voice.start(basePrompt: "", permitted: { true }) { ready.append(($0, $1)) }
+        try await until { voice.state == .listening }
+        mic.continuation?.yield(try chunk(samples: 4_800))
+        socket.emit(delta: "Abra o histórico")
+        try await until { voice.preview == "Abra o histórico" }
+        recognizer.holdStart = true
+        socket.drop()
+        try await until { recognizer.startContinuation != nil }
+        #expect(voice.isSwitching && voice.state == .listening && voice.preview == "Abra o histórico")
+        // Audio spoken while Apple starts is kept, and the pause timer waits for Apple.
+        mic.continuation?.yield(try chunk(samples: 2_400))
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(ready.isEmpty && recognizer.chunks.isEmpty)
+        recognizer.startContinuation?.resume(); recognizer.startContinuation = nil
+        try await until { !voice.isSwitching && recognizer.chunks.count == 1 }
+        #expect(voice.engine == .apple && recognizer.chunks.first?.samplePosition == 0)
+        recognizer.emit?(.final(text: "da Ana Fictícia", startSeconds: 0, endSeconds: 1))
+        #expect(voice.preview == "Abra o histórico da Ana Fictícia")
+        try await until { !voice.isActive }
+        #expect(ready.count == 1 && ready.first?.0 == "Abra o histórico da Ana Fictícia" && ready.first?.1 == true)
+        #expect(sockets.connects == 1 && mic.starts == 1)
+    }
+
+    @Test func dropWithoutAppleLeavesTheWordsForReviewWithoutSending() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        recognizer.failsStart = true
+        let socket = SyntheticVoiceSocket()
+        let voice = makeOpenAI(mic, recognizer, SyntheticVoiceSockets(socket), endOfTurn: .milliseconds(60))
+        var ready: [(String, Bool)] = []
+        voice.start(basePrompt: "", permitted: { true }) { ready.append(($0, $1)) }
+        try await until { voice.state == .listening }
+        mic.continuation?.yield(try chunk(samples: 4_800))
+        socket.emit(delta: "Abra o histórico")
+        try await until { voice.preview == "Abra o histórico" }
+        socket.drop()
+        try await until { !voice.isActive }
+        #expect(ready.count == 1 && ready.first?.0 == "Abra o histórico" && ready.first?.1 == false)
+        #expect(voice.message?.contains("interrompida") == true && mic.stops > 0)
+    }
+
+    @Test func withoutConsentTheAudioNeverReachesOpenAI() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let sockets = SyntheticVoiceSockets(SyntheticVoiceSocket())
+        let voice = AssistantVoiceSession(capture: mic, endOfTurnSilence: .milliseconds(60), openAIKey: { nil },
+            realtimeFactory: { sockets.service(eventHandler: $0) }, factory: { recognizer.emit = $0; return recognizer })
+        var ready: [String] = []
+        voice.start(basePrompt: "", permitted: { true }) { text, _ in ready.append(text) }
+        try await until { voice.state == .listening }
+        #expect(voice.engine == .apple && sockets.connects == 0 && sockets.services == 0)
+        recognizer.emit?(.final(text: "Ana Fictícia", startSeconds: 0, endSeconds: 1))
+        try await until { !voice.isActive }
+        #expect(ready == ["Ana Fictícia"])
+
+        let suite = "assistant-voice-consent-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: AITextSettings.liveTranscriptionEnabledKey)
+        // Consultation audio consent does not extend to voice commands.
+        #expect(AITextSettings.assistantVoiceOpenAIKey(defaults: defaults) == nil)
+    }
+
+    @Test func cancelWhileConnectingNeverStartsAppleOrTheMicrophone() async throws {
+        let mic = SyntheticAssistantMicrophone(), recognizer = SyntheticAssistantRecognizer()
+        let socket = SyntheticVoiceSocket(acknowledgement: nil)
+        let voice = makeOpenAI(mic, recognizer, SyntheticVoiceSockets(socket), connectTimeout: .seconds(5))
+        voice.start(basePrompt: "", permitted: { true }) { _, _ in Issue.record("must not submit") }
+        try await until { socket.sentTypes.contains("session.update") }
+        #expect(voice.statusLine.contains("OpenAI"))
+        voice.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(socket.closed && recognizer.starts == 0 && mic.starts == 0 && !voice.isActive)
+    }
+
+    private func makeOpenAI(_ mic: SyntheticAssistantMicrophone, _ recognizer: SyntheticAssistantRecognizer,
+                            _ sockets: SyntheticVoiceSockets, endOfTurn: Duration? = nil,
+                            connectTimeout: Duration = .milliseconds(150)) -> AssistantVoiceSession {
+        AssistantVoiceSession(capture: mic, endOfTurnSilence: endOfTurn, openAIKey: { "sk-synthetic-never-sent" },
+            realtimeFactory: { sockets.service(eventHandler: $0) },
+            openAIConnectTimeout: connectTimeout, openAIFinalTimeout: .milliseconds(300),
+            factory: { recognizer.emit = $0; return recognizer })
+    }
+    private func chunk(samples: Int) throws -> EncounterAudioChunk {
+        try EncounterAudioChunk(pcm16: Data(repeating: 0, count: samples * 2), samplePosition: 0, monotonicTime: 1,
+                                format: .pcm16Mono24k, source: .microphone, level: 0)
+    }
+
     private func make(_ mic: SyntheticAssistantMicrophone, _ recognizer: SyntheticAssistantRecognizer,
                       duration: Duration = .seconds(60), endOfTurn: Duration? = nil) -> AssistantVoiceSession {
-        AssistantVoiceSession(capture: mic, maximumDuration: duration, endOfTurnSilence: endOfTurn) {
-            recognizer.emit = $0; return recognizer
-        }
+        AssistantVoiceSession(capture: mic, maximumDuration: duration, endOfTurnSilence: endOfTurn, openAIKey: { nil },
+                              factory: { recognizer.emit = $0; return recognizer })
     }
     private func chunk() throws -> EncounterAudioChunk {
         try EncounterAudioChunk(pcm16: Data([0, 0, 1, 0]), samplePosition: 0, monotonicTime: 1,
@@ -343,15 +492,81 @@ import Testing
     var holdStart = false, startReturned = false
     var startContinuation: CheckedContinuation<Void, Never>?
     var finalOnFinish: String?
+    var starts = 0, failsStart = false
     func start(locale: Locale) async throws {
+        starts += 1
         if holdStart { await withCheckedContinuation { startContinuation = $0 } }
         startReturned = true
+        if failsStart { throw LocalTranscriptionIssue.engineFailure }
     }
     func enqueue(_ chunk: EncounterAudioChunk) -> Bool { chunks.append(chunk); return acceptsChunks }
     func finish() async throws {
         if let finalOnFinish { emit?(.final(text: finalOnFinish, startSeconds: 1, endSeconds: 2)) }
     }
     func cancel() async {}
+}
+
+/// A synthetic OpenAI transcription socket: nothing leaves the test process.
+@MainActor private final class SyntheticVoiceSocket: OpenAIRealtimeSocket {
+    private var incoming: [Data]
+    private var continuation: CheckedContinuation<Data, Error>?
+    private(set) var sent: [Data] = []
+    private(set) var closed = false
+    private var deltas = 0
+    private var dropped = false
+    /// Final text answered to a commit; nil never answers it.
+    var transcriptOnCommit: String?
+
+    /// nil holds the session acknowledgement until the socket is closed.
+    init(acknowledgement: String? = #"{"type":"session.updated","session":{"type":"transcription"}}"#) {
+        incoming = acknowledgement.map { [Data($0.utf8)] } ?? []
+    }
+    var sentTypes: [String] {
+        sent.compactMap { (try? JSONSerialization.jsonObject(with: $0) as? [String: Any])?["type"] as? String }
+    }
+    func send(_ data: Data) async throws {
+        sent.append(data)
+        if sentTypes.last == "input_audio_buffer.commit", let transcriptOnCommit {
+            let text = String(data: try JSONSerialization.data(withJSONObject: [transcriptOnCommit]), encoding: .utf8)!
+            emit(#"{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_1","content_index":0,"transcript":\#(text.dropFirst().dropLast())}"#)
+        }
+    }
+    func receive() async throws -> Data {
+        if !incoming.isEmpty { return incoming.removeFirst() }
+        if dropped { throw URLError(.networkConnectionLost) }
+        return try await withCheckedThrowingContinuation { continuation = $0 }
+    }
+    func close() {
+        closed = true
+        let pending = continuation; continuation = nil
+        pending?.resume(throwing: CancellationError())
+    }
+    func emit(delta: String) {
+        deltas += 1
+        let text = String(data: try! JSONSerialization.data(withJSONObject: [delta]), encoding: .utf8)!
+        emit(#"{"type":"conversation.item.input_audio_transcription.delta","event_id":"evt_\#(deltas)","item_id":"item_1","content_index":0,"delta":\#(text.dropFirst().dropLast())}"#)
+    }
+    /// The network goes away in the middle of the command.
+    func drop() {
+        dropped = true
+        let pending = continuation; continuation = nil
+        pending?.resume(throwing: URLError(.networkConnectionLost))
+    }
+    private func emit(_ event: String) {
+        if let pending = continuation { continuation = nil; pending.resume(returning: Data(event.utf8)) }
+        else { incoming.append(Data(event.utf8)) }
+    }
+}
+
+@MainActor private final class SyntheticVoiceSockets: OpenAIRealtimeSocketFactory {
+    let socket: SyntheticVoiceSocket
+    private(set) var connects = 0, services = 0
+    init(_ socket: SyntheticVoiceSocket) { self.socket = socket }
+    func connect(apiKey: String) throws -> any OpenAIRealtimeSocket { connects += 1; return socket }
+    func service(eventHandler: @escaping @MainActor @Sendable (OpenAIRealtimeEvent) -> Void) -> OpenAIRealtimeTranscription {
+        services += 1
+        return OpenAIRealtimeTranscription(socketFactory: self, eventHandler: eventHandler)
+    }
 }
 
 @MainActor private final class PriorityClinicalMicrophone: EncounterMicrophoneCapturing {
