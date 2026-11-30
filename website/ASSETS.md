@@ -7,11 +7,17 @@
 - `bemtevi-flight.webp`: animação extraída do voo do teaser, com transparência.
 - `film-poster.jpg`: pôster do filme anterior, de 69 s, mantido como imagem de
   compartilhamento. Cenas Google Veo 3.1.
-- `openpep-76s.mp4` e `film-poster-76s.jpg`: filme "O prontuário é uma pasta",
-  montado no HyperFrames (projeto `media/openpep-filme` do openpep-archive). A
-  abertura e o final reaproveitam cenas Google Veo 3.1 do filme anterior. Trilha
-  Google Lyria 3 Pro via OpenRouter e efeitos sonoros CC0 1.0. Telas da alfa com
-  dados fictícios; os painéis de agentes são ilustração.
+- `openpep-85s.mp4` e `film-poster-85s.jpg`: filme "O prontuário é uma pasta",
+  montado no HyperFrames (projeto `media/openpep-filme-v2` do openpep-archive).
+  A abertura usa duas tomadas Google Veo 3.1 geradas via OpenRouter a partir de
+  quadros-chave do Gemini 3 Pro Image. O médico é um personagem gerado e não
+  representa pessoa real; "Dr. Rafael" é fictício. A tela do notebook e as da
+  consulta são capturas reais da alfa com dados sintéticos. As respostas do
+  assistente na consulta são texto de demonstração escrito para o filme, não
+  saída de um modelo. O final reaproveita cenas Veo do filme anterior. Trilha
+  Google Lyria 3 Pro via OpenRouter e efeitos sonoros CC0 1.0. Os painéis de
+  agentes são ilustração. Substitui o filme de 76 s (`openpep-76s.mp4`), que
+  fica no histórico do repositório.
 - Página `rx/`: `inicio.jpg`, `prescricao.jpg` e `assinatura.jpg` são capturas
   do ambiente de desenvolvimento do OpenPEP-Rx, sem dados de paciente.
   `openpep-rx-61s.mp4` e `filme-poster-rx-61s.jpg` vêm do projeto
