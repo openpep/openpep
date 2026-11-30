@@ -234,7 +234,7 @@ struct HomeVoiceButton: View {
                         Button("Cancelar") { preparation.cancel() }
                     } else {
                         Button("Agora não") { showsDetails = false }.keyboardShortcut(.cancelAction)
-                        Button("Ativar voz e autorizar microfone") { preparation.prepare() }
+                        Button("Ativar voz e autorizar microfone") { preparation.prepare(listensWithOpenAI: true) }
                             .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     }
                 }

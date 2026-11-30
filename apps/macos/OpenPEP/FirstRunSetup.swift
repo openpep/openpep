@@ -10,7 +10,7 @@ enum FirstRunSetup {
     static let completedKey = "openpep.first-run.completed.v1"
     static let textModel = AITextSettings.defaultModel
     static let cloudKeys = [AITextSettings.enabledKey, AITextSettings.assistantEnabledKey,
-        AITextSettings.assistantVoiceEnabledKey, AITextSettings.autoWikiKey,
+        AITextSettings.assistantVoiceEnabledKey, AITextSettings.assistantVoiceOpenAIEnabledKey, AITextSettings.autoWikiKey,
         AITextSettings.consultationSummaryEnabledKey, AITextSettings.liveTranscriptionEnabledKey]
 
     static func activateOpenAI(key input: String, defaults: UserDefaults = .standard,
@@ -202,7 +202,7 @@ struct FirstRunSetupView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Versão alfa pré-operacional", systemImage: "exclamationmark.triangle").font(.headline)
                 Text("Não use com pacientes reais. O OpenPEP não tem liberação clínica, certificação SBIS ou registro sanitário, e as garantias de segurança ainda estão em discussão.")
-                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki. A transcrição envia o áudio da consulta. Use apenas os dados de demonstração.")
+                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki. A transcrição envia o áudio da consulta, e a voz do assistente, o áudio de cada comando. Use apenas os dados de demonstração.")
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
