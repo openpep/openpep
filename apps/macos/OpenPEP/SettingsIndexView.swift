@@ -73,7 +73,7 @@ enum SettingsTopic: String, CaseIterable, Hashable, Identifiable {
         case .appearance: "tema automática claro clara escuro escura macOS"
         case .agenda: "modo inicial duração padrão grade início fim dia semana mês rotina"
         case .videoCall: "Google Meet conta sala chamada OAuth"
-        case .transcription: "Apple OpenAI provedor modelo resumo intervalo áudio ao vivo local"
+        case .transcription: "Apple OpenAI provedor modelo resumo intervalo áudio ao vivo local blocos nota títulos"
         case .recordings: "microfone teleconsulta aplicativo chamada permissão pasta salvar áudio termo consentimento"
         case .aiAssistance: "OpenAI Apple Intelligence provedor chave modelo resumo perguntas"
         case .storage: "prontuário cofre vault pasta leitura escrita acesso somente leitura"

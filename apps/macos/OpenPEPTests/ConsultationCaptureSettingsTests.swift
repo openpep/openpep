@@ -56,6 +56,20 @@ struct ConsultationCaptureSettingsTests {
         #expect(long.summaryIntervalSeconds == 300)
     }
 
+    @Test func noteBlocksComeFromOneTitlePerLine() {
+        #expect(ConsultationCaptureSettings.noteBlocks(from: ConsultationCaptureSettings.defaultNoteBlocks)
+            == ConsultationNoteBlocks.standard)
+        #expect(ConsultationCaptureSettings.noteBlocks(from: "  Queixa \n\nQueixa\n<Plano>\n") == ["Queixa", "Plano"])
+        #expect(ConsultationCaptureSettings.noteBlocks(from: "\n ").isEmpty)
+        let configuration = EncounterProgressiveConfiguration(
+            source: .microphone, transcriptionMode: .appleLive, summaryIntervalSeconds: 60,
+            noteBlocks: (1...10).map { "Bloco \($0)" })
+        #expect(configuration.noteBlocks.count == ConsultationNoteBlocks.maximumCount)
+        #expect(EncounterProgressiveConfiguration(
+            source: .microphone, transcriptionMode: .appleLive, summaryIntervalSeconds: 60).noteBlocks
+            == ConsultationNoteBlocks.standard)
+    }
+
     @Test func sideMouseButtonsFollowBrowserHistoryConvention() {
         #expect(MouseHistoryDirection(buttonNumber: 3) == .back)
         #expect(MouseHistoryDirection(buttonNumber: 4) == .forward)

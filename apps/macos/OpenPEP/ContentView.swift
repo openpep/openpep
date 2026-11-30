@@ -188,6 +188,8 @@ struct ContentView: View {
     private var transcriptionModeRawValue = ConsultationCaptureSettings.defaultTranscriptionMode
     @AppStorage(ConsultationCaptureSettings.summaryIntervalMinutesKey)
     private var summaryIntervalMinutes = ConsultationCaptureSettings.defaultSummaryIntervalMinutes
+    @AppStorage(ConsultationCaptureSettings.noteBlocksKey)
+    private var noteBlocksText = ConsultationCaptureSettings.defaultNoteBlocks
     @AppStorage(ConsultationCaptureSettings.summaryTestIntervalKey)
     private var usesSummaryTestInterval = false
     @AppStorage(ConsultationCaptureSettings.consentModeKey)
@@ -2053,6 +2055,42 @@ struct ContentView: View {
         )
     }
 
+    private var noteBlocksSettings: some View {
+        let titles = ConsultationCaptureSettings.noteBlocks(from: noteBlocksText)
+        let typed = noteBlocksText.components(separatedBy: .newlines)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        return GroupBox("Blocos da nota") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Um título por linha, na ordem em que devem aparecer na nota. O resumo distribui cada tópico no bloco correspondente.")
+                    .font(.callout)
+                TextEditor(text: $noteBlocksText)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .frame(minHeight: 96, maxHeight: 160)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                    .accessibilityLabel("Títulos dos blocos da nota")
+                if typed > titles.count {
+                    Text("Serão usados \(titles.count) títulos. Linhas repetidas, com mais de \(ConsultationNoteBlocks.maximumTitleLength) caracteres ou além de \(ConsultationNoteBlocks.maximumCount) ficam de fora.")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if titles.isEmpty {
+                    Text("Sem títulos, a nota fica em texto corrido, sem blocos.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("Restaurar padrão") { noteBlocksText = ConsultationCaptureSettings.defaultNoteBlocks }
+                        .disabled(titles == ConsultationNoteBlocks.standard)
+                    Spacer()
+                }
+                Text("Os títulos são enviados com o texto ao resumo pela OpenAI; as regras do resumo não mudam. A alteração vale para as próximas gravações.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+        }
+    }
+
     private var transcriptionSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
             GroupBox("Durante a consulta") {
@@ -2112,6 +2150,8 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
             }
+
+            noteBlocksSettings
 
             GroupBox("Ensaio com arquivo") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -5294,7 +5334,8 @@ struct ContentView: View {
                         usesTestInterval: usesSummaryTestInterval
                     ),
                     summaryProvider: configuredSummaryProvider,
-                    summaryModel: configuredSummaryProvider == .openAI ? consultationSummaryModel : nil
+                    summaryModel: configuredSummaryProvider == .openAI ? consultationSummaryModel : nil,
+                    noteBlocks: ConsultationCaptureSettings.noteBlocks(from: noteBlocksText)
                 ))
 
             if source == .microphone {

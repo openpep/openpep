@@ -13,6 +13,13 @@ enum ConsultationCaptureSettings {
     static let telecallApplicationBundleIdentifierKey = "openpep.consultation.telecall-application-bundle-id"
     static let telecallApplicationNameKey = "openpep.consultation.telecall-application-name"
     static let consentModeKey = "openpep.consultation.recording-consent-mode"
+    static let noteBlocksKey = "openpep.consultation.note-blocks"
+    static let defaultNoteBlocks = ConsultationNoteBlocks.standard.joined(separator: "\n")
+
+    /// Titles typed one per line in Settings. An empty list means a note without blocks.
+    static func noteBlocks(from text: String) -> [String] {
+        ConsultationNoteBlocks.sanitized(text.components(separatedBy: .newlines))
+    }
 
     static let defaultSource = ConsultationCaptureSourcePreference.microphone.rawValue
     static let defaultTranscriptionMode = ConsultationTranscriptionMode.appleLive.rawValue

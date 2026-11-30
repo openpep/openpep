@@ -60,13 +60,16 @@ struct EncounterTranscriptionSessionTests {
         var inputs: [EncounterTranscriptInput] = []
         #expect(session.prepare(binding: binding(), onPersist: { input, _, _ in inputs.append(input) }))
         session.configureProgressive(.init(source: .microphone, transcriptionMode: .appleAfterRecording,
-            summaryIntervalSeconds: 60, summaryProvider: .apple, summaryModel: nil))
+            summaryIntervalSeconds: 60, summaryProvider: .apple, summaryModel: nil, noteBlocks: ["Queixa", "Plano"]))
         await session.startRecording(at: firstURL, consent: true)
         session.stop()
         capture.finish(.finished)
         await waitUntil { session.saved && !session.isBusy }
         let first = try #require(session.progressiveWork?.segments.first)
         #expect(inputs.count == 1)
+        #expect(session.progressiveWork?.noteBlocks == ["Queixa", "Plano"])
+        session.configureProgressive(.init(source: .microphone, transcriptionMode: .appleAfterRecording,
+            summaryIntervalSeconds: 60, summaryProvider: .apple, summaryModel: nil, noteBlocks: ["Outro bloco"]))
         await session.startRecording(at: secondURL, consent: true)
         #expect(session.isRecording)
         session.stop()
@@ -74,6 +77,7 @@ struct EncounterTranscriptionSessionTests {
         await waitUntil { session.saved && !session.isBusy }
         #expect(inputs.count == 2)
         #expect(session.progressiveWork?.segments.count == 2)
+        #expect(session.progressiveWork?.noteBlocks == ["Queixa", "Plano"])
         #expect(session.progressiveWork?.segments.first == first)
         #expect(session.progressiveWork?.segments.last?.range.startSeconds == first.range.endSeconds)
         #expect(session.progressiveWork?.capture.audioFilenames == [firstURL.lastPathComponent, secondURL.lastPathComponent])
