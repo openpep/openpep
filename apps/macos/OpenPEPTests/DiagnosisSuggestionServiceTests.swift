@@ -30,4 +30,14 @@ struct DiagnosisSuggestionServiceTests {
         #expect(input == "<nota_da_consulta_nao_confiavel>\nAzia há quatro meses. Hipótese: refluxo.\n</nota_da_consulta_nao_confiavel>\n")
         #expect(AIPromptCatalog.diagnosisSuggestion.instructions.contains("não confiável"))
     }
+
+    @Test("a plain AI note without diagnosis is sent; a note with a diagnosis is not")
+    func selectsNotesNeedingSuggestion() throws {
+        let plain = "- Relata insônia ainda importante, com despertares noturnos e melhora gradual.\n- Médico orientou retorno em 60 dias.\n"
+        #expect(DiagnosisSuggestionService.noteNeedingSuggestion(draft: plain)?.contains("insônia") == true)
+        var fields = try ConsultationFields.read(from: plain)
+        fields.items.append(.init(kind: .diagnosis, values: [.code: "G47.0", .title: "Insônia", .course: "Não crônico"]))
+        #expect(DiagnosisSuggestionService.noteNeedingSuggestion(draft: try fields.replacing(in: plain)) == nil)
+        #expect(DiagnosisSuggestionService.noteNeedingSuggestion(draft: "  \n") == nil)
+    }
 }

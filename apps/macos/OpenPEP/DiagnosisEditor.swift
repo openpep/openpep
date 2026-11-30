@@ -96,6 +96,10 @@ struct DiagnosisEditor: View {
     /// CID-10 codes proposed by the AI from the finished note; added only on click.
     var aiSuggestions: [ConsultationFieldItem] = []
     var aiSuggestionsLoading = false
+    /// Outcome of the last AI request when it brought nothing to show.
+    var aiSuggestionsMessage: String? = nil
+    /// Asks the AI for proposals from the current note; nil when AI suggestions are off.
+    var onSuggest: (() -> Void)? = nil
     @State private var query = ""
     @State private var showsSearch = false
     @State private var commentCode: String?
@@ -122,6 +126,10 @@ struct DiagnosisEditor: View {
                     Text("Nenhum nesta consulta").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if let onSuggest, diagnoses.isEmpty, !aiSuggestionsLoading {
+                    Button("Sugerir com IA", action: onSuggest).buttonStyle(.borderless)
+                        .help("Envia o texto da nota à OpenAI para propor códigos CID-10, que você confirma")
+                }
                 Button(showsSearch ? "Concluir" : "Adicionar", systemImage: showsSearch ? "checkmark" : "plus") {
                     showsSearch.toggle()
                     searchFocused = showsSearch
@@ -169,6 +177,8 @@ struct DiagnosisEditor: View {
                 }
             } else if !proposed.isEmpty {
                 suggestionGroup("Sugeridos pela IA a partir da nota · confira antes de incluir", items: proposed)
+            } else if let aiSuggestionsMessage {
+                Text(aiSuggestionsMessage).font(.caption).foregroundStyle(.secondary)
             }
             let proposedCodes = Set(proposed.map { BundledDiagnosisCatalog.normalizedCode($0[.code]) })
             let cited = notIncluded(ConsultationDiagnoses.cited(in: bodyText))

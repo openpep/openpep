@@ -13,6 +13,15 @@ enum DiagnosisSuggestionService {
         "<nota_da_consulta_nao_confiavel>\n\(note.trimmingCharacters(in: .whitespacesAndNewlines))\n</nota_da_consulta_nao_confiavel>\n"
     }
 
+    /// The note text to send, or nil when the draft already has a diagnosis or no text.
+    static func noteNeedingSuggestion(draft: String) -> String? {
+        guard let fields = try? ConsultationFields.read(from: draft),
+              !fields.items.contains(where: { $0.kind == .diagnosis }) else { return nil }
+        let note = ((try? LinearConsultationPage(body: draft).consultation) ?? draft)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return note.isEmpty ? nil : note
+    }
+
     static func parse(_ text: String, catalog: LocalDiagnosisCatalog) -> [ConsultationFieldItem] {
         struct Payload: Decodable {
             struct Item: Decodable { let code: String }

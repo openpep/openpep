@@ -298,6 +298,7 @@ struct ContentView: View {
     /// AI-proposed CID-10 codes per consultation, kept in memory until the doctor picks them.
     @State private var aiDiagnosisSuggestions: [String: [ConsultationFieldItem]] = [:]
     @State private var aiDiagnosisLoading: Set<String> = []
+    @State private var aiDiagnosisMessages: [String: String] = [:]
     @State private var encounterDetailsContext: EncounterDetailsContext?
     @State private var isOpeningEncounterDetails = false
     @State private var remoteLinkContext: EncounterDetailsContext?
@@ -2657,6 +2658,8 @@ struct ContentView: View {
                                 patientName: selectedPatient?.record?.fullName ?? selectedPatient?.displayName ?? "", includesDocuments: false, previousPatient: selectedPatient,
                                 aiDiagnosisSuggestions: aiDiagnosisSuggestions[selectedEncounter?.metadata.encounterID ?? ""] ?? [],
                                 aiDiagnosisSuggestionsLoading: aiDiagnosisLoading.contains(selectedEncounter?.metadata.encounterID ?? ""),
+                                aiDiagnosisMessage: aiDiagnosisMessages[selectedEncounter?.metadata.encounterID ?? ""],
+                                onSuggestDiagnoses: aiDiagnosisAllowed ? { suggestDiagnosesIfNone() } : nil,
                                 consultationMinimumHeight: 420)
                                 .id(selectedEncounter?.metadata.encounterID)
                                 .disabled(summary?.writingAllowed != true || isFinalizing)
@@ -5704,18 +5707,26 @@ struct ContentView: View {
     /// one-click suggestions; nothing is added to the note on its own.
     @MainActor
     private func suggestDiagnosesIfNone() {
-        guard let encounterID = selectedEncounter?.metadata.encounterID,
-              allowsOpenAIConsultationSummary, configuredSummaryProvider == .openAI,
+        guard let encounterID = selectedEncounter?.metadata.encounterID, aiDiagnosisAllowed,
               !aiDiagnosisLoading.contains(encounterID),
-              let fields = try? ConsultationFields.read(from: draftText),
-              !fields.items.contains(where: { $0.kind == .diagnosis }) else { return }
-        let note = (try? LinearConsultationPage(body: draftText).consultation) ?? ""
-        guard !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+              let note = DiagnosisSuggestionService.noteNeedingSuggestion(draft: draftText) else { return }
         aiDiagnosisLoading.insert(encounterID)
+        aiDiagnosisMessages[encounterID] = nil
         Task { @MainActor in
             defer { aiDiagnosisLoading.remove(encounterID) }
-            aiDiagnosisSuggestions[encounterID] = (try? await DiagnosisSuggestionService.suggest(note: note)) ?? []
+            do {
+                let items = try await DiagnosisSuggestionService.suggest(note: note)
+                aiDiagnosisSuggestions[encounterID] = items
+                if items.isEmpty { aiDiagnosisMessages[encounterID] = "A IA não encontrou na nota um diagnóstico para sugerir." }
+            } catch {
+                aiDiagnosisSuggestions[encounterID] = []
+                aiDiagnosisMessages[encounterID] = "Não foi possível sugerir diagnósticos: \(error.localizedDescription)"
+            }
         }
+    }
+
+    private var aiDiagnosisAllowed: Bool {
+        allowsOpenAIConsultationSummary && configuredSummaryProvider == .openAI
     }
 
     /// Resuming continues the same summary: the automatic inclusion is undone first, as long as
