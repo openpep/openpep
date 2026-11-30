@@ -5772,7 +5772,8 @@ struct ContentView: View {
             acceptanceID: "acceptance_\(UUID().uuidString.lowercased())",
             acceptedBy: encounter.draft.metadata.authorID,
             acceptedAt: acceptedAt,
-            acceptedText: block.editedText,
+            // The note receives the grouped text; the work records the plain items it came from.
+            acceptedText: transcriptionSession.progressiveSummaryText,
             sourceAssetID: result.source.assetID
         )
         do {

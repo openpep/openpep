@@ -7,7 +7,7 @@ import Testing
 
 @Suite("CONSULTATION-LIVE-001/002 progressive summary acceptance")
 struct ProgressiveSummaryInsertionServiceTests {
-    @Test("adds current and previous prompts, reopens the note and restores it only while unchanged", arguments: ["openpep/progressive-consultation-summary-pt-BR@4", "openpep/progressive-consultation-summary-pt-BR@5", "openpep/progressive-consultation-summary-pt-BR@6", "openpep/progressive-consultation-summary-pt-BR@7"])
+    @Test("adds current and previous prompts, reopens the note and restores it only while unchanged", arguments: ["openpep/progressive-consultation-summary-pt-BR@4", "openpep/progressive-consultation-summary-pt-BR@5", "openpep/progressive-consultation-summary-pt-BR@6", "openpep/progressive-consultation-summary-pt-BR@7", "openpep/progressive-consultation-summary-pt-BR@8"])
     func insertsAndUndoes(prompt: String) throws {
         try withFixture { fixture in
             let result = try ProgressiveSummaryInsertionService().insert(
@@ -32,6 +32,36 @@ struct ProgressiveSummaryInsertionServiceTests {
             #expect(restored.metadata.schema == "openpep/clinical-note@1")
             #expect(restored.body == fixture.encounter.draft.body)
             #expect(FileManager.default.fileExists(atPath: result.source.originalURL.path))
+        }
+    }
+
+    @Test("a note grouped under block titles goes in intact, survives a diagnosis edit and undoes")
+    func insertsGroupedNote() throws {
+        let item = { (id: Int, text: String, block: Int?) in
+            ConsultationSummaryItem(
+                id: "summary_item_0198f5dc-0000-7000-8000-00000000050\(id)", text: text, state: .proposed,
+                segmentReferences: [.init(segmentID: "segment_0198f5da-0000-7000-8000-000000000411", revision: 1)],
+                block: block)
+        }
+        let grouped = ConsultationNoteBlocks.render([
+            item(1, "- Azia há quatro meses.", 1),
+            item(2, "- Abdome indolor.", 2),
+            item(3, "- Manter omeprazol e retornar em 3 meses.", 3),
+        ], titles: ConsultationNoteBlocks.standard)
+        try withFixture { fixture in
+            let result = try ProgressiveSummaryInsertionService().insert(
+                block(promptVersion: "openpep/progressive-consultation-summary-pt-BR@8", editedText: grouped),
+                into: fixture.encounter, patient: fixture.patient,
+                deviceID: fixture.vault.manifest.deviceID, acceptedBy: authorID,
+                sourceIdentity: RawAssetCreationIdentity(assetID: progressiveAssetID), acceptedAt: acceptedAt
+            )
+            #expect(result.draft.body.contains(grouped))
+            var fields = try ConsultationFields.read(from: result.draft.body)
+            fields.items.append(.init(kind: .diagnosis, values: [.code: "K21.9", .title: "Refluxo", .course: "Não crônico"]))
+            let withDiagnosis = try fields.replacing(in: result.draft.body)
+            #expect(try LinearConsultationPage(body: withDiagnosis).consultation.contains(grouped))
+            let restored = try ProgressiveSummaryInsertionService().undo(result.undoToken)
+            #expect(restored.body == fixture.encounter.draft.body)
         }
     }
 
@@ -213,6 +243,7 @@ struct ProgressiveSummaryInsertionServiceTests {
 
     private func block(
         promptVersion: String = "openpep/progressive-consultation-summary-pt-BR@3",
+        editedText: String = "Bloco sintético aceito.",
         engine: String = "openai/responses",
         model: String? = "gpt-4o",
         responseID: String? = "resp_synthetic_progressive"
@@ -223,7 +254,7 @@ struct ProgressiveSummaryInsertionServiceTests {
             range: ConsultationTimeRange(startSeconds: 0, endSeconds: 180, isApproximate: false),
             subject: "Queixa sintética",
             generatedText: "Bloco sintético gerado.",
-            editedText: "Bloco sintético aceito.",
+            editedText: editedText,
             state: .edited,
             generation: ConsultationSummaryGeneration(
                 generationID: progressiveGenerationID,

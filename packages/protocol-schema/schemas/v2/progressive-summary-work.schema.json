@@ -24,7 +24,8 @@
     "pending_ranges": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/range" } },
     "status": { "$ref": "#/$defs/status" },
     "last_error": { "oneOf": [{ "$ref": "#/$defs/errorText" }, { "type": "null" }] },
-    "doctor_notes": { "type": "string", "minLength": 1, "maxLength": 20000 }
+    "doctor_notes": { "type": "string", "minLength": 1, "maxLength": 20000 },
+    "note_blocks": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^<>\\u0000-\\u001f\\u007f-\\u009f]+$" } }
   },
   "additionalProperties": false,
   "$defs": {
@@ -129,7 +130,8 @@
         "id": { "$ref": "#/$defs/itemId" },
         "text": { "$ref": "#/$defs/text" },
         "state": { "enum": ["proposed", "professional", "needs_review"] },
-        "segment_references": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/reference" } }
+        "segment_references": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/reference" } },
+        "block": { "type": "integer", "minimum": 1, "maximum": 8 }
       },
       "additionalProperties": false
     },

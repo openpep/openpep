@@ -36,6 +36,11 @@ struct ConsultationLiveNoteTests {
         work.capture.status = .recording
         work.capture.endedAt = nil
         work.doctorNotes = "Paciente sintético parece ansioso.\nCreatinina 1,1 mg/dL em outubro."
+        work.noteBlocks = ConsultationNoteBlocks.standard
+        if var summary = work.summary, !summary.items.isEmpty {
+            summary.items[0].block = 1
+            work.summary = summary
+        }
         let data = try ProgressiveConsultationWorkStore().encode(work)
         let binding = EncounterTranscriptionBinding(
             vaultURL: repositoryRoot, vaultID: work.vaultID, patientID: work.patientID,

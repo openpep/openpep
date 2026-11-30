@@ -159,10 +159,50 @@ struct ConsultationSummaryItem: Codable, Equatable, Identifiable, Sendable {
     var text: String
     var state: ConsultationSummaryItemState
     var segmentReferences: [ConsultationTranscriptSegmentReference]
+    /// 1-based index into the work's note blocks; nil when the item has no block.
+    var block: Int? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, text, state
+        case id, text, state, block
         case segmentReferences = "segment_references"
+    }
+}
+
+/// The sections of the consultation note. Titles are data sent with each request; the
+/// instructions stay fixed. Items are stored in order and grouped only when shown or inserted.
+enum ConsultationNoteBlocks {
+    static let standard = [
+        "Motivo da consulta, queixa e duração",
+        "Anamnese e exame físico",
+        "Impressão e conduta",
+    ]
+    static let maximumCount = 8
+    static let maximumTitleLength = 80
+
+    /// One line each, trimmed, NFC, without angle brackets, unique, capped.
+    static func sanitized(_ titles: [String]) -> [String] {
+        var seen = Set<String>()
+        return Array(titles.compactMap { title -> String? in
+            let line = title.precomposedStringWithCanonicalMapping
+                .replacingOccurrences(of: "<", with: "").replacingOccurrences(of: ">", with: "")
+                .components(separatedBy: .newlines).joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, line.count <= maximumTitleLength, seen.insert(line).inserted else { return nil }
+            return line
+        }.prefix(maximumCount))
+    }
+
+    /// Items without a block first, as today; then each block with its title.
+    static func render(_ items: [ConsultationSummaryItem], titles: [String]) -> String {
+        let loose = items.filter { item in item.block.map { !titles.indices.contains($0 - 1) } ?? true }
+        var sections: [String] = []
+        if !loose.isEmpty { sections.append(loose.map(\.text).joined(separator: "\n")) }
+        for (index, title) in titles.enumerated() {
+            let inBlock = items.filter { $0.block == index + 1 }
+            guard !inBlock.isEmpty else { continue }
+            sections.append(([title] + inBlock.map(\.text)).joined(separator: "\n"))
+        }
+        return sections.joined(separator: "\n\n")
     }
 }
 
@@ -340,6 +380,9 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
     /// The professional's own notes typed during the capture. Kept as written; the
     /// model may use them, but never rewrites them.
     var doctorNotes: String? = nil
+    /// Titles of the note sections, fixed when the work starts so later setting changes or a
+    /// resumed capture cannot remap the items' blocks.
+    var noteBlocks: [String]? = nil
 
     static let doctorNotesLimit = 20_000
 
@@ -367,6 +410,7 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         case pendingRanges = "pending_ranges"
         case lastError = "last_error"
         case doctorNotes = "doctor_notes"
+        case noteBlocks = "note_blocks"
     }
 
     init(
@@ -377,6 +421,7 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         transcriptionModel: String,
         summaryEngine: String,
         summaryModel: String?,
+        noteBlocks: [String] = ConsultationNoteBlocks.standard,
         now: Date = Date()
     ) {
         schema = Self.schema
@@ -406,6 +451,8 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         pendingRanges = []
         status = .preparing
         lastError = nil
+        let blocks = ConsultationNoteBlocks.sanitized(noteBlocks)
+        self.noteBlocks = blocks.isEmpty ? nil : blocks
     }
 
     func encode(to encoder: Encoder) throws {
@@ -434,6 +481,9 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         if schema != Self.legacySchema, let notes = Self.normalizedDoctorNotes(doctorNotes) {
             try container.encode(notes, forKey: .doctorNotes)
         }
+        if schema != Self.legacySchema, let noteBlocks, !noteBlocks.isEmpty {
+            try container.encode(noteBlocks, forKey: .noteBlocks)
+        }
     }
 
     init(from decoder: Decoder) throws {
@@ -458,6 +508,7 @@ struct ProgressiveConsultationWork: Codable, Equatable, Sendable {
         status = try container.decode(ConsultationWorkStatus.self, forKey: .status)
         lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
         doctorNotes = try container.decodeIfPresent(String.self, forKey: .doctorNotes)
+        noteBlocks = try container.decodeIfPresent([String].self, forKey: .noteBlocks)
     }
 
     mutating func migrateToCurrentSchema() {
@@ -689,8 +740,13 @@ struct ProgressiveConsultationWorkStore: @unchecked Sendable {
               document.blocks.isEmpty,
               document.pendingRanges.count <= 10_000,
               (document.doctorNotes?.count ?? 0) <= ProgressiveConsultationWork.doctorNotesLimit,
-              document.doctorNotes?.contains("\0") != true else {
+              document.doctorNotes?.contains("\0") != true,
+              document.noteBlocks.map { !$0.isEmpty && ConsultationNoteBlocks.sanitized($0) == $0 } != false else {
             throw ProgressiveConsultationWorkIssue.invalidDocument("campos básicos fora dos limites")
+        }
+        let blockCount = document.noteBlocks?.count ?? 0
+        if document.summary?.items.contains(where: { item in item.block.map { !(1...max(1, blockCount)).contains($0) || blockCount == 0 } ?? false }) == true {
+            throw ProgressiveConsultationWorkIssue.invalidDocument("item de resumo com bloco inexistente")
         }
         if let binding, document.vaultID != binding.vaultID || document.patientID != binding.patientID
             || document.encounterID != binding.encounterID {

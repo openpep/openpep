@@ -101,14 +101,24 @@ struct ConsultationLiveNote: View {
                 .font(.body).foregroundStyle(.secondary)
                 .padding(.horizontal, 5)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(items) { item in
-                    // Provisional: slightly lighter than the final note that replaces it.
-                    Text(item.text)
-                        .font(.body)
-                        .foregroundStyle(Color.primary.opacity(0.72))
-                        .lineSpacing(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(sections, id: \.title) { section in
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !section.title.isEmpty {
+                            Text(section.title.uppercased())
+                                .font(.caption.weight(.semibold))
+                                .tracking(0.6)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(section.items) { item in
+                            // Provisional: slightly lighter than the final note that replaces it.
+                            Text(item.text)
+                                .font(.body)
+                                .foregroundStyle(Color.primary.opacity(0.72))
+                                .lineSpacing(3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                 }
             }
             .textSelection(.enabled)
@@ -116,6 +126,19 @@ struct ConsultationLiveNote: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Nota proposta pela IA: \(session.progressiveSummaryText)")
         }
+    }
+
+    /// Items without a block first, then each block that has items, as in the inserted note.
+    private var sections: [(title: String, items: [ConsultationSummaryItem])] {
+        let items = session.progressiveWork?.summary?.items ?? []
+        let titles = session.progressiveNoteBlocks
+        let loose = items.filter { item in item.block.map { !titles.indices.contains($0 - 1) } ?? true }
+        var result: [(title: String, items: [ConsultationSummaryItem])] = loose.isEmpty ? [] : [("", loose)]
+        for (index, title) in titles.enumerated() {
+            let inBlock = items.filter { $0.block == index + 1 }
+            if !inBlock.isEmpty { result.append((title, inBlock)) }
+        }
+        return result
     }
 
     private var emptySummaryDescription: String {

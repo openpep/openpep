@@ -66,6 +66,7 @@ export interface ProgressiveSummaryItem {
   readonly text: string;
   readonly state: "proposed" | "professional" | "needs_review";
   readonly segment_references: readonly ProgressiveSummarySegmentReference[];
+  readonly block?: number;
 }
 
 export interface ProgressiveSummaryRevision {
@@ -121,6 +122,7 @@ export interface ProgressiveSummaryWorkDocument {
   readonly status: ProgressiveSummaryWorkStatus;
   readonly last_error: string | null;
   readonly doctor_notes?: string;
+  readonly note_blocks?: readonly string[];
 }
 
 export interface ProgressiveSummaryWorkBinding {
@@ -266,6 +268,13 @@ function validateSemantics(document: ProgressiveSummaryWorkDocument, source: str
       fail(source, "/summary", "incremental_summary_required");
     }
     validateIncrementalSummary(document.summary, segmentKeys, source);
+    const blockCount = document.note_blocks?.length ?? 0;
+    for (const [index, title] of (document.note_blocks ?? []).entries()) {
+      if (title !== title.normalize("NFC") || title.trim() !== title) fail(source, `/note_blocks/${index}`, "unsafe_note_block");
+    }
+    for (const [index, item] of document.summary.items.entries()) {
+      if (item.block !== undefined && item.block > blockCount) fail(source, `/summary/items/${index}/block`, "unknown_note_block");
+    }
   }
 }
 

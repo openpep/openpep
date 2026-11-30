@@ -26,6 +26,8 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
     let isFinalReview: Bool
     /// The professional's notes, sent with every update; they outweigh the transcript.
     let doctorNotes: String?
+    /// Titles of the note sections, numbered from 1 in the model input.
+    let noteBlocks: [String]
 
     init(
         baseRevision: Int,
@@ -34,7 +36,8 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
         verificationSegments: [ConsultationTranscriptSegment],
         historicalSegments: [ConsultationTranscriptSegment] = [],
         isFinalReview: Bool = false,
-        doctorNotes: String? = nil
+        doctorNotes: String? = nil,
+        noteBlocks: [String] = []
     ) {
         self.baseRevision = baseRevision
         self.currentItems = currentItems
@@ -43,6 +46,7 @@ struct ProgressiveSummaryRequest: Equatable, Sendable {
         self.historicalSegments = historicalSegments
         self.isFinalReview = isFinalReview
         self.doctorNotes = ProgressiveConsultationWork.normalizedDoctorNotes(doctorNotes)
+        self.noteBlocks = ConsultationNoteBlocks.sanitized(noteBlocks)
     }
 
     var availableReferences: Set<ConsultationTranscriptSegmentReference> {
@@ -66,6 +70,8 @@ struct ProgressiveSummaryOperation: Equatable, Sendable {
     let targetItemID: String?
     let text: String
     let references: [ConsultationTranscriptSegmentReference]
+    /// 1-based note block for the item; nil when absent or not a known block.
+    var block: Int? = nil
 }
 
 struct ProgressiveSummaryEngineOutput: Equatable, Sendable {
@@ -249,7 +255,7 @@ struct ProgressiveConsultationSummaryService: Sendable {
                 }
                 let id = itemID()
                 items.append(.init(id: id, text: text, state: .proposed,
-                                   segmentReferences: unique(operation.references)))
+                                   segmentReferences: unique(operation.references), block: operation.block))
                 affectedIDs.append(id)
             case .replace:
                 guard let targetID = operation.targetItemID,
@@ -260,6 +266,7 @@ struct ProgressiveConsultationSummaryService: Sendable {
                 guard items[index].state != .professional else { continue }
                 items[index].text = text
                 items[index].state = .proposed
+                if let block = operation.block { items[index].block = block }
                 items[index].segmentReferences = unique(
                     items[index].segmentReferences + operation.references
                 )
@@ -306,13 +313,18 @@ struct ProgressiveConsultationSummaryService: Sendable {
     }
 
     static func sourceText(for request: ProgressiveSummaryRequest) -> String {
-        var parts = [request.isFinalReview ? "<modo>revisao_final</modo>" : "<modo>atualizacao_incremental</modo>",
-                     "<resumo_atual_nao_confiavel>"]
+        var parts = [request.isFinalReview ? "<modo>revisao_final</modo>" : "<modo>atualizacao_incremental</modo>"]
+        if !request.noteBlocks.isEmpty {
+            parts.append("<blocos_da_nota>")
+            parts.append(contentsOf: request.noteBlocks.enumerated().map { "\($0.offset + 1). \($0.element)" })
+            parts.append("</blocos_da_nota>")
+        }
+        parts.append("<resumo_atual_nao_confiavel>")
         if request.currentItems.isEmpty {
             parts.append("(vazio)")
         } else {
             parts.append(contentsOf: request.currentItems.enumerated().map { index, item in
-                "[item_index=\(index + 1) estado=\(item.state.rawValue)] \(item.text)"
+                "[item_index=\(index + 1) estado=\(item.state.rawValue)\(item.block.map { " bloco=\($0)" } ?? "")] \(item.text)"
             })
         }
         parts.append("</resumo_atual_nao_confiavel>")
@@ -400,7 +412,8 @@ struct ProgressiveConsultationSummaryService: Sendable {
                     action: operation.action,
                     targetItemID: operation.action == .add || target?.isEmpty == true ? nil : target,
                     text: operation.text,
-                    references: references
+                    references: references,
+                    block: operation.block
                 )
             },
             engine: output.engine,
@@ -415,12 +428,14 @@ private struct ProgressiveSummaryPayload: Decodable {
     struct Operation: Decodable {
         let action: ProgressiveSummaryOperationKind
         let targetItemIndex: Int?
+        let blockIndex: Int?
         let text: String
         let segmentReferences: [Reference]?
 
         enum CodingKeys: String, CodingKey {
             case action, text
             case targetItemIndex = "target_item_index"
+            case blockIndex = "block_index"
             case segmentReferences = "segment_references"
         }
     }
@@ -440,7 +455,8 @@ private struct ProgressiveSummaryPayload: Decodable {
 
 func progressiveOperations(
     from text: String,
-    currentItems: [ConsultationSummaryItem]
+    currentItems: [ConsultationSummaryItem],
+    blockCount: Int = 0
 ) throws -> [ProgressiveSummaryOperation] {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let json: Substring
@@ -473,7 +489,9 @@ func progressiveOperations(
             text: operation.text,
             references: (operation.segmentReferences ?? []).map {
                 .init(segmentID: $0.segmentID, revision: $0.revision)
-            }
+            },
+            // An unknown block costs only the grouping, never the update.
+            block: operation.blockIndex.flatMap { (1...max(1, blockCount)).contains($0) && blockCount > 0 ? $0 : nil }
         )
     }
 }
@@ -548,7 +566,8 @@ private actor OpenAIProgressiveSummaryGenerator: ProgressiveSummaryGenerating {
         return ProgressiveSummaryEngineOutput(
             operations: try progressiveOperations(
                 from: result.text,
-                currentItems: request.currentItems
+                currentItems: request.currentItems,
+                blockCount: request.noteBlocks.count
             ),
             engine: "openai/responses",
             model: result.model,
