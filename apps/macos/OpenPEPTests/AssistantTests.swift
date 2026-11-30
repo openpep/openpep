@@ -225,6 +225,40 @@ struct AssistantIntentTests {
         #expect(session.currentTurn?.request == original && session.prompt.isEmpty && session.turns.isEmpty)
     }
 
+    @Test func answerOffersOneLineForTheNotesOnlyOnConfirmation() async throws {
+        #expect(AssistantSession.suggestedNoteLine("**Creatinina**: 1,0 mg/dL [F1].\n\n- Coleta em 01/09/2026 [F2]")
+            == "Creatinina: 1,0 mg/dL. Coleta em 01/09/2026")
+        let session = AssistantSession()
+        let person = patient("1", "Ana Fictícia")
+        session.prompt = "Quanto deu a última creatinina?"
+        session.submit(interpret: { _ in .askPatient("Ana Fictícia") },
+            resolve: { AssistantPatientMatches.resolve($0, in: [person]) },
+            navigate: { _, _ in }, answer: { _, _, _ in syntheticAssistantAnswer() })
+        try await settled(session)
+        #expect(session.noteLine == "Creatinina: 1,0 mg/dL em 01/09/2026." && !session.noteLineIncluded)
+
+        var inserted: [String] = []
+        session.includeNoteLine { _ in false }
+        #expect(!session.noteLineIncluded && session.message?.hasPrefix("Não incluí") == true)
+        session.noteLine = "Creatinina 1,0 mg/dL (01/09/2026)"
+        session.includeNoteLine { inserted.append($0); return true }
+        session.includeNoteLine { inserted.append($0); return true }
+        #expect(inserted == ["Creatinina 1,0 mg/dL (01/09/2026)"] && session.noteLineIncluded)
+        #expect(session.answer?.result.text == syntheticAssistantAnswer().result.text)
+
+        session.prompt = "E o potássio?"
+        session.submit(interpret: { _ in .askPatient("Ana Fictícia") },
+            resolve: { AssistantPatientMatches.resolve($0, in: [person]) },
+            navigate: { _, _ in }, answer: { _, _, _ in syntheticAssistantAnswer() })
+        try await settled(session)
+        #expect(session.noteLine != nil && !session.noteLineIncluded)
+        session.declineNoteLine()
+        session.includeNoteLine { inserted.append($0); return true }
+        #expect(session.noteLine == nil && inserted.count == 1)
+        session.reset()
+        #expect(session.noteLine == nil && !session.noteLineIncluded)
+    }
+
     @Test func cancelledQuestionCannotPublishAndUnconnectedQuestionIsRefused() async throws {
         let session = AssistantSession(), gate = AssistantTestGate()
         let person = patient("1", "Ana Fictícia")

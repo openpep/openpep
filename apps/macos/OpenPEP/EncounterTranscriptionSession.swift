@@ -684,6 +684,24 @@ final class EncounterTranscriptionSession: ObservableObject {
         }
     }
 
+    static let doctorNoteLineLimit = 1_000
+
+    /// Adds one line, confirmed by the professional, after the notes already typed. It goes
+    /// only to the capture of `patientID` and never changes what is already there.
+    @discardableResult
+    func appendDoctorNoteLine(_ line: String, patientID: String) -> Bool {
+        let line = line.components(separatedBy: .newlines).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty, line.count <= Self.doctorNoteLineLimit,
+              binding?.patientID == patientID, acceptsDoctorNotes else { return false }
+        let current = progressiveDoctorNotes
+        let kept = String(current.reversed().drop(while: \.isNewline).reversed())
+        let text = kept.isEmpty ? line : kept + "\n" + line
+        guard text.count <= ProgressiveConsultationWork.doctorNotesLimit else { return false }
+        editDoctorNotes(text)
+        return progressiveDoctorNotes == text
+    }
+
     private func flushDoctorNotes() {
         notesSummaryTask?.cancel()
         notesSummaryTask = nil

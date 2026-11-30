@@ -3406,7 +3406,18 @@ struct ContentView: View {
             submit: submitAssistantRequest,
             close: { assistant.close() },
             settings: openAssistantSettings,
-            readWiki: assistantReadWiki)
+            readWiki: assistantReadWiki,
+            noteTarget: assistantNoteTarget)
+    }
+
+    /// The running capture in this vault, whose notes accept a confirmed line from the assistant.
+    private var assistantNoteTarget: AssistantNoteTarget? {
+        guard transcriptionSession.acceptsDoctorNotes, let binding = transcriptionSession.binding,
+              binding.vaultURL.standardizedFileURL == summary?.url.standardizedFileURL else { return nil }
+        let session = transcriptionSession
+        return AssistantNoteTarget(patientID: binding.patientID) {
+            session.appendDoctorNoteLine($0, patientID: binding.patientID)
+        }
     }
 
     /// Voice is allowed only while the vault and screen it started on are still current.

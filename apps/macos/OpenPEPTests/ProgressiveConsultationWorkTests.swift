@@ -1034,6 +1034,18 @@ struct ProgressiveConsultationWorkTests {
         await waitUntil {
             savedWorkData.flatMap { try? store.decode(data: $0) }?.doctorNotes == notes
         }
+        // A line confirmed in the assistant goes after the notes, only for this patient.
+        #expect(!session.appendDoctorNoteLine("Potássio 4,1 mmol/L.", patientID: "pt_outro_sintetico"))
+        #expect(!session.appendDoctorNoteLine(" \n ", patientID: fixture.binding.patientID))
+        #expect(!session.appendDoctorNoteLine(String(repeating: "a", count: 1_001), patientID: fixture.binding.patientID))
+        session.editDoctorNotes(notes + "\n\n")
+        #expect(session.appendDoctorNoteLine("Potássio 4,1\nmmol/L.", patientID: fixture.binding.patientID))
+        let withLine = notes + "\nPotássio 4,1 mmol/L."
+        #expect(session.progressiveDoctorNotes == withLine)
+        await waitUntil {
+            savedWorkData.flatMap { try? store.decode(data: $0) }?.doctorNotes == withLine
+        }
+        session.editDoctorNotes(notes)
 
         let chunk = try EncounterAudioChunk(
             pcm16: Data(repeating: 1, count: 4_800), samplePosition: 0, monotonicTime: 1,
@@ -1053,6 +1065,8 @@ struct ProgressiveConsultationWorkTests {
         #expect(session.progressiveDoctorNotes == notes)
         #expect(!session.acceptsDoctorNotes)
         session.editDoctorNotes("Alteração depois de encerrar.")
+        #expect(session.progressiveDoctorNotes == notes)
+        #expect(!session.appendDoctorNoteLine("Depois de encerrar.", patientID: fixture.binding.patientID))
         #expect(session.progressiveDoctorNotes == notes)
         session.shutdown()
     }
