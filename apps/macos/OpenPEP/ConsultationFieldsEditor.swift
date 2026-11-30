@@ -76,6 +76,10 @@ struct ConsultationFieldsEditor: View {
     var initialDocumentSection: ConsultationTextSection = .guidance
     var includesDocuments = true
     var previousPatient: PatientSummary? = nil
+    var aiDiagnosisSuggestions: [ConsultationFieldItem] = []
+    var aiDiagnosisSuggestionsLoading = false
+    var aiDiagnosisMessage: String? = nil
+    var onSuggestDiagnoses: (() -> Void)? = nil
     var consultationDate: Date = Date()
     var onDelivered: (() -> Void)? = nil
     var onApprove: (([ConsultationDocumentPreview]) async throws -> [URL])? = nil
@@ -126,7 +130,11 @@ struct ConsultationFieldsEditor: View {
             } else {
                 if includesConsultation {
                     textArea(.consultation)
-                    DiagnosisEditor(bodyText: $bodyText, previousPatient: previousPatient)
+                    DiagnosisEditor(bodyText: $bodyText, previousPatient: previousPatient,
+                                    aiSuggestions: aiDiagnosisSuggestions,
+                                    aiSuggestionsLoading: aiDiagnosisSuggestionsLoading,
+                                    aiSuggestionsMessage: aiDiagnosisMessage,
+                                    onSuggest: onSuggestDiagnoses)
                 }
                 if !includesConsultation && includesDocuments {
                     documentWorkspace

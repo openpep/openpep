@@ -13,6 +13,7 @@ enum OpenAITextResponseFormat: Sendable {
     case progressiveSummary
     case patientWiki
     case assistantIntent
+    case diagnosisSuggestions
 }
 
 enum OpenAITextIssue: Error, LocalizedError, Equatable, Sendable {
@@ -303,6 +304,8 @@ struct OpenAITextService: Sendable {
                 format = .patientWiki
             case .assistantIntent:
                 format = .assistantIntent
+            case .diagnosisSuggestions:
+                format = .diagnosisSuggestions
             }
         }
     }
@@ -316,6 +319,11 @@ struct OpenAITextService: Sendable {
         static let assistantIntent = JSONSchemaFormat(name: "assistant_intent", schema: ObjectSchema(
             properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "unsupported"]),
                          "query": .string(enumValues: nil)], required: ["action", "query"]))
+
+        static let diagnosisSuggestions = JSONSchemaFormat(name: "diagnosis_suggestions", schema: ObjectSchema(
+            properties: ["diagnoses": .array(items: .object(ObjectSchema(
+                properties: ["code": .string(enumValues: nil)], required: ["code"])), maxItems: 3)],
+            required: ["diagnoses"]))
 
         private static let wikiParagraph = ObjectSchema(properties: [
             "text": .string(enumValues: nil),
