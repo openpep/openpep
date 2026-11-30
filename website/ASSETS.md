@@ -3,7 +3,12 @@
 
 - Capturas em `assets/screenshots/`: demonstração com dados sintéticos, Carlos
   Pedrotti e colaboradores, CC BY 4.0.
-- `consultorio-v2.webp` e `consulta.webp`: imagens geradas para a apresentação.
+- `consulta.webp`: imagem gerada para a apresentação.
+- `consultorio-v3.webp`: consultório do herói e da seção final. Edição Gemini 3
+  Pro Image (via OpenRouter, 30/11/2026) da imagem anterior, `consultorio-v2.webp`,
+  para corrigir a escala da maca; sem pessoas, texto ou marcas. Prompt e original
+  em `media/openpep-site-consultorio-v3` do openpep-archive. A versão anterior
+  fica no histórico do repositório.
 - `bemtevi-flight.webp`: animação extraída do voo do teaser, com transparência.
 - `film-poster.jpg`: pôster do filme anterior, de 69 s, mantido como imagem de
   compartilhamento. Cenas Google Veo 3.1.
