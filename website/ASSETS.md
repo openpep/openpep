@@ -3,6 +3,9 @@
 
 - Capturas em `assets/screenshots/`: demonstração com dados sintéticos, Carlos
   Pedrotti e colaboradores, CC BY 4.0.
+  `ana-assistente.webp` é o painel do assistente recortado da captura usada no
+  filme de 85 s; as respostas nele são texto de demonstração escrito para o
+  filme, não saída de um modelo.
 - `consulta.webp`: imagem gerada para a apresentação.
 - `consultorio-v3.webp`: consultório do herói e da seção final. Edição Gemini 3
   Pro Image (via OpenRouter, 30/11/2026) da imagem anterior, `consultorio-v2.webp`,
