@@ -26,7 +26,7 @@ struct OpenAITextServiceTests {
         #expect(format["strict"] as? Bool == true)
         #expect(schema["additionalProperties"] as? Bool == false)
         #expect(Set(schema["required"] as? [String] ?? []) == ["action", "query"])
-        #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "unsupported"])
+        #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "unsupported"])
     }
 
     @Test("diagnosis suggestions ask for at most three codes in a closed schema")
