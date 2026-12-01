@@ -118,7 +118,8 @@ struct AssistantView: View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantReplyStatus(turn: turn, isWorking: session.isBusy,
                 patient: session.answer != nil || session.streamingText != nil ? session.answerPatient : nil,
-                openPatient: openPatient)
+                openPatient: openPatient,
+                workingText: session.isSearchingWeb && session.streamingText == nil ? "Pesquisando na web…" : "Pensando…")
             if session.answer != nil, session.answerIsAboutAnotherPatient(screenPatientID: contextPatientID) {
                 Label("Resposta sobre \(session.answerPatientName ?? "outro paciente"), não sobre o paciente da tela.",
                       systemImage: "exclamationmark.triangle.fill")
@@ -127,13 +128,15 @@ struct AssistantView: View {
             if let records = session.recordsAnswer {
                 AssistantRecordsView(records: records, openPatient: openPatient)
             }
-            if let answer = session.answer {
+            if let web = session.webAnswer {
+                AssistantWebView(answer: web)
+            } else if let answer = session.answer {
                 AssistantAnswerContent(answer: answer, patientID: session.answerPatientID)
                 noteOffer
             } else if let text = session.streamingText {
                 AssistantParagraphs(paragraphs: AssistantAnswerPresentation.previewParagraphs(text))
                 // The actions' room is kept while the text arrives, so nothing moves when it ends.
-                AssistantAnswerActions(answer: nil).hidden()
+                AssistantAnswerActions(text: nil).hidden()
                 noteOffer
             }
             if let message = session.message {
@@ -321,9 +324,10 @@ private struct AssistantReplyStatus: View {
     let isWorking: Bool
     let patient: (id: String, name: String)?
     let openPatient: ((String) -> Void)?
+    var workingText = "Pensando…"
     var body: some View {
         HStack(spacing: 4) {
-            if let time = isWorking ? "Pensando…" : turn.duration.map(Self.worked) {
+            if let time = isWorking ? workingText : turn.duration.map(Self.worked) {
                 Text(patient == nil ? time : time + " · sobre")
             } else if patient != nil {
                 Text("Sobre")
@@ -382,6 +386,7 @@ private struct AssistantPastReply: View {
                 turn.answerPatientName.map { (id: id, name: $0) } }, openPatient: openPatient)
             if let answer = turn.answer { AssistantAnswerContent(answer: answer, patientID: turn.answerPatientID) }
             if let records = turn.records { AssistantRecordsView(records: records, openPatient: openPatient) }
+            if let web = turn.web { AssistantWebView(answer: web) }
             if let reading = turn.reading { AssistantWikiReadingView(snapshot: reading, source: $source) }
             if let message = turn.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -416,7 +421,7 @@ private struct AssistantAnswerContent: View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantParagraphs(paragraphs: AssistantAnswerPresentation.linkingConsultations(
                 AssistantAnswerPresentation.paragraphs(answer.result.text), patientID: patientID, entries: answer.entries))
-            AssistantAnswerActions(answer: answer)
+            AssistantAnswerActions(text: answer.result.text)
         }
     }
 }
@@ -438,15 +443,45 @@ private struct AssistantPatientLink: View {
 
 /// Copy. Without an answer it only holds the room.
 private struct AssistantAnswerActions: View {
-    let answer: PatientAIAnswer?
+    let text: String?
     var body: some View {
         Button {
-            guard let answer else { return }
+            guard let text else { return }
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(AssistantAnswerPresentation.plainText(answer.result.text), forType: .string)
+            NSPasteboard.general.setString(AssistantAnswerPresentation.plainText(text), forType: .string)
         } label: { Image(systemName: "doc.on.doc") }
             .buttonStyle(.plain).foregroundStyle(.secondary)
             .accessibilityLabel("Copiar resposta").help("Copiar")
+    }
+}
+
+/// A general answer from the web: a label that says so, the text with links to the pages
+/// it cites, and the list of those pages. Only cited https pages open, in the browser.
+private struct AssistantWebView: View {
+    let answer: AssistantWebAnswer
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Da web").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.quaternary, in: Capsule())
+            AssistantParagraphs(paragraphs: answer.paragraphs)
+            if answer.citations.isEmpty {
+                Text("A resposta não citou páginas da web.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(answer.citations, id: \.url) { citation in
+                        Link("\(citation.title) · \(citation.host)", destination: citation.url)
+                            .lineLimit(1).truncationMode(.middle).help(citation.url.absoluteString)
+                    }
+                }
+                .font(.caption)
+            }
+            AssistantAnswerActions(text: answer.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.openURL, OpenURLAction { url in
+            answer.citations.contains { $0.url.absoluteString == url.absoluteString } ? .systemAction : .discarded
+        })
     }
 }
 

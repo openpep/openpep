@@ -11,7 +11,7 @@ struct AIPromptCatalogTests {
     @Test("catalog identities and ordered layers are explicit")
     func catalogStructure() {
         let prompts = AIPromptCatalog.all
-        #expect(prompts.count == 9)
+        #expect(prompts.count == 10)
         #expect(Set(prompts.map(\.id)).count == prompts.count)
         #expect(prompts.allSatisfy { !$0.id.isEmpty && !$0.layers.isEmpty })
         #expect(prompts.allSatisfy { prompt in
@@ -67,6 +67,7 @@ struct AIPromptCatalogTests {
             "openpep/patient-history-question-openai-pt-BR@5": "93005434f6c02b17b6fe8bf6a5211171499a0eb6be5fe618fdfa1a4d52e1895e",
             "openpep/diagnosis-suggestion-pt-BR@1": "9cddab7b36a0d405ed0e42feb867b039d41b9a5057c18f1bc3159b99f1a70a35",
             "openpep/patient-records-search-pt-BR@1": "edd96e425a5bad229ed2b267c0a4a280f3b0c2b9444ac9ce16a8bdfe21a3ef6b",
+            "openpep/assistant-web-answer-pt-BR@1": "63a28615ae31a357067df0347a8ac76236f96ff5faa2285b72b1dab99cc20372",
             "openpep/patient-wiki-pt-BR@4": "6dc83ea11d70b18fbc5777572eabea49a03dfc22799ea5618417476c84a353cd",
         ]
         #expect(Dictionary(uniqueKeysWithValues: AIPromptCatalog.all.filter { $0.purpose != .assistantIntent }.map {

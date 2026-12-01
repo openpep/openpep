@@ -13,6 +13,7 @@ struct OpenAIConnectionSettingsView: View {
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
     @AppStorage(AITextSettings.assistantRecordsSearchKey) private var allowsRecordsSearch = true
+    @AppStorage(AITextSettings.assistantWebSearchKey) private var allowsWebSearch = true
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
     @AppStorage(AITextSettings.modelKey) private var model = AITextSettings.defaultModel
     @State private var testQuestion = "Responda somente: conexão sintética funcionando."
@@ -66,6 +67,10 @@ struct OpenAIConnectionSettingsView: View {
                 Toggle("Permitir perguntas sobre todos os pacientes", isOn: $allowsRecordsSearch)
                     .disabled(!allowsText || !allowsAssistant)
                 Text("Numa pergunta sobre vários pacientes, são enviados à OpenAI o nome e a data de nascimento de todos os pacientes ativos e os registros consolidados que contêm os termos da pergunta. Rascunhos e arquivados não são enviados.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Permitir pesquisa na web", isOn: $allowsWebSearch)
+                    .disabled(!allowsText || !allowsAssistant)
+                Text("Numa pergunta geral, sem paciente, só o pedido digitado é enviado à OpenAI, que pode pesquisá-lo na web. Nada do prontuário vai junto. As páginas usadas aparecem como links na resposta.")
                     .font(.caption).foregroundStyle(.secondary)
                 AssistantVoiceSettingsView()
                 Toggle("Atualizar resumos ao abrir paciente ou salvar correções", isOn: $autoWiki)

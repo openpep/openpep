@@ -26,7 +26,28 @@ struct OpenAITextServiceTests {
         #expect(format["strict"] as? Bool == true)
         #expect(schema["additionalProperties"] as? Bool == false)
         #expect(Set(schema["required"] as? [String] ?? []) == ["action", "query"])
-        #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "unsupported"])
+        #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "searchWeb", "unsupported"])
+    }
+
+    @Test("web search adds only the web tool and keeps https citations")
+    func webSearchToolAndCitations() async throws {
+        let annotations = #"[{"type":"url_citation","url":"https://www.sbc.org/diretriz","title":"Diretriz sintética","start_index":0,"end_index":5},"# +
+            #"{"type":"url_citation","url":"https://www.sbc.org/diretriz","title":"Repetida","start_index":6,"end_index":9},"# +
+            #"{"type":"url_citation","url":"http://inseguro.invalid/x","title":"HTTP"},"# +
+            #"{"type":"url_citation","url":"javascript:alert(1)","title":"Script"},"# +
+            #"{"type":"file_citation","file_id":"file_x"}]"#
+        let data = Self.response(status: "completed",
+            content: #"{"type":"output_text","text":"Resposta sintética.","annotations":"# + annotations + "}")
+        let transport = OpenAIRecordingTransport(statusCode: 200, data: data)
+        let result = try await OpenAITextService(transport: transport).respond(input: "Pergunta geral sintética",
+            instructions: AIPromptCatalog.assistantWebAnswer.instructions, model: "synthetic-model", apiKey: "sk-synthetic",
+            webSearch: true)
+        let body = try #require(await transport.requests().first?.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect((json["tools"] as? [[String: Any]])?.map { $0["type"] as? String } == ["web_search"])
+        #expect(json["input"] as? String == "Pergunta geral sintética" && json["store"] as? Bool == false)
+        #expect(result.citations.map(\.url.absoluteString) == ["https://www.sbc.org/diretriz"])
+        #expect(result.citations.first?.title == "Diretriz sintética" && result.citations.first?.host == "sbc.org")
     }
 
     @Test("diagnosis suggestions ask for at most three codes in a closed schema")

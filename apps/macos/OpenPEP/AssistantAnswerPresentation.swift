@@ -23,7 +23,8 @@ enum AssistantAnswerPresentation {
     /// The answer as the panel shows it: paragraphs separated by blank lines, with bold and
     /// inline code kept. Italic and links are dropped, so provider text never becomes a
     /// clickable address.
-    static func paragraphs(_ text: String) -> [AttributedString] {
+    static func paragraphs(_ text: String, keepingLinksTo allowed: [URL] = []) -> [AttributedString] {
+        let allowed = Set(allowed.map(\.absoluteString))
         let bulleted = cleanedMarkdown(text).components(separatedBy: "\n").map {
             $0.replacingOccurrences(of: #"^\s*[-*+]\s+(?=\S)"#, with: "• ", options: .regularExpression)
         }.joined(separator: "\n")
@@ -33,7 +34,8 @@ enum AssistantAnswerPresentation {
             guard var parsed = try? AttributedString(markdown: block,
                 options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(block) }
             for run in parsed.runs {
-                parsed[run.range].link = nil
+                // Only a page the web search itself cited stays a link.
+                if let link = run.link, !allowed.contains(link.absoluteString) { parsed[run.range].link = nil }
                 if var intent = run.inlinePresentationIntent {
                     intent.remove(.emphasized); intent.remove(.strikethrough)
                     parsed[run.range].inlinePresentationIntent = intent

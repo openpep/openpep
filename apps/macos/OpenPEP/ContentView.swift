@@ -3562,8 +3562,10 @@ struct ContentView: View {
         }
         let searchRecords = AITextSettings.assistantRecordsSearchEnabled()
             ? assistantSearchRecords(reload: reload, initialModel: initialModel) : nil
+        let searchWeb = AITextSettings.assistantWebSearchEnabled() ? assistantSearchWeb(initialModel: initialModel) : nil
         session.submit(interpret: AssistantSession.interpretConfigured,
                        resolve: resolve, navigate: open, answer: answer, prepare: prepare, searchRecords: searchRecords,
+                       searchWeb: searchWeb,
                        context: .init(patientID: contextPatientID, patientName: assistantContextPatientName))
     }
 
@@ -3588,6 +3590,22 @@ struct ContentView: View {
                 throw AssistantIssue.changed
             }
             return try AssistantRecordsAnswer.decode(response, source: source, promptVersion: prompt.id)
+        }
+    }
+
+    /// A general question answered with a web search. Only the typed question is sent;
+    /// nothing from the vault is read or added to it.
+    private func assistantSearchWeb(initialModel: String) -> AssistantSession.SearchWeb {
+        { question, progress in
+            guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
+                  AITextSettings.assistantWebSearchEnabled() else { throw AssistantIssue.changed }
+            let prompt = AIPromptCatalog.assistantWebAnswer
+            let response = try await AITextSettings.configuredRequest(input: question,
+                instructions: prompt.instructions, webSearch: true, onText: progress)
+            guard assistantEnabled, assistantTextEnabled, AITextSettings.assistantWebSearchEnabled() else {
+                throw AssistantIssue.changed
+            }
+            return AssistantWebAnswer(response, promptVersion: prompt.id)
         }
     }
 
