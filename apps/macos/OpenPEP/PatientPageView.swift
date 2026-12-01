@@ -33,6 +33,7 @@ struct PatientPageView<Actions: View>: View {
     let canWrite: Bool
     @Binding var section: PatientPageSection
     var onEdit: (() -> Void)? = nil
+    var onBack: (() -> Void)? = nil
     let onOpenEntry: (PatientHistoryEntry) -> Void
     var onAccept: ((PatientAIAnswer, String) throws -> Void)? = nil
     var onExportEncounter: ((String) -> Void)? = nil
@@ -42,7 +43,14 @@ struct PatientPageView<Actions: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header.padding(24)
+                if let onBack {
+                    Button(action: onBack) { Label("Pacientes", systemImage: "chevron.left") }
+                        .buttonStyle(.borderless)
+                        .help("Voltar à lista de pacientes")
+                        .padding(.horizontal, 24)
+                        .padding(.top, 16)
+                }
+                header.padding(.horizontal, 24).padding(.vertical, onBack == nil ? 24 : 12)
                 PatientOverviewView(patient: patient, context: context, canWrite: canWrite)
                     .id(context.patientID)
                     .padding(.horizontal, 24)

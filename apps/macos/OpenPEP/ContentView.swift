@@ -237,7 +237,6 @@ struct ContentView: View {
     @State private var patientPageSection: PatientPageSection = .records
     @State private var patientSheetSection: PatientPageSection = .records
     @State private var patientPageSheet: PatientPageSheetContext?
-    @FocusState private var patientSearchFocused: Bool
     @State private var lastSavedAt: String?
     @State private var errorMessage: String?
     @State private var noticeMessage: String?
@@ -527,13 +526,15 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItemGroup {
-                Button { openPatientPage(patientID: assistantContextPatientID) } label: {
-                    Label("Prontuário", systemImage: "person.text.rectangle")
+                // Only with a patient on screen: elsewhere there is no record to open.
+                if let patientID = assistantContextPatientID {
+                    Button { openPatientPage(patientID: patientID) } label: {
+                        Label("Prontuário", systemImage: "person.text.rectangle")
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .help("Prontuário do paciente · ⌘⇧J")
+                    .keyboardShortcut("j", modifiers: [.command, .shift])
                 }
-                .labelStyle(.titleAndIcon)
-                .help("Prontuário do paciente · ⌘⇧J")
-                .keyboardShortcut("j", modifiers: [.command, .shift])
-                .disabled(summary == nil)
                 Button(action: toggleAssistant) {
                     Label("Assistente", systemImage: "sparkles")
                 }.help("Mostrar ou ocultar o assistente · ⌘J")
@@ -1234,7 +1235,6 @@ struct ContentView: View {
                             .foregroundStyle(Color.accentColor)
                             .accessibilityHidden(true)
                         TextField("Buscar pacientes", text: $patientSearch).searchClearButton($patientSearch)
-                            .focused($patientSearchFocused)
                             .textFieldStyle(.plain)
                             .font(.title3)
                             .accessibilityLabel("Buscar pacientes")
@@ -1771,7 +1771,9 @@ struct ContentView: View {
                         Divider()
                     }
                     if let patient {
-                        Button("Histórico", systemImage: "text.book.closed") { openPatientHistory(patient) }
+                        Button("Abrir prontuário", systemImage: "person.text.rectangle") {
+                            requestNavigation(to: .patient(patient.patientID))
+                        }
                     if summary?.writingAllowed == true, !patient.isArchived {
                         Button("Novo documento…", systemImage: "doc.badge.plus") {
                             standaloneDocumentVault = summary?.url
@@ -1779,10 +1781,6 @@ struct ContentView: View {
                             standaloneDocumentPatient = patient
                         }
                     }
-                        Button("Abrir paciente") {
-                            requestNavigation(to: .patient(patient.patientID))
-                        }
-                        .buttonStyle(.link)
                     }
                     if canEditAppointment(appointment) {
                         Button("Editar") {
@@ -3287,14 +3285,9 @@ struct ContentView: View {
         }
     }
 
-    /// ⌘⇧J: the IPS of the patient in context, or the patient list to choose one.
-    private func openPatientPage(patientID: String?) {
-        guard summary != nil else { return }
-        guard let patientID, let patient = summary?.patients.first(where: { $0.patientID == patientID }) else {
-            requestNavigation(to: .patients)
-            DispatchQueue.main.async { patientSearchFocused = true }
-            return
-        }
+    /// ⌘⇧J: the IPS of the patient on screen.
+    private func openPatientPage(patientID: String) {
+        guard let patient = summary?.patients.first(where: { $0.patientID == patientID }) else { return }
         Task { @MainActor in
             guard await saveDraftBeforeNavigation() else { return }
             presentPatientPage(patient, section: .ips)
@@ -3328,6 +3321,7 @@ struct ContentView: View {
                     canWrite: summary.writingAllowed && !patient.isArchived, section: $patientPageSection,
                     onEdit: summary.writingAllowed && patient.record != nil
                         ? { patientFormMode = .edit(patient.patientID) } : nil,
+                    onBack: { requestNavigation(to: .patients) },
                     onOpenEntry: { openPatientHistoryEntry($0, context: context) },
                     onExportEncounter: { exportHistoryEncounter($0, context: context) }) {
                     HStack(spacing: 10) { patientActionButtons(patient) }
@@ -4330,6 +4324,9 @@ struct ContentView: View {
                 ), mode: .edit(appointment.id))
                 savedAppointmentInForm = nil
                 if errorMessage == nil { appointmentActions = nil }
+            },
+            onOpenRecord: patient.map { patient in
+                { afterAppointmentActions { requestNavigation(to: .patient(patient.patientID)) } }
             }
         )
     }
