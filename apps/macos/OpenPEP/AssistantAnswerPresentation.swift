@@ -66,6 +66,63 @@ enum AssistantAnswerPresentation {
     /// The text being written, shown with the same formatting as the final answer.
     static func previewParagraphs(_ partial: String) -> [AttributedString] { paragraphs(settledPreview(partial)) }
 
+    static let consultationLinkScheme = "openpep-assistant-consultation"
+
+    /// A date in the answer that matches exactly one finalized consultation among the sources
+    /// sent becomes a link to it. The link carries only IDs the app sent; a date with no
+    /// consultation, or with two on the same day, stays text.
+    static func linkingConsultations(_ paragraphs: [AttributedString], patientID: String?,
+                                     entries: [PatientHistoryEntry]) -> [AttributedString] {
+        guard let patientID else { return paragraphs }
+        var byDay: [String: Set<String>] = [:]
+        for entry in entries where entry.assetID == nil && entry.source.hasPrefix("content/notes/final/") {
+            for day in consultationDays(entry.timestamp) { byDay[day, default: []].insert(entry.id) }
+        }
+        let unique = byDay.compactMapValues { $0.count == 1 ? $0.first : nil }
+        guard !unique.isEmpty else { return paragraphs }
+        return paragraphs.map { paragraph in
+            var linked = paragraph
+            let text = String(paragraph.characters)
+            for match in text.matches(of: /(\d{1,2})\/(\d{1,2})\/(\d{4})(?![\d\/])/) {
+                // Part of a longer number, such as 123/10/2026, is not a date.
+                if match.range.lowerBound > text.startIndex,
+                   let previous = text[text.index(before: match.range.lowerBound)...].first,
+                   previous.isNumber || previous == "/" { continue }
+                guard let day = Int(match.1), let month = Int(match.2) else { continue }
+                let key = String(format: "%02d/%02d/%@", day, month, String(match.3))
+                guard let encounterID = unique[key],
+                      let url = URL(string: "\(consultationLinkScheme):\(patientID)/\(encounterID)") else { continue }
+                // Both texts have the same characters, so offsets carry over.
+                let lower = linked.characters.index(linked.startIndex,
+                    offsetBy: text.distance(from: text.startIndex, to: match.range.lowerBound))
+                let upper = linked.characters.index(lower, offsetBy: match.0.count)
+                linked[lower..<upper].link = url
+            }
+            return linked
+        }
+    }
+
+    /// The patient and consultation of a link made by `linkingConsultations`.
+    static func consultation(from url: URL) -> (patientID: String, encounterID: String)? {
+        guard url.scheme == consultationLinkScheme else { return nil }
+        let parts = url.absoluteString.dropFirst(consultationLinkScheme.count + 1).split(separator: "/")
+        guard parts.count == 2 else { return nil }
+        return (String(parts[0]), String(parts[1]))
+    }
+
+    /// The consultation's day as the model may write it: from the stored UTC time and in local time.
+    private static func consultationDays(_ timestamp: String) -> Set<String> {
+        var days = Set<String>()
+        let prefix = timestamp.prefix(10).split(separator: "-")
+        if prefix.count == 3 { days.insert("\(prefix[2])/\(prefix[1])/\(prefix[0])") }
+        if let date = ISO8601DateFormatter().date(from: timestamp) {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "pt_BR"); formatter.dateFormat = "dd/MM/yyyy"
+            days.insert(formatter.string(from: date))
+        }
+        return days
+    }
+
     private static func settledPreview(_ partial: String) -> String {
         var settled = partial
             .replacingOccurrences(of: #"\[(F\d*)?$"#, with: "", options: .regularExpression)

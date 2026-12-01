@@ -27,6 +27,8 @@ struct AssistantView: View {
     var noteTarget: AssistantNoteTarget? = nil
     /// Opens a patient's record from a name the app itself placed in a reply.
     var openPatient: ((String) -> Void)? = nil
+    /// Opens a consultation from a date linked in a reply (patient, consultation).
+    var openConsultation: ((String, String) -> Void)? = nil
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
 
@@ -58,6 +60,12 @@ struct AssistantView: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .onExitCommand(perform: close)
+        .environment(\.openURL, OpenURLAction { url in
+            // Provider links are removed from the text; only the app's own consultation links remain.
+            guard let target = AssistantAnswerPresentation.consultation(from: url), let openConsultation else { return .discarded }
+            openConsultation(target.patientID, target.encounterID)
+            return .handled
+        })
     }
 
     /// Oldest first; the view follows the end while an answer is written.
@@ -120,7 +128,7 @@ struct AssistantView: View {
                 AssistantRecordsView(records: records, openPatient: openPatient)
             }
             if let answer = session.answer {
-                AssistantAnswerContent(answer: answer)
+                AssistantAnswerContent(answer: answer, patientID: session.answerPatientID)
                 noteOffer
             } else if let text = session.streamingText {
                 AssistantParagraphs(paragraphs: AssistantAnswerPresentation.previewParagraphs(text))
@@ -350,7 +358,9 @@ private struct AssistantRecordsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     AssistantPatientLink(name: row.patientName, patientID: row.patientID, open: openPatient)
                         .font(.body.weight(.semibold))
-                    Text(row.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(AssistantAnswerPresentation.linkingConsultations([AttributedString(row.text)],
+                        patientID: row.patientID, entries: row.sources)[0])
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -370,7 +380,7 @@ private struct AssistantPastReply: View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantReplyStatus(turn: turn, isWorking: false, patient: turn.answer == nil ? nil : turn.answerPatientID.flatMap { id in
                 turn.answerPatientName.map { (id: id, name: $0) } }, openPatient: openPatient)
-            if let answer = turn.answer { AssistantAnswerContent(answer: answer) }
+            if let answer = turn.answer { AssistantAnswerContent(answer: answer, patientID: turn.answerPatientID) }
             if let records = turn.records { AssistantRecordsView(records: records, openPatient: openPatient) }
             if let reading = turn.reading { AssistantWikiReadingView(snapshot: reading, source: $source) }
             if let message = turn.message {
@@ -401,9 +411,11 @@ private struct AssistantParagraphs: View {
 /// clinician asks for them.
 private struct AssistantAnswerContent: View {
     let answer: PatientAIAnswer
+    let patientID: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AssistantParagraphs(paragraphs: AssistantAnswerPresentation.paragraphs(answer.result.text))
+            AssistantParagraphs(paragraphs: AssistantAnswerPresentation.linkingConsultations(
+                AssistantAnswerPresentation.paragraphs(answer.result.text), patientID: patientID, entries: answer.entries))
             AssistantAnswerActions(answer: answer)
         }
     }

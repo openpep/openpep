@@ -3408,13 +3408,31 @@ struct ContentView: View {
             settings: openAssistantSettings,
             readWiki: assistantReadWiki,
             noteTarget: assistantNoteTarget,
-            openPatient: openAssistantPatient)
+            openPatient: openAssistantPatient,
+            openConsultation: openAssistantConsultation)
     }
 
     /// Opens a record from a name in the assistant's reply, if the patient is still in this vault.
     private func openAssistantPatient(_ patientID: String) {
         guard summary?.patients.contains(where: { $0.patientID == patientID }) == true else { return }
         requestNavigation(to: .patient(patientID))
+    }
+
+    /// Opens a consultation linked from the assistant's reply in the same preview as the clinical search.
+    @MainActor
+    private func openAssistantConsultation(_ patientID: String, _ encounterID: String) {
+        guard let summary, let authorizationURL else { return }
+        withSecurityScopedAccess(to: authorizationURL) {
+            let refreshed = try VaultReader().open(summary.url)
+            self.summary = refreshed
+            guard let patient = refreshed.patients.first(where: { $0.patientID == patientID }),
+                  let encounter = patient.encounters.first(where: { $0.metadata.encounterID == encounterID }) else {
+                throw VaultValidationIssue(rule: "assistant.consultation_unavailable", path: encounterID,
+                    message: "A consulta não está mais disponível.")
+            }
+            searchEncounterPreview = SearchEncounterPreview(patientID: patient.patientID,
+                patientName: patient.displayName, encounter: encounter)
+        }
     }
 
     /// The running capture in this vault, whose notes accept a confirmed line from the assistant.
