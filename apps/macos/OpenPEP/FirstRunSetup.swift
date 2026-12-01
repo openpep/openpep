@@ -11,7 +11,7 @@ enum FirstRunSetup {
     static let textModel = AITextSettings.defaultModel
     static let cloudKeys = [AITextSettings.enabledKey, AITextSettings.assistantEnabledKey,
         AITextSettings.assistantVoiceEnabledKey, AITextSettings.assistantVoiceOpenAIEnabledKey, AITextSettings.autoWikiKey,
-        AITextSettings.assistantRecordsSearchKey, AITextSettings.assistantWebSearchKey,
+        AITextSettings.assistantRecordsSearchKey, AITextSettings.assistantWebSearchKey, AITextSettings.assistantLiveConsultationKey,
         AITextSettings.consultationSummaryEnabledKey, AITextSettings.liveTranscriptionEnabledKey]
 
     static func activateOpenAI(key input: String, defaults: UserDefaults = .standard,

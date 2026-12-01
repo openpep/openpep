@@ -75,7 +75,7 @@ enum SettingsTopic: String, CaseIterable, Hashable, Identifiable {
         case .videoCall: "Google Meet conta sala chamada OAuth"
         case .transcription: "Apple OpenAI provedor modelo resumo intervalo áudio ao vivo local blocos nota títulos"
         case .recordings: "microfone teleconsulta aplicativo chamada permissão pasta salvar áudio termo consentimento"
-        case .aiAssistance: "OpenAI Apple Intelligence provedor chave modelo resumo perguntas assistente todos os pacientes busca pesquisa web internet"
+        case .aiAssistance: "OpenAI Apple Intelligence provedor chave modelo resumo perguntas assistente todos os pacientes busca pesquisa web internet consulta em andamento transcrição"
         case .storage: "prontuário cofre vault pasta leitura escrita acesso somente leitura"
         case .backup: "cópia verificar restaurar recuperação histórico ensaio"
         case .trash: "rascunho excluído recuperar restaurar consulta"

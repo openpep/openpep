@@ -14,6 +14,7 @@ struct OpenAIConnectionSettingsView: View {
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
     @AppStorage(AITextSettings.assistantRecordsSearchKey) private var allowsRecordsSearch = true
     @AppStorage(AITextSettings.assistantWebSearchKey) private var allowsWebSearch = true
+    @AppStorage(AITextSettings.assistantLiveConsultationKey) private var allowsLiveConsultation = true
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
     @AppStorage(AITextSettings.modelKey) private var model = AITextSettings.defaultModel
     @State private var testQuestion = "Responda somente: conexão sintética funcionando."
@@ -71,6 +72,10 @@ struct OpenAIConnectionSettingsView: View {
                 Toggle("Permitir pesquisa na web", isOn: $allowsWebSearch)
                     .disabled(!allowsText || !allowsAssistant)
                 Text("Numa pergunta geral, sem paciente, só o pedido digitado é enviado à OpenAI, que pode pesquisá-lo na web. Nada do prontuário vai junto. As páginas usadas aparecem como links na resposta.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Enviar a consulta em andamento ao assistente", isOn: $allowsLiveConsultation)
+                    .disabled(!allowsText || !allowsAssistant)
+                Text("Durante uma gravação, uma pergunta sobre o paciente dela leva também à OpenAI a transcrição até o momento, suas anotações e o resumo ao vivo, mesmo quando a transcrição e o resumo são feitos neste Mac. Sem pesquisa na web.")
                     .font(.caption).foregroundStyle(.secondary)
                 AssistantVoiceSettingsView()
                 Toggle("Atualizar resumos ao abrir paciente ou salvar correções", isOn: $autoWiki)
