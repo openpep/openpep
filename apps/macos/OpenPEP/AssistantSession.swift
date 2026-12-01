@@ -11,9 +11,11 @@ enum AssistantIntent: Equatable, Sendable {
     case prepareDocument(String)
     /// A question about many patients; the query holds the terms to look for in the records.
     case searchRecords(String)
+    /// A general medical question answered with a web search; nothing from the records is sent.
+    case searchWeb
 
     var query: String {
-        switch self { case let .openPatient(query), let .openHistory(query), let .askPatient(query), let .prepareDocument(query), let .searchRecords(query): query; case .unsupported: "" }
+        switch self { case let .openPatient(query), let .openHistory(query), let .askPatient(query), let .prepareDocument(query), let .searchRecords(query): query; case .unsupported, .searchWeb: "" }
     }
     var opensHistory: Bool { if case .openHistory = self { true } else { false } }
     case unsupported
@@ -29,6 +31,9 @@ enum AssistantIntent: Equatable, Sendable {
         case "askPatient" where term.isEmpty: return .askPatient("")
         case "openHistory" where term.isEmpty: return .openHistory("")
         case "prepareDocument" where term.isEmpty: return .prepareDocument("")
+        case "searchWeb":
+            guard term.isEmpty else { throw OpenAITextIssue.invalidResponse }
+            return .searchWeb
         case "searchRecords":
             guard term.count <= 300,
                   !term.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
@@ -135,9 +140,11 @@ struct AssistantPatientFilter: Equatable {
 }
 
 enum AssistantIssue: LocalizedError {
-    case unavailable, changed, formOpen, saveFailed, missingPatient, recordsSearchOff
+    case unavailable, changed, formOpen, saveFailed, missingPatient, recordsSearchOff, webSearchOff
     var errorDescription: String? {
         switch self {
+        case .webSearchOff: "Para perguntas gerais respondidas com pesquisa na web, ative a pesquisa na web em Configurações › Assistência de IA."
+
         case .recordsSearchOff: "Para perguntas sobre vários pacientes, ative a busca em todos os pacientes em Configurações › Assistência de IA."
         case .missingPatient: "Qual paciente? Informe o nome ou abra seu cartão antes de fazer o pedido."
         case .unavailable: "Ative IA de texto e a interpretação de pedidos do Assistente em Configurações."
@@ -169,6 +176,7 @@ struct AssistantTurn: Identifiable {
     var answerPatientName: String?
     var answerPatientID: String?
     var records: AssistantRecordsAnswer?
+    var web: AssistantWebAnswer?
     var reading: PatientWikiReadingSnapshot?
     var message: String?
     var note: String?
@@ -204,6 +212,9 @@ final class AssistantSession {
     /// An answer about many patients. It never has a patient of its own, so it never offers
     /// a line for the notes.
     private(set) var recordsAnswer: AssistantRecordsAnswer?
+    /// A general answer from a web search. It has no patient and never offers a line for the notes.
+    private(set) var webAnswer: AssistantWebAnswer?
+    private(set) var isSearchingWeb = false
     /// The question names someone other than the patient on screen: nothing about that
     /// person is sent until the professional confirms.
     private(set) var confirmsOtherPatient = false
@@ -240,6 +251,7 @@ final class AssistantSession {
     typealias Prepare = @MainActor (AssistantDocumentDraft, PatientSummary) async throws -> Void
     typealias ReadWiki = @MainActor () async throws -> PatientWikiReadingSnapshot
     typealias SearchRecords = @MainActor (String, String) async throws -> AssistantRecordsAnswer
+    typealias SearchWeb = @MainActor (String, @escaping OpenAITextService.Progress) async throws -> AssistantWebAnswer
 
     static func interpretConfigured(_ input: String) async throws -> AssistantIntent {
         guard UserDefaults.standard.bool(forKey: AITextSettings.assistantEnabledKey) else {
@@ -254,7 +266,7 @@ final class AssistantSession {
     }
 
     func submit(interpret: @escaping Interpret, resolve: @escaping Resolve, navigate: @escaping Navigate, answer: Answer? = nil, prepare: Prepare? = nil,
-                searchRecords: SearchRecords? = nil, context: AssistantRequestContext? = nil) {
+                searchRecords: SearchRecords? = nil, searchWeb: SearchWeb? = nil, context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         let input = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
@@ -271,12 +283,20 @@ final class AssistantSession {
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.streamingText = nil; self.task = nil; self.finishTurn() } }
+            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.isSearchingWeb = false; self.streamingText = nil; self.task = nil; self.finishTurn() } }
             do {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
                 guard intent != .unsupported else {
-                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos e preparar documentos personalizados para revisão. Experimente: ‘Quais pacientes têm creatinina registrada?’."
+                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos, pesquisar na web e preparar documentos personalizados para revisão. Experimente: ‘Quais pacientes têm creatinina registrada?’."
+                    return
+                }
+                if intent == .searchWeb {
+                    guard let searchWeb else { throw AssistantIssue.webSearchOff }
+                    self.isSearchingWeb = true
+                    let result = try await searchWeb(input, self.preview(for: id))
+                    guard self.isCurrent(id) else { return }
+                    self.streamingText = nil; self.webAnswer = result
                     return
                 }
                 if case let .searchRecords(terms) = intent {
@@ -465,11 +485,11 @@ final class AssistantSession {
 
     /// A request stopped before its result goes back to an empty field, so it can be sent again.
     func cancel() {
-        if isBusy, let turn = currentTurn, turn.finishedAt == nil, answer == nil, localReading == nil {
+        if isBusy, let turn = currentTurn, turn.finishedAt == nil, answer == nil, webAnswer == nil, localReading == nil {
             currentTurn?.note = "Pedido cancelado."; currentTurn?.finishedAt = Date()
             if !isReadingWiki, prompt.isEmpty { prompt = turn.request }
         }
-        requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false; isNavigating = false
+        requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false; isNavigating = false; isSearchingWeb = false
         streamingText = nil
     }
 
@@ -477,7 +497,7 @@ final class AssistantSession {
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
         requestContext = nil; turns = []; currentTurn = nil
-        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; confirmsOtherPatient = false
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; confirmsOtherPatient = false
         clearPreparation()
     }
 
@@ -487,6 +507,7 @@ final class AssistantSession {
             previous.answer = answer; previous.answerPatientName = answer == nil ? nil : answerPatientName
             previous.answerPatientID = answer == nil ? nil : answerPatientID
             previous.records = recordsAnswer
+            previous.web = webAnswer
             previous.reading = localReading
             if !candidates.isEmpty || documentPatient != nil {
                 previous.message = nil
@@ -499,7 +520,7 @@ final class AssistantSession {
             if turns.count > Self.turnLimit { turns.removeFirst(turns.count - Self.turnLimit) }
         }
         message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil
-        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; confirmsOtherPatient = false
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; confirmsOtherPatient = false
         requestContext = context
         clearPreparation()
         currentTurn = AssistantTurn(request: request, context: context, startedAt: Date())
@@ -512,7 +533,7 @@ final class AssistantSession {
     /// Late text from an earlier request never reaches the panel.
     private func preview(for id: UUID) -> OpenAITextService.Progress {
         { [weak self] text in
-            guard let self, self.isCurrent(id), self.answer == nil else { return }
+            guard let self, self.isCurrent(id), self.answer == nil, self.webAnswer == nil else { return }
             self.streamingText = text
         }
     }
