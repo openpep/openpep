@@ -3436,6 +3436,20 @@ struct ContentView: View {
     }
 
     /// The running capture in this vault, whose notes accept a confirmed line from the assistant.
+    /// The consultation being recorded for this patient in this vault, taken when the question
+    /// is sent. Nothing is taken for another patient or with the setting off.
+    private func assistantLiveConsultation(patientID: String, vaultURL: URL) -> AssistantLiveConsultation? {
+        let session = transcriptionSession
+        guard AITextSettings.assistantLiveConsultationEnabled(), session.acceptsDoctorNotes,
+              let binding = session.binding, binding.patientID == patientID,
+              binding.vaultURL.standardizedFileURL == vaultURL.standardizedFileURL else { return nil }
+        let transcript = [session.stableTranscript, session.partialTranscript]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+        return AssistantLiveConsultation(patientID: patientID, notes: session.progressiveDoctorNotes,
+            summary: session.visibleProgressiveSummaryText, transcript: transcript,
+            through: session.lastTranscriptUpdate ?? Date())
+    }
+
     private var assistantNoteTarget: AssistantNoteTarget? {
         guard transcriptionSession.acceptsDoctorNotes, let binding = transcriptionSession.binding,
               binding.vaultURL.standardizedFileURL == summary?.url.standardizedFileURL else { return nil }
@@ -3496,7 +3510,9 @@ struct ContentView: View {
                   fresh.record == patient.record, !fresh.isArchived, let authorizationURL else { throw AssistantIssue.changed }
             let context = PatientHistoryContext(patientID: fresh.patientID, patientName: fresh.displayName,
                 vaultURL: current.url, authorizationURL: authorizationURL, insertionEncounter: nil)
-            let result = try await PatientQuestionService().answer(question: question, context: context, onText: progress)
+            let live = assistantLiveConsultation(patientID: fresh.patientID, vaultURL: current.url)
+            let result = try await PatientQuestionService().answer(question: question, context: context, live: live,
+                                                                   onText: progress)
             let latest = try await reload()
             guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
                   let stillCurrent = latest.patients.first(where: { $0.patientID == patient.patientID }),

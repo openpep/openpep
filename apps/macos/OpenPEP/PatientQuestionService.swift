@@ -5,17 +5,20 @@ import Foundation
 struct PatientQuestionService {
     typealias Request = @MainActor (String, String) async throws -> OpenAITextResult
     /// `onText` shows the answer while it is written; it is a preview until this returns.
+    /// `live` is the consultation being recorded for this same patient; it goes after the records.
     func answer(question: String, context: PatientHistoryContext, selected: Set<String>? = nil,
-                request: Request? = nil,
+                live: AssistantLiveConsultation? = nil, request: Request? = nil,
                 onText progress: OpenAITextService.Progress? = nil) async throws -> PatientAIAnswer {
         let request = request ?? { input, instructions in
             try await AITextSettings.configuredRequest(input: input, instructions: instructions, onText: progress)
         }
         guard question.count <= 4_000 else { throw PatientAIIssue.tooLong }
+        if let live, live.patientID != context.patientID { throw PatientAIIssue.changed }
         let loaded = try await Task.detached { try Self.load(context) }.value
         try Task.checkCancellation()
         let chosen = loaded.entries.filter { selected?.contains($0.id) ?? true }
-        guard !chosen.isEmpty else { throw PatientAIIssue.noSources }
+        // A first visit has no finalized record yet; the consultation in progress is enough.
+        guard !chosen.isEmpty || live != nil else { throw PatientAIIssue.noSources }
         let source = try PatientAIContext.make(patient: loaded.patient, entries: chosen, corrections: loaded.corrections)
         // Preserve the existing clinical-source boundary; registration added by
         // the wiki reader is never implicitly added to a remote question.
@@ -26,11 +29,18 @@ struct PatientQuestionService {
         try Task.checkCancellation()
         let verifiedSource = try PatientAIContext.make(patient: reading.patient, entries: reading.entries,
                                                        corrections: reading.corrections)
-        guard reading.hasClinicalSources, reading.patient.record == loaded.patient.record,
+        guard reading.hasClinicalSources || live != nil, reading.patient.record == loaded.patient.record,
               verifiedSource.input == source.input else { throw PatientAIIssue.changed }
-        let input = "Pergunta do médico: " + (question.isEmpty ? "Resuma este paciente." : question)
+        var input = "Pergunta do médico: " + (question.isEmpty ? "Resuma este paciente." : question)
             + "\nFontes excluídas ou sem texto: \(loaded.excludedCount). Rascunhos não foram consultados."
+            + (live == nil ? "" : " A consulta em andamento vem à parte, no fim.")
             + "\n\n" + source.input + "\n\n" + Self.derivedContext(reading)
+        if let live {
+            guard let block = live.input(maximumCharacters: PatientAIContext.maximumCharacters - input.count - 2) else {
+                throw PatientAIIssue.tooLong
+            }
+            input += "\n\n" + block
+        }
         guard input.count <= PatientAIContext.maximumCharacters else { throw PatientAIIssue.tooLong }
         try await Self.revalidate(loaded: loaded, reading: reading, context: context)
         try Task.checkCancellation()
@@ -48,7 +58,8 @@ struct PatientQuestionService {
         try Task.checkCancellation()
         return PatientAIAnswer(result: response, generationID: "gen_" + (try UUIDv7.generate(at: Date())),
             promptVersion: prompt.id, sourceText: input, sourceFingerprint: loaded.fingerprint,
-            entries: chosen, corrections: loaded.corrections, wikiReadingSnapshot: reading)
+            entries: chosen, corrections: loaded.corrections, wikiReadingSnapshot: reading,
+            liveConsultationThrough: live?.through)
     }
 
     nonisolated private static func derivedContext(_ reading: PatientWikiReadingSnapshot) -> String {

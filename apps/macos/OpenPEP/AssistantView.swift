@@ -421,6 +421,10 @@ private struct AssistantAnswerContent: View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantParagraphs(paragraphs: AssistantAnswerPresentation.linkingConsultations(
                 AssistantAnswerPresentation.paragraphs(answer.result.text), patientID: patientID, entries: answer.entries))
+            if let through = answer.liveConsultationThrough {
+                Text("Considerei a consulta em andamento até \(AssistantLiveConsultation.timeLabel(through)).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             AssistantAnswerActions(text: answer.result.text)
         }
     }

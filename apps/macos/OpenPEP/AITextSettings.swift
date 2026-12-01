@@ -20,6 +20,11 @@ enum AITextSettings {
     static func assistantWebSearchEnabled(_ defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: assistantWebSearchKey) as? Bool ?? true
     }
+    static let assistantLiveConsultationKey = "openpep.ai.openai.assistant-live-consultation"
+    /// On by default in the alpha; the toggle in Settings says what is sent.
+    static func assistantLiveConsultationEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: assistantLiveConsultationKey) as? Bool ?? true
+    }
     static let autoWikiKey = "openpep.ai.openai.auto-wiki"
     static let modelKey = "openpep.ai.openai.text-model"
     static let defaultModel = "gpt-6.2-sol-healthcare"
