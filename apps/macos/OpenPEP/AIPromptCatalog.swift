@@ -172,6 +172,18 @@ enum AIPromptCatalog {
     )
 
     static let patientHistoryOpenAI = AIPromptDefinition(
+        id: "openpep/patient-history-question-openai-pt-BR@5",
+        purpose: .patientHistoryQuestion,
+        profileRevision: builtinProfileRevision,
+        layers: patientHistoryOpenAIV4.layers + [.init(kind: .editorial, text: """
+            Não escreva fontes no texto da resposta: nada de nomes de documentos, "fonte:",
+            "segundo o registro de" ou listas de referências. A data clínica de exames e fatos
+            continua na frase. Marque cada afirmação apenas com [F1], [F2] etc.; o aplicativo
+            oculta esses marcadores e mostra as fontes à parte. Descreva as fontes no texto
+            somente se o médico pedir explicitamente as fontes ou a origem da informação.
+            """)])
+
+    private static let patientHistoryOpenAIV4 = AIPromptDefinition(
         id: "openpep/patient-history-question-openai-pt-BR@4",
         purpose: .patientHistoryQuestion,
         profileRevision: builtinProfileRevision,
@@ -435,6 +447,6 @@ enum AIPromptCatalog {
 
     static func definition(id: String) -> AIPromptDefinition? {
         all.first { $0.id == id }
-            ?? [progressiveConsultationSummaryV7, progressiveConsultationSummaryV6, progressiveConsultationSummaryV5, patientHistoryOpenAIV1, patientHistoryOpenAIV2, patientHistoryOpenAIV3, patientWikiV1, patientWikiV2, patientWikiV3].first { $0.id == id }
+            ?? [progressiveConsultationSummaryV7, progressiveConsultationSummaryV6, progressiveConsultationSummaryV5, patientHistoryOpenAIV1, patientHistoryOpenAIV2, patientHistoryOpenAIV3, patientHistoryOpenAIV4, patientWikiV1, patientWikiV2, patientWikiV3].first { $0.id == id }
     }
 }

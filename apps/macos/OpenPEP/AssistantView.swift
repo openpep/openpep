@@ -23,6 +23,8 @@ struct AssistantView: View {
     let close: () -> Void
     let settings: () -> Void
     var readWiki: AssistantSession.ReadWiki? = nil
+    /// The capture whose notes can receive a line from an answer about the same patient.
+    var noteTarget: AssistantNoteTarget? = nil
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
 
@@ -112,10 +114,12 @@ struct AssistantView: View {
             }
             if let answer = session.answer {
                 AssistantAnswerContent(answer: answer, source: $session.source)
+                noteOffer
             } else if let text = session.streamingText {
                 AssistantParagraphs(paragraphs: AssistantAnswerPresentation.previewParagraphs(text))
                 // The actions' room is kept while the text arrives, so nothing moves when it ends.
                 AssistantAnswerActions(answer: nil, source: .constant(nil)).hidden()
+                noteOffer
             }
             if let message = session.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -151,6 +155,50 @@ struct AssistantView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Offered only for an answer about the patient being recorded. Nothing enters the
+    /// notes without the professional's click; the summary is never touched.
+    @ViewBuilder private var noteOffer: some View {
+        if let target = noteTarget, session.answerPatientID == target.patientID {
+            if session.answer == nil, let partial = session.streamingText {
+                // Shown while the answer is written, so the offer does not appear late; it can
+                // be edited and included once the answer is complete.
+                noteOfferBox(line: .constant(AssistantSession.previewNoteLine(partial)), ready: false, target: target)
+            } else if session.isBusy {
+                EmptyView()
+            } else if session.noteLineIncluded {
+                Label("Incluído nas suas anotações.", systemImage: "checkmark")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if session.noteLine != nil {
+                noteOfferBox(line: Binding(get: { session.noteLine ?? "" }, set: { session.noteLine = $0 }),
+                             ready: true, target: target)
+            }
+        }
+    }
+
+    private func noteOfferBox(line: Binding<String>, ready: Bool, target: AssistantNoteTarget) -> some View {
+        let tooLong = line.wrappedValue.count > EncounterTranscriptionSession.doctorNoteLineLimit
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Quer que eu inclua nas anotações?").font(.callout.weight(.semibold))
+            TextField("Linha para as anotações", text: line, axis: .vertical)
+                .lineLimit(1...5)
+                .disabled(!ready)
+                .accessibilityLabel("Linha a incluir nas suas anotações")
+            if tooLong {
+                Text("Encurte para até 1.000 caracteres.").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Spacer()
+                Button("Agora não") { session.declineNoteLine() }
+                    .disabled(!ready)
+                Button("Incluir") { session.includeNoteLine(using: target.insert) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!ready || tooLong || line.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var composer: some View {
@@ -363,6 +411,12 @@ private struct AssistantAnswerSources: View {
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
     }
+}
+
+/// Where an answer's line can go: the notes of the capture running for `patientID`.
+struct AssistantNoteTarget {
+    let patientID: String
+    let insert: @MainActor (String) -> Bool
 }
 
 /// Assistant state for one window, shown in the window's trailing side panel.

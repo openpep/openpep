@@ -177,7 +177,13 @@ final class AssistantSession {
     /// Earlier turns, oldest first. The live turn is `currentTurn`.
     private(set) var turns: [AssistantTurn] = []
     private(set) var currentTurn: AssistantTurn?
-    private(set) var answer: PatientAIAnswer?
+    private(set) var answer: PatientAIAnswer? {
+        didSet { noteLine = answer.map { Self.suggestedNoteLine($0.result.text) }; noteLineIncluded = false }
+    }
+    /// The line offered for the professional's notes while a capture runs. It enters the
+    /// notes only when the professional confirms it, as shown or edited.
+    var noteLine: String?
+    private(set) var noteLineIncluded = false
     private(set) var answerPatientName: String?
     private(set) var answerPatientID: String?
     /// Text of the answer being written: a preview, replaced by the validated answer or
@@ -345,6 +351,32 @@ final class AssistantSession {
     private func clearPreparation() {
         documentPatient = nil; documentTitle = ""; documentText = ""; pendingDocument = false; preparationRequest = nil
     }
+
+    /// One line, without source markers or formatting; clinical values are kept as written.
+    static func suggestedNoteLine(_ text: String) -> String { oneLine(AssistantAnswerPresentation.plainText(text)) }
+
+    /// The same line while the answer is still being written, shown before it can be included.
+    static func previewNoteLine(_ partial: String) -> String { oneLine(AssistantAnswerPresentation.previewText(partial)) }
+
+    private static func oneLine(_ plain: String) -> String {
+        plain.components(separatedBy: .newlines)
+            .map { $0.replacingOccurrences(of: #"^\s*•\s*"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Adds the offered line through `insert`, which refuses it when the capture ended or
+    /// belongs to another patient. The answer itself never changes.
+    func includeNoteLine(using insert: (String) -> Bool) {
+        guard !isBusy, answer != nil, !noteLineIncluded, let line = noteLine else { return }
+        if insert(line) {
+            noteLineIncluded = true
+        } else {
+            message = "Não incluí: a gravação terminou, é de outro paciente ou a linha passou de 1.000 caracteres."
+        }
+    }
+
+    func declineNoteLine() { noteLine = nil }
 
     /// The local reading action never invokes the interpreter or a text provider.
     func readWiki(using read: @escaping ReadWiki, context: AssistantRequestContext? = nil) {

@@ -32,6 +32,10 @@ struct ConsultationLiveNote: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator))
         .onAppear { loadNotes() }
         .onChange(of: session.progressiveWork?.sessionID) { _, _ in loadNotes() }
+        // A line the assistant added with the professional's confirmation.
+        .onChange(of: session.progressiveDoctorNotes) { _, notes in
+            if notes != notesText { notesText = notes }
+        }
         .sheet(isPresented: $showsHistory) {
             ConsultationSummaryHistory(session: session) { showsHistory = false }
         }
