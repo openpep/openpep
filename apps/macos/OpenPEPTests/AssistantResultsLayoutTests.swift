@@ -319,6 +319,51 @@ extension AssistantResultsLayoutTests {
         #expect(!labels.contains("F1") && !labels.contains("Consulta inteiramente sintética"))
     }
 
+    /// The patient page names the patient and opens records and IPS in place, offline.
+    @Test func patientPageShowsIdentityAndBothSections() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "patient-page-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = try SyntheticReleaseSeeder().seed(in: root, at: Date())
+        let patient = try #require(vault.patients.first)
+        let suite = "patient-page-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: AITextSettings.enabledKey)
+        defaults.set(false, forKey: AITextSettings.autoWikiKey)
+        let context = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
+                                            vaultURL: vault.url, authorizationURL: root)
+        for section in PatientPageSection.allCases {
+            let host = NSHostingView(rootView: PatientPageView(patient: patient, context: context, canWrite: true,
+                section: .constant(section), onEdit: {}, onOpenEntry: { _ in }) { Button("Atender") {} }
+                .defaultAppStorage(defaults).preferredColorScheme(.light)
+                .background(Color(nsColor: .windowBackgroundColor)))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 820),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = host; window.appearance = NSAppearance(named: .aqua); window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            try await Task.sleep(for: .seconds(1))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
+            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
+            let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: " ").precomposedStringWithCanonicalMapping
+            #expect(labels.contains(patient.displayName))
+            #expect(labels.contains("CPF") && labels.contains("Atender"))
+            #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
+            #expect(labels.contains(section == .records ? "Opções de leitura" : "Resumo Internacional do Paciente"))
+            if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
+                let directory = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try #require(bitmap.representation(using: .png, properties: [:]))
+                    .write(to: directory.appending(path: "patient-page-\(section.rawValue).png"))
+            }
+        }
+    }
+
     @Test func wikiIsReadableOfflineAndHasPatientPicker() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "wiki-browser-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
