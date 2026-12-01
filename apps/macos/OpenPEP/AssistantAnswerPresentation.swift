@@ -2,8 +2,7 @@
 import Foundation
 
 /// Formatting only; clinical values are never shortened or rewritten. Source markers
-/// (`[F1]`, `[F1] [F4] [F3]`) leave the text: the sources are listed under "Ver fontes",
-/// and the raw answer keeps them for validation.
+/// (`[F1]`, `[F1] [F4] [F3]`) leave the text; the raw answer keeps them for validation.
 enum AssistantAnswerPresentation {
     /// Layout directives such as `:::writing{variant="standard"}` (and their closing `:::`)
     /// are provider formatting, not answer content.

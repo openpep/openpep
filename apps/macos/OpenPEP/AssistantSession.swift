@@ -167,6 +167,7 @@ struct AssistantTurn: Identifiable {
     /// document forms are not kept: an earlier turn can no longer act.
     var answer: PatientAIAnswer?
     var answerPatientName: String?
+    var answerPatientID: String?
     var records: AssistantRecordsAnswer?
     var reading: PatientWikiReadingSnapshot?
     var message: String?
@@ -196,6 +197,10 @@ final class AssistantSession {
     private(set) var noteLineIncluded = false
     private(set) var answerPatientName: String?
     private(set) var answerPatientID: String?
+    var answerPatient: (id: String, name: String)? {
+        guard let answerPatientID, let answerPatientName else { return nil }
+        return (answerPatientID, answerPatientName)
+    }
     /// An answer about many patients. It never has a patient of its own, so it never offers
     /// a line for the notes.
     private(set) var recordsAnswer: AssistantRecordsAnswer?
@@ -480,6 +485,7 @@ final class AssistantSession {
     private func beginTurn(request: String, context: AssistantRequestContext?) {
         if var previous = currentTurn {
             previous.answer = answer; previous.answerPatientName = answer == nil ? nil : answerPatientName
+            previous.answerPatientID = answer == nil ? nil : answerPatientID
             previous.records = recordsAnswer
             previous.reading = localReading
             if !candidates.isEmpty || documentPatient != nil {

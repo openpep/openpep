@@ -3407,7 +3407,14 @@ struct ContentView: View {
             close: { assistant.close() },
             settings: openAssistantSettings,
             readWiki: assistantReadWiki,
-            noteTarget: assistantNoteTarget)
+            noteTarget: assistantNoteTarget,
+            openPatient: openAssistantPatient)
+    }
+
+    /// Opens a record from a name in the assistant's reply, if the patient is still in this vault.
+    private func openAssistantPatient(_ patientID: String) {
+        guard summary?.patients.contains(where: { $0.patientID == patientID }) == true else { return }
+        requestNavigation(to: .patient(patientID))
     }
 
     /// The running capture in this vault, whose notes accept a confirmed line from the assistant.

@@ -25,6 +25,8 @@ struct AssistantView: View {
     var readWiki: AssistantSession.ReadWiki? = nil
     /// The capture whose notes can receive a line from an answer about the same patient.
     var noteTarget: AssistantNoteTarget? = nil
+    /// Opens a patient's record from a name the app itself placed in a reply.
+    var openPatient: ((String) -> Void)? = nil
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
 
@@ -70,7 +72,7 @@ struct AssistantView: View {
                     }
                     ForEach(session.turns) { turn in
                         AssistantRequestBubble(turn: turn)
-                        AssistantPastReply(turn: turn)
+                        AssistantPastReply(turn: turn, openPatient: openPatient)
                     }
                     if let turn = session.currentTurn {
                         AssistantRequestBubble(turn: turn)
@@ -107,22 +109,23 @@ struct AssistantView: View {
     @ViewBuilder private func currentReply(_ turn: AssistantTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantReplyStatus(turn: turn, isWorking: session.isBusy,
-                patientName: session.answer != nil || session.streamingText != nil ? session.answerPatientName : nil)
+                patient: session.answer != nil || session.streamingText != nil ? session.answerPatient : nil,
+                openPatient: openPatient)
             if session.answer != nil, session.answerIsAboutAnotherPatient(screenPatientID: contextPatientID) {
                 Label("Resposta sobre \(session.answerPatientName ?? "outro paciente"), não sobre o paciente da tela.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout.weight(.semibold)).foregroundStyle(.orange)
             }
             if let records = session.recordsAnswer {
-                AssistantRecordsView(records: records)
+                AssistantRecordsView(records: records, openPatient: openPatient)
             }
             if let answer = session.answer {
-                AssistantAnswerContent(answer: answer, source: $session.source)
+                AssistantAnswerContent(answer: answer)
                 noteOffer
             } else if let text = session.streamingText {
                 AssistantParagraphs(paragraphs: AssistantAnswerPresentation.previewParagraphs(text))
                 // The actions' room is kept while the text arrives, so nothing moves when it ends.
-                AssistantAnswerActions(answer: nil, source: .constant(nil)).hidden()
+                AssistantAnswerActions(answer: nil).hidden()
                 noteOffer
             }
             if let message = session.message {
@@ -303,15 +306,25 @@ private struct AssistantRequestBubble: View {
     }
 }
 
-/// A discreet line above each reply: "Pensando…" while it is written, then the time it took.
+/// A discreet line above each reply: "Pensando…" while it is written, then the time it took,
+/// and the patient it is about, whose name opens the record.
 private struct AssistantReplyStatus: View {
     let turn: AssistantTurn
     let isWorking: Bool
-    let patientName: String?
+    let patient: (id: String, name: String)?
+    let openPatient: ((String) -> Void)?
     var body: some View {
-        Text([isWorking ? "Pensando…" : turn.duration.map(Self.worked), patientName.map { "sobre \($0)" }]
-            .compactMap { $0 }.joined(separator: " · "))
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 4) {
+            if let time = isWorking ? "Pensando…" : turn.duration.map(Self.worked) {
+                Text(patient == nil ? time : time + " · sobre")
+            } else if patient != nil {
+                Text("Sobre")
+            }
+            if let patient {
+                AssistantPatientLink(name: patient.name, patientID: patient.id, open: openPatient)
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }
 
     static func worked(_ duration: Duration) -> String {
@@ -324,6 +337,7 @@ private struct AssistantReplyStatus: View {
 /// patient with the name from the app's records, and what was consulted.
 private struct AssistantRecordsView: View {
     let records: AssistantRecordsAnswer
+    let openPatient: ((String) -> Void)?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Todos os pacientes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -334,14 +348,14 @@ private struct AssistantRecordsView: View {
             }
             ForEach(records.rows) { row in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.patientName).font(.body.weight(.semibold))
+                    AssistantPatientLink(name: row.patientName, patientID: row.patientID, open: openPatient)
+                        .font(.body.weight(.semibold))
                     Text(row.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
             }
             Text(records.coverage).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Proposta para revisão").font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -350,12 +364,14 @@ private struct AssistantRecordsView: View {
 /// An earlier turn, read-only: lists to choose from and forms are not kept.
 private struct AssistantPastReply: View {
     let turn: AssistantTurn
+    let openPatient: ((String) -> Void)?
     @State private var source: PatientHistoryEntry?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AssistantReplyStatus(turn: turn, isWorking: false, patientName: turn.answer == nil ? nil : turn.answerPatientName)
-            if let answer = turn.answer { AssistantAnswerContent(answer: answer, source: $source) }
-            if let records = turn.records { AssistantRecordsView(records: records) }
+            AssistantReplyStatus(turn: turn, isWorking: false, patient: turn.answer == nil ? nil : turn.answerPatientID.flatMap { id in
+                turn.answerPatientName.map { (id: id, name: $0) } }, openPatient: openPatient)
+            if let answer = turn.answer { AssistantAnswerContent(answer: answer) }
+            if let records = turn.records { AssistantRecordsView(records: records, openPatient: openPatient) }
             if let reading = turn.reading { AssistantWikiReadingView(snapshot: reading, source: $source) }
             if let message = turn.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -381,74 +397,44 @@ private struct AssistantParagraphs: View {
     }
 }
 
-/// A validated answer: its text, then small actions and the collapsed sources. An opened
-/// source takes the answer's place in the same turn until "Voltar à resposta".
+/// A validated answer: its text and a copy button. Sources appear in the text only when the
+/// clinician asks for them.
 private struct AssistantAnswerContent: View {
     let answer: PatientAIAnswer
-    @Binding var source: PatientHistoryEntry?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let source {
-                Button("Voltar à resposta", systemImage: "chevron.left") { self.source = nil }
-                Text(source.title).font(.headline)
-                Text(source.displayDate + " · " + source.status).font(.caption).foregroundStyle(.secondary)
-                ClinicalFormattedText(text: source.text)
-            } else {
-                AssistantParagraphs(paragraphs: AssistantAnswerPresentation.paragraphs(answer.result.text))
-                AssistantAnswerActions(answer: answer, source: $source)
-            }
+            AssistantParagraphs(paragraphs: AssistantAnswerPresentation.paragraphs(answer.result.text))
+            AssistantAnswerActions(answer: answer)
         }
     }
 }
 
-/// Copy, the review notice and the collapsed sources. Without an answer it only holds the room.
+/// A patient's name the app placed in a reply; it opens that patient's record.
+private struct AssistantPatientLink: View {
+    let name: String
+    let patientID: String
+    let open: ((String) -> Void)?
+    var body: some View {
+        if let open {
+            Button(name) { open(patientID) }.buttonStyle(.link)
+                .help("Abrir prontuário").accessibilityHint("Abre o prontuário de \(name)")
+        } else {
+            Text(name)
+        }
+    }
+}
+
+/// Copy. Without an answer it only holds the room.
 private struct AssistantAnswerActions: View {
     let answer: PatientAIAnswer?
-    @Binding var source: PatientHistoryEntry?
-    @State private var showsSources = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Button {
-                    guard let answer else { return }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(AssistantAnswerPresentation.plainText(answer.result.text), forType: .string)
-                } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel("Copiar resposta").help("Copiar")
-                Text("Proposta para revisão").font(.caption).foregroundStyle(.secondary)
-            }
-            DisclosureGroup("Ver fontes", isExpanded: $showsSources) {
-                if let answer { AssistantAnswerSources(answer: answer, source: $source) }
-            }
-        }
-    }
-}
-
-/// The answer's sources stay collapsed, so the answer reads without source markers.
-/// Cited sources come first; the rest of what was consulted follows.
-private struct AssistantAnswerSources: View {
-    let answer: PatientAIAnswer
-    @Binding var source: PatientHistoryEntry?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            let cited = answer.citedSourceNumbers
-            let entries = Array(answer.entries.enumerated())
-            ForEach(entries.filter { cited.contains($0.offset + 1) }, id: \.offset) { _, entry in
-                Button("\(entry.title) · \(entry.displayDate)") { source = entry }.buttonStyle(.link)
-            }
-            if cited.count < answer.entries.count {
-                Text("Também consultadas").font(.caption).foregroundStyle(.secondary)
-                ForEach(entries.filter { !cited.contains($0.offset + 1) }, id: \.offset) { _, entry in
-                    Button("\(entry.title) · \(entry.displayDate)") { source = entry }.buttonStyle(.link)
-                }
-            }
-            Text("Rascunhos e documentos sem texto disponível não foram consultados.")
-                .font(.caption).foregroundStyle(.secondary)
-            if !answer.corrections.isEmpty {
-                DisclosureGroup("Correções humanas consideradas") { Text(answer.corrections).textSelection(.enabled) }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+        Button {
+            guard let answer else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(AssistantAnswerPresentation.plainText(answer.result.text), forType: .string)
+        } label: { Image(systemName: "doc.on.doc") }
+            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .accessibilityLabel("Copiar resposta").help("Copiar")
     }
 }
 
