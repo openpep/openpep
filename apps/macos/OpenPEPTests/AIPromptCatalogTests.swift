@@ -11,7 +11,7 @@ struct AIPromptCatalogTests {
     @Test("catalog identities and ordered layers are explicit")
     func catalogStructure() {
         let prompts = AIPromptCatalog.all
-        #expect(prompts.count == 8)
+        #expect(prompts.count == 9)
         #expect(Set(prompts.map(\.id)).count == prompts.count)
         #expect(prompts.allSatisfy { !$0.id.isEmpty && !$0.layers.isEmpty })
         #expect(prompts.allSatisfy { prompt in
@@ -25,6 +25,9 @@ struct AIPromptCatalogTests {
         #expect(AIPromptCatalog.definition(id: "openpep/unknown@1") == nil)
         #expect(AIPromptCatalog.definition(id: "openpep/patient-history-question-openai-pt-BR@2") != nil)
         #expect(AIPromptCatalog.patientWiki.id == "openpep/patient-wiki-pt-BR@4")
+        #expect(AIPromptCatalog.patientOverview.id == "openpep/patient-overview-pt-BR@1")
+        #expect(AIPromptCatalog.patientOverview.purpose == .patientOverview)
+        #expect(AIPromptCatalog.patientOverview.instructions.contains("70 palavras"))
         #expect(AIPromptCatalog.patientWiki.instructions.contains("20 palavras"))
         #expect(AIPromptCatalog.patientWiki.instructions.contains("socialHistory"))
         #expect(AIPromptCatalog.definition(id: "openpep/patient-wiki-pt-BR@2").map { digest($0.instructions) }
@@ -67,6 +70,7 @@ struct AIPromptCatalogTests {
             "openpep/patient-history-question-openai-pt-BR@5": "93005434f6c02b17b6fe8bf6a5211171499a0eb6be5fe618fdfa1a4d52e1895e",
             "openpep/diagnosis-suggestion-pt-BR@1": "9cddab7b36a0d405ed0e42feb867b039d41b9a5057c18f1bc3159b99f1a70a35",
             "openpep/patient-wiki-pt-BR@4": "6dc83ea11d70b18fbc5777572eabea49a03dfc22799ea5618417476c84a353cd",
+            "openpep/patient-overview-pt-BR@1": "deac21c5e08f1a5f2df1fc062a41ef04ac783e72c4216e0c4c58f3cc1b4f3cfb",
         ]
         #expect(Dictionary(uniqueKeysWithValues: AIPromptCatalog.all.filter { $0.purpose != .assistantIntent }.map {
             ($0.id, digest($0.instructions))

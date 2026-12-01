@@ -43,6 +43,10 @@ struct PatientPageView<Actions: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header.padding(24)
+                PatientOverviewView(patient: patient, context: context, canWrite: canWrite)
+                    .id(context.patientID)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 22)
                 sectionPicker.padding(.horizontal, 24)
                 Divider().padding(.top, 18)
                 switch section {
