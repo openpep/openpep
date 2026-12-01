@@ -353,8 +353,13 @@ final class AssistantSession {
     }
 
     /// One line, without source markers or formatting; clinical values are kept as written.
-    static func suggestedNoteLine(_ text: String) -> String {
-        AssistantAnswerPresentation.plainText(text).components(separatedBy: .newlines)
+    static func suggestedNoteLine(_ text: String) -> String { oneLine(AssistantAnswerPresentation.plainText(text)) }
+
+    /// The same line while the answer is still being written, shown before it can be included.
+    static func previewNoteLine(_ partial: String) -> String { oneLine(AssistantAnswerPresentation.previewText(partial)) }
+
+    private static func oneLine(_ plain: String) -> String {
+        plain.components(separatedBy: .newlines)
             .map { $0.replacingOccurrences(of: #"^\s*•\s*"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: " ")

@@ -119,6 +119,7 @@ struct AssistantView: View {
                 AssistantParagraphs(paragraphs: AssistantAnswerPresentation.previewParagraphs(text))
                 // The actions' room is kept while the text arrives, so nothing moves when it ends.
                 AssistantAnswerActions(answer: nil, source: .constant(nil)).hidden()
+                noteOffer
             }
             if let message = session.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -159,34 +160,45 @@ struct AssistantView: View {
     /// Offered only for an answer about the patient being recorded. Nothing enters the
     /// notes without the professional's click; the summary is never touched.
     @ViewBuilder private var noteOffer: some View {
-        if let target = noteTarget, session.answerPatientID == target.patientID, !session.isBusy {
-            if session.noteLineIncluded {
+        if let target = noteTarget, session.answerPatientID == target.patientID {
+            if session.answer == nil, let partial = session.streamingText {
+                // Shown while the answer is written, so the offer does not appear late; it can
+                // be edited and included once the answer is complete.
+                noteOfferBox(line: .constant(AssistantSession.previewNoteLine(partial)), ready: false, target: target)
+            } else if session.isBusy {
+                EmptyView()
+            } else if session.noteLineIncluded {
                 Label("Incluído nas suas anotações.", systemImage: "checkmark")
                     .font(.callout).foregroundStyle(.secondary)
             } else if session.noteLine != nil {
-                let line = session.noteLine ?? ""
-                let tooLong = line.count > EncounterTranscriptionSession.doctorNoteLineLimit
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Quer que eu inclua nas anotações?").font(.callout.weight(.semibold))
-                    TextField("Linha para as anotações", text: Binding(
-                        get: { session.noteLine ?? "" }, set: { session.noteLine = $0 }), axis: .vertical)
-                        .lineLimit(1...5)
-                        .accessibilityLabel("Linha a incluir nas suas anotações")
-                    if tooLong {
-                        Text("Encurte para até 1.000 caracteres.").font(.caption).foregroundStyle(.orange)
-                    }
-                    HStack {
-                        Spacer()
-                        Button("Agora não") { session.declineNoteLine() }
-                        Button("Incluir") { session.includeNoteLine(using: target.insert) }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(tooLong || line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-                .padding(12)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                noteOfferBox(line: Binding(get: { session.noteLine ?? "" }, set: { session.noteLine = $0 }),
+                             ready: true, target: target)
             }
         }
+    }
+
+    private func noteOfferBox(line: Binding<String>, ready: Bool, target: AssistantNoteTarget) -> some View {
+        let tooLong = line.wrappedValue.count > EncounterTranscriptionSession.doctorNoteLineLimit
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Quer que eu inclua nas anotações?").font(.callout.weight(.semibold))
+            TextField("Linha para as anotações", text: line, axis: .vertical)
+                .lineLimit(1...5)
+                .disabled(!ready)
+                .accessibilityLabel("Linha a incluir nas suas anotações")
+            if tooLong {
+                Text("Encurte para até 1.000 caracteres.").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Spacer()
+                Button("Agora não") { session.declineNoteLine() }
+                    .disabled(!ready)
+                Button("Incluir") { session.includeNoteLine(using: target.insert) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!ready || tooLong || line.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var composer: some View {
