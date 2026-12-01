@@ -109,8 +109,12 @@ struct AssistantView: View {
             AssistantReplyStatus(turn: turn, isWorking: session.isBusy,
                 patientName: session.answer != nil || session.streamingText != nil ? session.answerPatientName : nil)
             if session.answer != nil, session.answerIsAboutAnotherPatient(screenPatientID: contextPatientID) {
-                Label("A tela mostra outro paciente.", systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.secondary)
+                Label("Resposta sobre \(session.answerPatientName ?? "outro paciente"), não sobre o paciente da tela.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout.weight(.semibold)).foregroundStyle(.orange)
+            }
+            if let records = session.recordsAnswer {
+                AssistantRecordsView(records: records)
             }
             if let answer = session.answer {
                 AssistantAnswerContent(answer: answer, source: $session.source)
@@ -139,7 +143,14 @@ struct AssistantView: View {
                         .disabled(session.isBusy || !session.canOpenDocumentComposer)
                 }
             }
-            if !session.candidates.isEmpty {
+            if session.confirmsOtherPatient, let patient = session.candidates.first {
+                HStack {
+                    Button("Cancelar") { session.declineOtherPatient() }
+                    Button("Responder sobre \(patient.displayName)") { session.choose(patient) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .disabled(session.isBusy)
+            } else if !session.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(session.candidates, id: \.patientID) { patient in
                         Button(patient.displayName + " · " + (patient.record?.birthDate ?? "Nascimento não informado")) { session.choose(patient) }
@@ -309,6 +320,33 @@ private struct AssistantReplyStatus: View {
     }
 }
 
+/// An answer about many patients: a label that says so, the direct answer, one line per
+/// patient with the name from the app's records, and what was consulted.
+private struct AssistantRecordsView: View {
+    let records: AssistantRecordsAnswer
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Todos os pacientes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.quaternary, in: Capsule())
+            if !records.summary.isEmpty {
+                Text(records.summary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(records.rows) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.patientName).font(.body.weight(.semibold))
+                    Text(row.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text(records.coverage).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Proposta para revisão").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// An earlier turn, read-only: lists to choose from and forms are not kept.
 private struct AssistantPastReply: View {
     let turn: AssistantTurn
@@ -317,6 +355,7 @@ private struct AssistantPastReply: View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantReplyStatus(turn: turn, isWorking: false, patientName: turn.answer == nil ? nil : turn.answerPatientName)
             if let answer = turn.answer { AssistantAnswerContent(answer: answer, source: $source) }
+            if let records = turn.records { AssistantRecordsView(records: records) }
             if let reading = turn.reading { AssistantWikiReadingView(snapshot: reading, source: $source) }
             if let message = turn.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

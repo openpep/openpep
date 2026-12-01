@@ -3535,9 +3535,35 @@ struct ContentView: View {
             standaloneDocumentPatient = fresh
             assistant.owner?.makeKeyAndOrderFront(nil)
         }
+        let searchRecords = AITextSettings.assistantRecordsSearchEnabled()
+            ? assistantSearchRecords(reload: reload, initialModel: initialModel) : nil
         session.submit(interpret: AssistantSession.interpretConfigured,
-                       resolve: resolve, navigate: open, answer: answer, prepare: prepare,
+                       resolve: resolve, navigate: open, answer: answer, prepare: prepare, searchRecords: searchRecords,
                        context: .init(patientID: contextPatientID, patientName: assistantContextPatientName))
+    }
+
+    /// A question about many patients: the records are read and filtered on this Mac, then
+    /// sent with the question. The answer only accepts patients and sources that were sent.
+    private func assistantSearchRecords(reload: @escaping @MainActor () async throws -> VaultSummary,
+                                        initialModel: String) -> AssistantSession.SearchRecords {
+        { question, terms in
+            let current = try await reload()
+            guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
+                  AITextSettings.assistantRecordsSearchEnabled(), let authorizationURL else { throw AssistantIssue.changed }
+            let vaultURL: URL = current.url
+            let source: AssistantRecordsSource = try await Task.detached {
+                try AssistantRecordsSource.load(question: question, query: terms, vaultURL: vaultURL,
+                                                authorizationURL: authorizationURL)
+            }.value
+            try Task.checkCancellation()
+            let prompt = AIPromptCatalog.patientRecordsSearch
+            let response = try await AITextSettings.configuredRequest(input: source.input,
+                instructions: prompt.instructions, responseFormat: .recordsAnswer)
+            guard assistantEnabled, assistantTextEnabled, AITextSettings.assistantRecordsSearchEnabled() else {
+                throw AssistantIssue.changed
+            }
+            return try AssistantRecordsAnswer.decode(response, source: source, promptVersion: prompt.id)
+        }
     }
 
     /// Reloads the vault for an assistant action and refuses it if the vault, screen or

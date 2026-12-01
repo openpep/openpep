@@ -9,9 +9,11 @@ enum AssistantIntent: Equatable, Sendable {
     case openHistory(String)
     case askPatient(String)
     case prepareDocument(String)
+    /// A question about many patients; the query holds the terms to look for in the records.
+    case searchRecords(String)
 
     var query: String {
-        switch self { case let .openPatient(query), let .openHistory(query), let .askPatient(query), let .prepareDocument(query): query; case .unsupported: "" }
+        switch self { case let .openPatient(query), let .openHistory(query), let .askPatient(query), let .prepareDocument(query), let .searchRecords(query): query; case .unsupported: "" }
     }
     var opensHistory: Bool { if case .openHistory = self { true } else { false } }
     case unsupported
@@ -27,6 +29,12 @@ enum AssistantIntent: Equatable, Sendable {
         case "askPatient" where term.isEmpty: return .askPatient("")
         case "openHistory" where term.isEmpty: return .openHistory("")
         case "prepareDocument" where term.isEmpty: return .prepareDocument("")
+        case "searchRecords":
+            guard term.count <= 300,
+                  !term.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                throw OpenAITextIssue.invalidResponse
+            }
+            return .searchRecords(term)
         case "openPatient", "openHistory", "askPatient", "prepareDocument":
             guard (2...200).contains(term.count),
                   !term.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
@@ -127,9 +135,10 @@ struct AssistantPatientFilter: Equatable {
 }
 
 enum AssistantIssue: LocalizedError {
-    case unavailable, changed, formOpen, saveFailed, missingPatient
+    case unavailable, changed, formOpen, saveFailed, missingPatient, recordsSearchOff
     var errorDescription: String? {
         switch self {
+        case .recordsSearchOff: "Para perguntas sobre vários pacientes, ative a busca em todos os pacientes em Configurações › Assistência de IA."
         case .missingPatient: "Qual paciente? Informe o nome ou abra seu cartão antes de fazer o pedido."
         case .unavailable: "Ative IA de texto e a interpretação de pedidos do Assistente em Configurações."
         case .changed: "O contexto mudou. Faça o pedido novamente."
@@ -158,6 +167,7 @@ struct AssistantTurn: Identifiable {
     /// document forms are not kept: an earlier turn can no longer act.
     var answer: PatientAIAnswer?
     var answerPatientName: String?
+    var records: AssistantRecordsAnswer?
     var reading: PatientWikiReadingSnapshot?
     var message: String?
     var note: String?
@@ -186,6 +196,12 @@ final class AssistantSession {
     private(set) var noteLineIncluded = false
     private(set) var answerPatientName: String?
     private(set) var answerPatientID: String?
+    /// An answer about many patients. It never has a patient of its own, so it never offers
+    /// a line for the notes.
+    private(set) var recordsAnswer: AssistantRecordsAnswer?
+    /// The question names someone other than the patient on screen: nothing about that
+    /// person is sent until the professional confirms.
+    private(set) var confirmsOtherPatient = false
     /// Text of the answer being written: a preview, replaced by the validated answer or
     /// removed when the request fails or is cancelled.
     private(set) var streamingText: String?
@@ -218,6 +234,7 @@ final class AssistantSession {
     typealias Navigate = @MainActor (AssistantIntent, AssistantPatientMatches) async throws -> Void
     typealias Prepare = @MainActor (AssistantDocumentDraft, PatientSummary) async throws -> Void
     typealias ReadWiki = @MainActor () async throws -> PatientWikiReadingSnapshot
+    typealias SearchRecords = @MainActor (String, String) async throws -> AssistantRecordsAnswer
 
     static func interpretConfigured(_ input: String) async throws -> AssistantIntent {
         guard UserDefaults.standard.bool(forKey: AITextSettings.assistantEnabledKey) else {
@@ -232,7 +249,7 @@ final class AssistantSession {
     }
 
     func submit(interpret: @escaping Interpret, resolve: @escaping Resolve, navigate: @escaping Navigate, answer: Answer? = nil, prepare: Prepare? = nil,
-                context: AssistantRequestContext? = nil) {
+                searchRecords: SearchRecords? = nil, context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         let input = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
@@ -254,7 +271,14 @@ final class AssistantSession {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
                 guard intent != .unsupported else {
-                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas e preparar documentos personalizados para revisão. Experimente: ‘Prepare um documento personalizado para Ana Fictícia’."
+                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos e preparar documentos personalizados para revisão. Experimente: ‘Quais pacientes têm creatinina registrada?’."
+                    return
+                }
+                if case let .searchRecords(terms) = intent {
+                    guard let searchRecords else { throw AssistantIssue.recordsSearchOff }
+                    let result = try await searchRecords(input, terms)
+                    guard self.isCurrent(id) else { return }
+                    self.recordsAnswer = result
                     return
                 }
                 let matches = try await resolve(intent.query)
@@ -272,7 +296,11 @@ final class AssistantSession {
                     }
                 } else if case .askPatient = intent {
                     guard let answer else { throw AssistantIssue.unavailable }
-                    if let patient = matches.unambiguousPatient {
+                    if let patient = matches.unambiguousPatient, let screenID = context?.patientID,
+                       screenID != patient.patientID {
+                        self.candidates = [patient]; self.pendingQuestion = input; self.confirmsOtherPatient = true
+                        self.message = "Você está no prontuário de \(context?.patientName ?? "outro paciente"). Responder sobre \(patient.displayName)?"
+                    } else if let patient = matches.unambiguousPatient {
                         self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID
                         let result = try await answer(input, patient, self.preview(for: id))
                         guard self.isCurrent(id) else { return }
@@ -305,7 +333,7 @@ final class AssistantSession {
             return
         }
         guard let question = pendingQuestion, let answerRequest else { return }
-        cancel(); isBusy = true; message = nil
+        cancel(); isBusy = true; message = nil; confirmsOtherPatient = false
         currentTurn?.startedAt = Date(); currentTurn?.finishedAt = nil; currentTurn?.note = nil
         answerPatientName = patient.displayName; answerPatientID = patient.patientID
         let id = requestID
@@ -340,6 +368,14 @@ final class AssistantSession {
             } catch is CancellationError {
             } catch { if self.isCurrent(id) { self.message = error.localizedDescription } }
         }
+    }
+
+    /// Nothing about the other patient is sent; the question goes back to the field.
+    func declineOtherPatient() {
+        guard confirmsOtherPatient, !isBusy else { return }
+        if prompt.isEmpty, let question = pendingQuestion { prompt = question }
+        candidates = []; pendingQuestion = nil; confirmsOtherPatient = false; message = nil
+        currentTurn?.note = "Pedido cancelado. Nada foi enviado sobre outro paciente."
     }
 
     /// Drops the document being prepared; the conversation stays.
@@ -436,7 +472,7 @@ final class AssistantSession {
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
         requestContext = nil; turns = []; currentTurn = nil
-        answerPatientName = nil; answerPatientID = nil
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; confirmsOtherPatient = false
         clearPreparation()
     }
 
@@ -444,6 +480,7 @@ final class AssistantSession {
     private func beginTurn(request: String, context: AssistantRequestContext?) {
         if var previous = currentTurn {
             previous.answer = answer; previous.answerPatientName = answer == nil ? nil : answerPatientName
+            previous.records = recordsAnswer
             previous.reading = localReading
             if !candidates.isEmpty || documentPatient != nil {
                 previous.message = nil
@@ -456,7 +493,7 @@ final class AssistantSession {
             if turns.count > Self.turnLimit { turns.removeFirst(turns.count - Self.turnLimit) }
         }
         message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil
-        answerPatientName = nil; answerPatientID = nil
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; confirmsOtherPatient = false
         requestContext = context
         clearPreparation()
         currentTurn = AssistantTurn(request: request, context: context, startedAt: Date())

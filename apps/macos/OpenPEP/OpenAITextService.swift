@@ -14,6 +14,7 @@ enum OpenAITextResponseFormat: Sendable {
     case patientWiki
     case assistantIntent
     case diagnosisSuggestions
+    case recordsAnswer
 }
 
 enum OpenAITextIssue: Error, LocalizedError, Equatable, Sendable {
@@ -306,6 +307,8 @@ struct OpenAITextService: Sendable {
                 format = .assistantIntent
             case .diagnosisSuggestions:
                 format = .diagnosisSuggestions
+            case .recordsAnswer:
+                format = .recordsAnswer
             }
         }
     }
@@ -317,8 +320,16 @@ struct OpenAITextService: Sendable {
         let schema: ObjectSchema
 
         static let assistantIntent = JSONSchemaFormat(name: "assistant_intent", schema: ObjectSchema(
-            properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "unsupported"]),
+            properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "unsupported"]),
                          "query": .string(enumValues: nil)], required: ["action", "query"]))
+
+        static let recordsAnswer = JSONSchemaFormat(name: "records_answer", schema: ObjectSchema(
+            properties: ["summary": .string(enumValues: nil),
+                         "rows": .array(items: .object(ObjectSchema(properties: [
+                             "patient": .string(enumValues: nil), "text": .string(enumValues: nil),
+                             "sources": .array(items: .string(enumValues: nil), maxItems: 50)
+                         ], required: ["patient", "text", "sources"])), maxItems: 300)],
+            required: ["summary", "rows"]))
 
         static let diagnosisSuggestions = JSONSchemaFormat(name: "diagnosis_suggestions", schema: ObjectSchema(
             properties: ["diagnoses": .array(items: .object(ObjectSchema(

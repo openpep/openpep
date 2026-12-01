@@ -10,6 +10,11 @@ enum AITextSettings {
     /// the consultation audio consent and off until the doctor turns it on.
     static let assistantVoiceOpenAIEnabledKey = "openpep.ai.assistant.voice-openai-enabled"
     static let assistantEnabledKey = "openpep.ai.openai.assistant-enabled"
+    /// Questions about many patients. On unless the doctor turns it off (alpha decision).
+    static let assistantRecordsSearchKey = "openpep.ai.openai.assistant-records-search"
+    static func assistantRecordsSearchEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: assistantRecordsSearchKey) as? Bool ?? true
+    }
     static let autoWikiKey = "openpep.ai.openai.auto-wiki"
     static let modelKey = "openpep.ai.openai.text-model"
     static let defaultModel = "gpt-6.2-sol-healthcare"
