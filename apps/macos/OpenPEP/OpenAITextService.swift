@@ -353,7 +353,7 @@ struct OpenAITextService: Sendable {
         let schema: ObjectSchema
 
         static let assistantIntent = JSONSchemaFormat(name: "assistant_intent", schema: ObjectSchema(
-            properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "searchWeb", "unsupported"]),
+            properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "searchWeb", "searchVisits", "unsupported"]),
                          "query": .string(enumValues: nil)], required: ["action", "query"]))
 
         static let recordsAnswer = JSONSchemaFormat(name: "records_answer", schema: ObjectSchema(

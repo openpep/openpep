@@ -13,9 +13,11 @@ enum AssistantIntent: Equatable, Sendable {
     case searchRecords(String)
     /// A general medical question answered with a web search; nothing from the records is sent.
     case searchWeb
+    /// A question about when patients were seen, answered on this Mac from the vault.
+    case searchVisits(AssistantVisitQuery)
 
     var query: String {
-        switch self { case let .openPatient(query), let .openHistory(query), let .askPatient(query), let .prepareDocument(query), let .searchRecords(query): query; case .unsupported, .searchWeb: "" }
+        switch self { case let .openPatient(query), let .openHistory(query), let .askPatient(query), let .prepareDocument(query), let .searchRecords(query): query; case .unsupported, .searchWeb, .searchVisits: "" }
     }
     var opensHistory: Bool { if case .openHistory = self { true } else { false } }
     case unsupported
@@ -34,6 +36,9 @@ enum AssistantIntent: Equatable, Sendable {
         case "searchWeb":
             guard term.isEmpty else { throw OpenAITextIssue.invalidResponse }
             return .searchWeb
+        case "searchVisits":
+            guard term.count <= 60 else { throw OpenAITextIssue.invalidResponse }
+            return .searchVisits(try AssistantVisitQuery.parse(term))
         case "searchRecords":
             guard term.count <= 300,
                   !term.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
@@ -177,6 +182,7 @@ struct AssistantTurn: Identifiable {
     var answerPatientID: String?
     var records: AssistantRecordsAnswer?
     var web: AssistantWebAnswer?
+    var visits: AssistantVisitsAnswer?
     var reading: PatientWikiReadingSnapshot?
     var message: String?
     var note: String?
@@ -215,6 +221,8 @@ final class AssistantSession {
     /// A general answer from a web search. It has no patient and never offers a line for the notes.
     private(set) var webAnswer: AssistantWebAnswer?
     private(set) var isSearchingWeb = false
+    /// Patients found by the dates of their consultations. No patient of its own, no line for the notes.
+    private(set) var visitsAnswer: AssistantVisitsAnswer?
     /// The question names someone other than the patient on screen: nothing about that
     /// person is sent until the professional confirms.
     private(set) var confirmsOtherPatient = false
@@ -252,6 +260,7 @@ final class AssistantSession {
     typealias ReadWiki = @MainActor () async throws -> PatientWikiReadingSnapshot
     typealias SearchRecords = @MainActor (String, String) async throws -> AssistantRecordsAnswer
     typealias SearchWeb = @MainActor (String, @escaping OpenAITextService.Progress) async throws -> AssistantWebAnswer
+    typealias SearchVisits = @MainActor (AssistantVisitQuery) async throws -> AssistantVisitsAnswer
 
     static func interpretConfigured(_ input: String) async throws -> AssistantIntent {
         guard UserDefaults.standard.bool(forKey: AITextSettings.assistantEnabledKey) else {
@@ -266,7 +275,8 @@ final class AssistantSession {
     }
 
     func submit(interpret: @escaping Interpret, resolve: @escaping Resolve, navigate: @escaping Navigate, answer: Answer? = nil, prepare: Prepare? = nil,
-                searchRecords: SearchRecords? = nil, searchWeb: SearchWeb? = nil, context: AssistantRequestContext? = nil) {
+                searchRecords: SearchRecords? = nil, searchWeb: SearchWeb? = nil, searchVisits: SearchVisits? = nil,
+                context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         let input = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
@@ -288,7 +298,14 @@ final class AssistantSession {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
                 guard intent != .unsupported else {
-                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos, pesquisar na web e preparar documentos personalizados para revisão. Experimente: ‘Quais pacientes têm creatinina registrada?’."
+                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos, encontrar pacientes pela data das consultas, pesquisar na web e preparar documentos personalizados para revisão. Experimente: ‘Quem não volta há 3 meses?’."
+                    return
+                }
+                if case let .searchVisits(query) = intent {
+                    guard let searchVisits else { throw AssistantIssue.unavailable }
+                    let result = try await searchVisits(query)
+                    guard self.isCurrent(id) else { return }
+                    self.visitsAnswer = result
                     return
                 }
                 if intent == .searchWeb {
@@ -497,7 +514,7 @@ final class AssistantSession {
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
         requestContext = nil; turns = []; currentTurn = nil
-        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; confirmsOtherPatient = false
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; visitsAnswer = nil; confirmsOtherPatient = false
         clearPreparation()
     }
 
@@ -508,6 +525,7 @@ final class AssistantSession {
             previous.answerPatientID = answer == nil ? nil : answerPatientID
             previous.records = recordsAnswer
             previous.web = webAnswer
+            previous.visits = visitsAnswer
             previous.reading = localReading
             if !candidates.isEmpty || documentPatient != nil {
                 previous.message = nil
@@ -520,7 +538,7 @@ final class AssistantSession {
             if turns.count > Self.turnLimit { turns.removeFirst(turns.count - Self.turnLimit) }
         }
         message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil
-        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; confirmsOtherPatient = false
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; visitsAnswer = nil; confirmsOtherPatient = false
         requestContext = context
         clearPreparation()
         currentTurn = AssistantTurn(request: request, context: context, startedAt: Date())

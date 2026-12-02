@@ -3635,9 +3635,16 @@ struct ContentView: View {
         let searchRecords = AITextSettings.assistantRecordsSearchEnabled()
             ? assistantSearchRecords(reload: reload, initialModel: initialModel) : nil
         let searchWeb = AITextSettings.assistantWebSearchEnabled() ? assistantSearchWeb(initialModel: initialModel) : nil
+        // Answered on this Mac from the vault; nothing beyond the typed request is sent.
+        let searchVisits: AssistantSession.SearchVisits = { query in
+            let current = try await reload()
+            try Task.checkCancellation()
+            return AssistantVisitsAnswer.make(query, patients: current.patients,
+                                              unavailableCount: current.unavailablePatients.count, now: Date())
+        }
         session.submit(interpret: AssistantSession.interpretConfigured,
                        resolve: resolve, navigate: open, answer: answer, prepare: prepare, searchRecords: searchRecords,
-                       searchWeb: searchWeb,
+                       searchWeb: searchWeb, searchVisits: searchVisits,
                        context: .init(patientID: contextPatientID, patientName: assistantContextPatientName))
     }
 
