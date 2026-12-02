@@ -28,6 +28,7 @@ struct SettingsIndexViewTests {
         #expect(SettingsTopic.agenda.matches("duração padrão"))
         #expect(SettingsTopic.backup.matches("restaurar"))
         #expect(SettingsTopic.storage.matches("somente leitura"))
+        #expect(SettingsTopic.storage.matches("nova demonstracao"))
         #expect(!SettingsTopic.appearance.matches("restaurar"))
     }
 }

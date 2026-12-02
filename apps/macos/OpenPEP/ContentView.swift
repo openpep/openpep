@@ -2267,8 +2267,19 @@ struct ContentView: View {
                         .padding(.top, 4)
                     }
                     Divider()
-                    Button("Escolher outro prontuário…", action: openVault)
-                        .accessibilityHint("Abre outra pasta de prontuário local")
+                    HStack(spacing: 12) {
+                        Button("Escolher outro prontuário…", action: openVault)
+                            .accessibilityHint("Abre outra pasta de prontuário local")
+                        Button("Nova demonstração…", action: createDemoVault)
+                            .disabled(isGeneratingDemo)
+                            .accessibilityHint("Cria outro prontuário com os dez pacientes fictícios e abre nele")
+                    }
+                    if isGeneratingDemo {
+                        ProgressView("Preparando os dez pacientes…").controlSize(.small)
+                    } else {
+                        Text("A nova demonstração fica numa pasta à parte, com datas contadas a partir de hoje. O prontuário atual não muda e pode ser reaberto em Escolher outro prontuário.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text("Nenhum prontuário aberto.")
                         .foregroundStyle(.secondary)
