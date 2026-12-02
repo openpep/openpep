@@ -46,6 +46,12 @@ struct PatientHistoryReader: Sendable {
             throw VaultValidationIssue(rule: "history.patient_unavailable", path: patientID,
                                        message: "O paciente não está disponível após reler e verificar o prontuário.")
         }
+        return try load(patient: patient, includeDrafts: includeDrafts)
+    }
+
+    /// The history of a patient from a vault already opened and verified by the caller,
+    /// which also holds the security scope.
+    func load(patient: PatientSummary, includeDrafts: Bool = true) throws -> PatientHistorySnapshot {
         var entries: [PatientHistoryEntry] = []
         for encounter in patient.encounters {
             try Task.checkCancellation()
