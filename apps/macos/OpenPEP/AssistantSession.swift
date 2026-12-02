@@ -298,7 +298,7 @@ final class AssistantSession {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
                 guard intent != .unsupported else {
-                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos, encontrar pacientes pela data das consultas, pesquisar na web e preparar documentos personalizados para revisão. Experimente: ‘Quem não volta há 3 meses?’."
+                    self.message = "Por enquanto, posso buscar pacientes, abrir seu histórico, responder perguntas sobre um paciente ou sobre todos, encontrar pacientes pela data das consultas e pela agenda, pesquisar na web e preparar documentos personalizados para revisão. Experimente: ‘Quem não volta há 3 meses?’."
                     return
                 }
                 if case let .searchVisits(query) = intent {
