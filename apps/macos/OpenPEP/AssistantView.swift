@@ -29,6 +29,8 @@ struct AssistantView: View {
     var openPatient: ((String) -> Void)? = nil
     /// Opens a consultation from a date linked in a reply (patient, consultation).
     var openConsultation: ((String, String) -> Void)? = nil
+    /// Opens a booking from a date linked in a reply.
+    var openAppointment: ((String) -> Void)? = nil
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.assistantEnabledKey) private var allowsAssistant = false
 
@@ -61,7 +63,11 @@ struct AssistantView: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .onExitCommand(perform: close)
         .environment(\.openURL, OpenURLAction { url in
-            // Provider links are removed from the text; only the app's own consultation links remain.
+            // Provider links are removed from the text; only the app's own links remain.
+            if url.scheme == AssistantVisitsAnswer.appointmentLinkScheme, let openAppointment {
+                openAppointment(String(url.absoluteString.dropFirst(AssistantVisitsAnswer.appointmentLinkScheme.count + 1)))
+                return .handled
+            }
             guard let target = AssistantAnswerPresentation.consultation(from: url), let openConsultation else { return .discarded }
             openConsultation(target.patientID, target.encounterID)
             return .handled
@@ -493,8 +499,9 @@ private struct AssistantWebView: View {
     }
 }
 
-/// Patients found by the dates of their consultations: the criterion the app computed, one
-/// line per patient whose name opens the record and whose date opens that consultation.
+/// Patients found by the dates of their consultations or bookings: the criterion the app
+/// computed, one line each whose name opens the record and whose date opens that consultation
+/// or booking.
 private struct AssistantVisitsView: View {
     let visits: AssistantVisitsAnswer
     let openPatient: ((String) -> Void)?
@@ -519,12 +526,9 @@ private struct AssistantVisitsView: View {
     }
 
     private func line(_ row: AssistantVisitsAnswer.Row) -> AttributedString {
-        var text = AttributedString(visits.listsLastVisit ? "Última consulta em " : "Consulta em ")
-        var date = AttributedString(AssistantVisitsAnswer.day(row.date))
-        date.link = URL(string: "\(AssistantAnswerPresentation.consultationLinkScheme):\(row.patientID)/\(row.encounterID)")
-        text += date
-        if row.count > 1 { text += AttributedString(" · \(row.count) consultas no período") }
-        return text
+        var date = AttributedString(row.showsTime ? AssistantVisitsAnswer.dayAndTime(row.date) : AssistantVisitsAnswer.day(row.date))
+        date.link = row.link
+        return AttributedString(row.prefix) + date + AttributedString(row.suffix)
     }
 }
 

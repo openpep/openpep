@@ -3463,7 +3463,8 @@ struct ContentView: View {
             readWiki: assistantReadWiki,
             noteTarget: assistantNoteTarget,
             openPatient: openAssistantPatient,
-            openConsultation: openAssistantConsultation)
+            openConsultation: openAssistantConsultation,
+            openAppointment: selectCalendarAppointment)
     }
 
     /// Opens a record from a name in the assistant's reply, if the patient is still in this vault.
@@ -3639,8 +3640,9 @@ struct ContentView: View {
         let searchVisits: AssistantSession.SearchVisits = { query in
             let current = try await reload()
             try Task.checkCancellation()
-            return AssistantVisitsAnswer.make(query, patients: current.patients,
-                                              unavailableCount: current.unavailablePatients.count, now: Date())
+            return AssistantVisitsAnswer.make(query, patients: current.patients, appointments: current.appointments,
+                                              unavailablePatients: current.unavailablePatients.count,
+                                              unavailableAppointments: current.unavailableAppointments.count, now: Date())
         }
         session.submit(interpret: AssistantSession.interpretConfigured,
                        resolve: resolve, navigate: open, answer: answer, prepare: prepare, searchRecords: searchRecords,
