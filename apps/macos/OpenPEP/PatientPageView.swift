@@ -195,12 +195,6 @@ struct PatientPageView<Actions: View>: View {
 
     // MARK: Sections
 
-    private var recordsSubtitle: String {
-        let encounters = patient.encounters.count, documents = patient.rawAssets.count
-        return "\(encounters) \(encounters == 1 ? "consulta" : "consultas") · "
-            + "\(documents) \(documents == 1 ? "documento" : "documentos")"
-    }
-
     private var sectionPicker: some View {
         HStack(spacing: 10) {
             ForEach(PatientPageSection.allCases) { item in
@@ -208,7 +202,7 @@ struct PatientPageView<Actions: View>: View {
                 Button { section = item } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Label(item.title, systemImage: item.icon).font(.headline)
-                        Text(item == .records ? recordsSubtitle : "Problemas, medicamentos, alergias e exames")
+                        Text(item == .records ? "Consultas, transcrições e documentos" : "Problemas, medicamentos, alergias e exames")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 16)

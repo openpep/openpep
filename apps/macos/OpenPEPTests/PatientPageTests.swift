@@ -19,6 +19,25 @@ import Testing
                                                           authorizedForCare: true)) == nil)
     }
 
+    @Test("records are grouped as consultations, transcripts and documents")
+    func recordKinds() {
+        func entry(_ title: String, asset: Bool, media: String? = "text/plain", text: String = "texto") -> PatientHistoryEntry {
+            PatientHistoryEntry(id: title, title: title, timestamp: "2026-11-30T19:31:00Z", status: "Finalizada",
+                text: text, source: title, assetID: asset ? "ast_\(title)" : nil, issue: nil, mediaType: media)
+        }
+        let transcript = entry("transcricao-0198.txt", asset: true,
+                               text: "schema: openpep/transcript@1\nlocale: pt-BR\n---\n\nPaciente relata melhora.")
+        #expect(PatientHistoryPresentation.kind(of: transcript) == "transcripts")
+        #expect(PatientHistoryPresentation.title(transcript) == "Transcrição da consulta")
+        #expect(PatientHistoryPresentation.text(transcript) == "Paciente relata melhora.")
+        let document = entry("Pedido de exames.pdf", asset: true, media: "application/pdf")
+        #expect(PatientHistoryPresentation.kind(of: document) == "documents")
+        #expect(PatientHistoryPresentation.title(document) == "Pedido de exames.pdf")
+        // A text document that merely mentions a transcript is still a document.
+        #expect(PatientHistoryPresentation.kind(of: entry("Ficha de atendimento.txt", asset: true)) == "documents")
+        #expect(PatientHistoryPresentation.kind(of: entry("Consulta", asset: false, media: nil)) == "encounters")
+    }
+
     @Test("the photo placeholder shows the first and last initials")
     func initials() {
         #expect(PatientPageView<EmptyView>.initials(of: "Rafael Pires") == "RP")

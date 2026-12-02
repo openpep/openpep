@@ -364,6 +364,10 @@ extension AssistantResultsLayoutTests {
             #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
             #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
             #expect(labels.contains(section == .records ? "Opções de leitura" : "Resumo Internacional do Paciente"))
+            if section == .records {
+                // Questions about the records go to the assistant, not to a second AI box.
+                #expect(labels.contains("Transcrições") && !labels.contains("Consultar registros com IA"))
+            }
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
                 let directory = URL(fileURLWithPath: output)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
