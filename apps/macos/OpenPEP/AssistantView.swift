@@ -128,6 +128,9 @@ struct AssistantView: View {
             if let records = session.recordsAnswer {
                 AssistantRecordsView(records: records, openPatient: openPatient)
             }
+            if let visits = session.visitsAnswer {
+                AssistantVisitsView(visits: visits, openPatient: openPatient)
+            }
             if let web = session.webAnswer {
                 AssistantWebView(answer: web)
             } else if let answer = session.answer {
@@ -387,6 +390,7 @@ private struct AssistantPastReply: View {
             if let answer = turn.answer { AssistantAnswerContent(answer: answer, patientID: turn.answerPatientID) }
             if let records = turn.records { AssistantRecordsView(records: records, openPatient: openPatient) }
             if let web = turn.web { AssistantWebView(answer: web) }
+            if let visits = turn.visits { AssistantVisitsView(visits: visits, openPatient: openPatient) }
             if let reading = turn.reading { AssistantWikiReadingView(snapshot: reading, source: $source) }
             if let message = turn.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -486,6 +490,41 @@ private struct AssistantWebView: View {
         .environment(\.openURL, OpenURLAction { url in
             answer.citations.contains { $0.url.absoluteString == url.absoluteString } ? .systemAction : .discarded
         })
+    }
+}
+
+/// Patients found by the dates of their consultations: the criterion the app computed, one
+/// line per patient whose name opens the record and whose date opens that consultation.
+private struct AssistantVisitsView: View {
+    let visits: AssistantVisitsAnswer
+    let openPatient: ((String) -> Void)?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Todos os pacientes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.quaternary, in: Capsule())
+            Text(visits.criterion).font(.body.weight(.semibold))
+            Text(visits.summary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            ForEach(visits.rows) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    AssistantPatientLink(name: row.patientName, patientID: row.patientID, open: openPatient)
+                        .font(.body.weight(.semibold))
+                    Text(line(row)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(visits.coverage).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ row: AssistantVisitsAnswer.Row) -> AttributedString {
+        var text = AttributedString(visits.listsLastVisit ? "Última consulta em " : "Consulta em ")
+        var date = AttributedString(AssistantVisitsAnswer.day(row.date))
+        date.link = URL(string: "\(AssistantAnswerPresentation.consultationLinkScheme):\(row.patientID)/\(row.encounterID)")
+        text += date
+        if row.count > 1 { text += AttributedString(" · \(row.count) consultas no período") }
+        return text
     }
 }
 

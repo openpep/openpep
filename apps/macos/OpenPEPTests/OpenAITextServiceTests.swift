@@ -26,7 +26,7 @@ struct OpenAITextServiceTests {
         #expect(format["strict"] as? Bool == true)
         #expect(schema["additionalProperties"] as? Bool == false)
         #expect(Set(schema["required"] as? [String] ?? []) == ["action", "query"])
-        #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "searchWeb", "unsupported"])
+        #expect(action["enum"] as? [String] == ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "searchWeb", "searchVisits", "unsupported"])
     }
 
     @Test("web search adds only the web tool and keeps https citations")
