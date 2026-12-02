@@ -237,6 +237,7 @@ struct ContentView: View {
     @State private var patientPageSection: PatientPageSection = .records
     @State private var patientSheetSection: PatientPageSection = .records
     @State private var patientPageSheet: PatientPageSheetContext?
+    @State private var patientPagePointer: PatientPagePointer?
     @State private var lastSavedAt: String?
     @State private var errorMessage: String?
     @State private var noticeMessage: String?
@@ -3323,7 +3324,9 @@ struct ContentView: View {
                         ? { patientFormMode = .edit(patient.patientID) } : nil,
                     onBack: { requestNavigation(to: .patients) },
                     onOpenEntry: { openPatientHistoryEntry($0, context: context) },
-                    onExportEncounter: { exportHistoryEncounter($0, context: context) }) {
+                    onExportEncounter: { exportHistoryEncounter($0, context: context) },
+                    pointer: patientPagePointer,
+                    onAsk: { showAssistant(initialPrompt: $0, autoSubmit: true) }) {
                     HStack(spacing: 10) { patientActionButtons(patient) }
                         .buttonStyle(PatientCardActionStyle())
                         .tint(.accentColor)
@@ -3570,6 +3573,10 @@ struct ContentView: View {
                   !stillCurrent.isArchived, stillCurrent.record == patient.record else { throw AssistantIssue.changed }
             try Task.checkCancellation()
             try result.wikiReadingSnapshot?.revalidate(context: context)
+            // On this patient's page, the records the answer cites are outlined in the list.
+            if let pointer = PatientPagePointer.cited(by: result, patientID: fresh.patientID) {
+                patientPagePointer = pointer
+            }
             return result
         }
         let open: AssistantSession.Navigate = { intent, matches in

@@ -54,6 +54,10 @@ struct PatientHistoryView: View {
     var patientRevision: PatientSummary? = nil
     var onScrollTo: ((String) -> Void)? = nil
     var onExportEncounter: ((String) -> Void)? = nil
+    /// Records the assistant just cited, outlined in the list.
+    var highlighted: Set<String> = []
+    /// With it, the search field also asks the window's assistant: typing filters, Enter asks.
+    var onAsk: ((String) -> Void)? = nil
     @State private var showsWiki = false
     @State private var snapshot: PatientHistorySnapshot?
     @State private var presentedText: [String: String] = [:]
@@ -139,7 +143,7 @@ struct PatientHistoryView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if isEmbedded {
                     // The filter gets its own row, so it stays segmented beside a flexible search field.
-                    HStack { historySearchField; refreshButton }
+                    HStack { historySearchField; askButton; refreshButton }
                     historyKindPicker
                 } else {
                     ViewThatFits(in: .horizontal) {
@@ -170,7 +174,8 @@ struct PatientHistoryView: View {
                         }
                         if !isLoading && filtered.isEmpty {
                             ContentUnavailableView("Nenhum registro encontrado", systemImage: "magnifyingglass",
-                                description: Text("Altere a busca ou o período. A pesquisa não depende da IA."))
+                                description: Text(onAsk == nil ? "Altere a busca ou o período. A pesquisa não depende da IA."
+                                    : "Altere a busca ou aperte Enter para perguntar ao assistente."))
                         }
                         if let answer = cloudAnswer {
                             GroupBox("Proposta · " + answer.result.model) {
@@ -347,9 +352,28 @@ struct PatientHistoryView: View {
     }
 
     private var historySearchField: some View {
-        TextField("Buscar no histórico", text: $query).searchClearButton($query)
+        TextField(onAsk == nil ? "Buscar no histórico" : "Buscar no histórico ou perguntar ao assistente",
+                  text: $query).searchClearButton($query)
             .textFieldStyle(.roundedBorder)
+            .onSubmit(ask)
             .accessibilityLabel("Pesquisar no histórico deste paciente")
+    }
+
+    @ViewBuilder private var askButton: some View {
+        if onAsk != nil {
+            Button("Perguntar", systemImage: "sparkles", action: ask)
+                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help("Perguntar ao assistente; a resposta aparece no painel")
+        }
+    }
+
+    /// Sends the typed text to the assistant and clears the filter, so the whole list is back to
+    /// show the records the answer cites.
+    private func ask() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let onAsk, !text.isEmpty else { return }
+        onAsk(text)
+        query = ""
     }
 
     /// Everything the list can show, before the search and the kind filter.
@@ -526,6 +550,9 @@ struct PatientHistoryView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor, lineWidth: 2)
+                .opacity(highlighted.contains(entry.id) ? 1 : 0))
+            .accessibilityValue(highlighted.contains(entry.id) ? "Citado pelo assistente" : "")
         }
     }
 

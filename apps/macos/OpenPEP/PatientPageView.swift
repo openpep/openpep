@@ -5,6 +5,21 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// The records an assistant answer about this patient cited; the page outlines them and scrolls
+/// to the first. Each answer is a new pointer, even when it cites the same records.
+struct PatientPagePointer: Equatable, Sendable {
+    let patientID: String
+    let recordIDs: [String]
+    let answerID = UUID()
+
+    /// The records cited by an answer, in the list's order: newest first.
+    static func cited(by answer: PatientAIAnswer, patientID: String) -> Self? {
+        let ids = answer.citedSourceNumbers.sorted().map { answer.entries[$0 - 1] }
+            .sorted { $0.timestamp > $1.timestamp }.map(\.id)
+        return ids.isEmpty ? nil : Self(patientID: patientID, recordIDs: ids)
+    }
+}
+
 enum PatientPageSection: String, CaseIterable, Identifiable, Sendable {
     case records
     case ips
@@ -38,12 +53,20 @@ struct PatientPageView<Actions: View>: View {
     let onOpenEntry: (PatientHistoryEntry) -> Void
     var onAccept: ((PatientAIAnswer, String) throws -> Void)? = nil
     var onExportEncounter: ((String) -> Void)? = nil
+    var pointer: PatientPagePointer? = nil
+    /// Sends a question to the window's assistant, the same session as ⌘J.
+    var onAsk: ((String) -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
     @State private var copiedCPF = false
     @State private var ipsPending: Int?
     @State private var ipsRefresh = UUID()
 
+    private var pointedRecords: [String] {
+        pointer?.patientID == patient.patientID ? pointer?.recordIDs ?? [] : []
+    }
+
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let onBack {
@@ -63,7 +86,8 @@ struct PatientPageView<Actions: View>: View {
                 switch section {
                 case .records:
                     PatientHistoryView(context: context, onOpen: onOpenEntry, onClose: {}, onAccept: onAccept,
-                        isEmbedded: true, patientRevision: patient, onExportEncounter: onExportEncounter)
+                        isEmbedded: true, patientRevision: patient, onExportEncounter: onExportEncounter,
+                        highlighted: Set(pointedRecords), onAsk: onAsk)
                         .id(context.patientID)
                 case .ips:
                     PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
@@ -74,6 +98,16 @@ struct PatientPageView<Actions: View>: View {
             }
             .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: pointer) { _, _ in
+            guard let first = pointedRecords.first else { return }
+            section = .records
+            Task { @MainActor in
+                // Let the records load and lay out before scrolling to the cited one.
+                try? await Task.sleep(for: .milliseconds(450))
+                withAnimation { proxy.scrollTo(first, anchor: .center) }
+            }
+        }
         }
         .navigationTitle(patient.displayName)
         .task(id: patient.url.standardizedFileURL.path + ipsRefresh.uuidString) {
