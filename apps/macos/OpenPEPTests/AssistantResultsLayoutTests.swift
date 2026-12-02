@@ -76,7 +76,7 @@ import Vision
             }
         }
     }
-    @Test func answerAndSourceRemainVisibleInTheSamePanel() async throws {
+    @Test func answerShowsWithoutSourcesOrReviewLabel() async throws {
         let session = AssistantSession(), voice = AssistantVoiceSession()
         let patient = PatientSummary(patientID: "synthetic", url: URL(fileURLWithPath: "/synthetic"),
                                      record: nil, rawAssets: [], encounters: [])
@@ -85,7 +85,7 @@ import Vision
             resolve: { _ in .init(patients: [patient], approximate: false) }, navigate: { _, _ in Issue.record("Unexpected navigation") },
             answer: { _, _, _ in syntheticAssistantAnswer() })
         while session.isBusy { try await Task.sleep(for: .milliseconds(10)) }
-        let answer = try #require(session.answer)
+        _ = try #require(session.answer)
         let suite = "assistant-answer-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -99,8 +99,7 @@ import Vision
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host; window.appearance = NSAppearance(named: .aqua); window.orderFront(nil)
         defer { window.orderOut(nil) }
-        for mode in ["answer", "source", "return"] {
-            session.source = mode == "source" ? answer.entries[0] : nil
+        for mode in ["answer"] {
             try await Task.sleep(for: .milliseconds(200))
             host.layoutSubtreeIfNeeded()
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
@@ -111,7 +110,7 @@ import Vision
             let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 .joined(separator: " ").precomposedStringWithCanonicalMapping
             #expect(labels.contains("Enviar") && !labels.contains("Busca comum") && !labels.contains("OpenAI"))
-            #expect(labels.contains(mode == "source" ? "Voltar à resposta" : "Ver fontes"))
+            #expect(!labels.contains("Ver fontes") && !labels.contains("Proposta para revisão"))
             #expect(labels.contains("1,0 mg/dL"))
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
                 let path = URL(fileURLWithPath: output)

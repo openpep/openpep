@@ -11,6 +11,8 @@ struct PatientAIAnswer {
     let entries: [PatientHistoryEntry]
     let corrections: String
     var wikiReadingSnapshot: PatientWikiReadingSnapshot? = nil
+    /// Set when the consultation being recorded went with the question.
+    var liveConsultationThrough: Date? = nil
 
     var citedSourceNumbers: Set<Int> {
         guard let expression = try? NSRegularExpression(pattern: #"\[F(\d+)\]"#) else { return [] }

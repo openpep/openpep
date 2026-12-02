@@ -3458,10 +3458,49 @@ struct ContentView: View {
             close: { assistant.close() },
             settings: openAssistantSettings,
             readWiki: assistantReadWiki,
-            noteTarget: assistantNoteTarget)
+            noteTarget: assistantNoteTarget,
+            openPatient: openAssistantPatient,
+            openConsultation: openAssistantConsultation)
+    }
+
+    /// Opens a record from a name in the assistant's reply, if the patient is still in this vault.
+    private func openAssistantPatient(_ patientID: String) {
+        guard summary?.patients.contains(where: { $0.patientID == patientID }) == true else { return }
+        requestNavigation(to: .patient(patientID))
+    }
+
+    /// Opens a consultation linked from the assistant's reply in the same preview as the clinical search.
+    @MainActor
+    private func openAssistantConsultation(_ patientID: String, _ encounterID: String) {
+        guard let summary, let authorizationURL else { return }
+        withSecurityScopedAccess(to: authorizationURL) {
+            let refreshed = try VaultReader().open(summary.url)
+            self.summary = refreshed
+            guard let patient = refreshed.patients.first(where: { $0.patientID == patientID }),
+                  let encounter = patient.encounters.first(where: { $0.metadata.encounterID == encounterID }) else {
+                throw VaultValidationIssue(rule: "assistant.consultation_unavailable", path: encounterID,
+                    message: "A consulta não está mais disponível.")
+            }
+            searchEncounterPreview = SearchEncounterPreview(patientID: patient.patientID,
+                patientName: patient.displayName, encounter: encounter)
+        }
     }
 
     /// The running capture in this vault, whose notes accept a confirmed line from the assistant.
+    /// The consultation being recorded for this patient in this vault, taken when the question
+    /// is sent. Nothing is taken for another patient or with the setting off.
+    private func assistantLiveConsultation(patientID: String, vaultURL: URL) -> AssistantLiveConsultation? {
+        let session = transcriptionSession
+        guard AITextSettings.assistantLiveConsultationEnabled(), session.acceptsDoctorNotes,
+              let binding = session.binding, binding.patientID == patientID,
+              binding.vaultURL.standardizedFileURL == vaultURL.standardizedFileURL else { return nil }
+        let transcript = [session.stableTranscript, session.partialTranscript]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+        return AssistantLiveConsultation(patientID: patientID, notes: session.progressiveDoctorNotes,
+            summary: session.visibleProgressiveSummaryText, transcript: transcript,
+            through: session.lastTranscriptUpdate ?? Date())
+    }
+
     private var assistantNoteTarget: AssistantNoteTarget? {
         guard transcriptionSession.acceptsDoctorNotes, let binding = transcriptionSession.binding,
               binding.vaultURL.standardizedFileURL == summary?.url.standardizedFileURL else { return nil }
@@ -3522,7 +3561,9 @@ struct ContentView: View {
                   fresh.record == patient.record, !fresh.isArchived, let authorizationURL else { throw AssistantIssue.changed }
             let context = PatientHistoryContext(patientID: fresh.patientID, patientName: fresh.displayName,
                 vaultURL: current.url, authorizationURL: authorizationURL, insertionEncounter: nil)
-            let result = try await PatientQuestionService().answer(question: question, context: context, onText: progress)
+            let live = assistantLiveConsultation(patientID: fresh.patientID, vaultURL: current.url)
+            let result = try await PatientQuestionService().answer(question: question, context: context, live: live,
+                                                                   onText: progress)
             let latest = try await reload()
             guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
                   let stillCurrent = latest.patients.first(where: { $0.patientID == patient.patientID }),
@@ -3584,9 +3625,53 @@ struct ContentView: View {
             standaloneDocumentPatient = fresh
             assistant.owner?.makeKeyAndOrderFront(nil)
         }
+        let searchRecords = AITextSettings.assistantRecordsSearchEnabled()
+            ? assistantSearchRecords(reload: reload, initialModel: initialModel) : nil
+        let searchWeb = AITextSettings.assistantWebSearchEnabled() ? assistantSearchWeb(initialModel: initialModel) : nil
         session.submit(interpret: AssistantSession.interpretConfigured,
-                       resolve: resolve, navigate: open, answer: answer, prepare: prepare,
+                       resolve: resolve, navigate: open, answer: answer, prepare: prepare, searchRecords: searchRecords,
+                       searchWeb: searchWeb,
                        context: .init(patientID: contextPatientID, patientName: assistantContextPatientName))
+    }
+
+    /// A question about many patients: the records are read and filtered on this Mac, then
+    /// sent with the question. The answer only accepts patients and sources that were sent.
+    private func assistantSearchRecords(reload: @escaping @MainActor () async throws -> VaultSummary,
+                                        initialModel: String) -> AssistantSession.SearchRecords {
+        { question, terms in
+            let current = try await reload()
+            guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
+                  AITextSettings.assistantRecordsSearchEnabled(), let authorizationURL else { throw AssistantIssue.changed }
+            let vaultURL: URL = current.url
+            let source: AssistantRecordsSource = try await Task.detached {
+                try AssistantRecordsSource.load(question: question, query: terms, vaultURL: vaultURL,
+                                                authorizationURL: authorizationURL)
+            }.value
+            try Task.checkCancellation()
+            let prompt = AIPromptCatalog.patientRecordsSearch
+            let response = try await AITextSettings.configuredRequest(input: source.input,
+                instructions: prompt.instructions, responseFormat: .recordsAnswer)
+            guard assistantEnabled, assistantTextEnabled, AITextSettings.assistantRecordsSearchEnabled() else {
+                throw AssistantIssue.changed
+            }
+            return try AssistantRecordsAnswer.decode(response, source: source, promptVersion: prompt.id)
+        }
+    }
+
+    /// A general question answered with a web search. Only the typed question is sent;
+    /// nothing from the vault is read or added to it.
+    private func assistantSearchWeb(initialModel: String) -> AssistantSession.SearchWeb {
+        { question, progress in
+            guard assistantEnabled, assistantTextEnabled, assistantModel == initialModel,
+                  AITextSettings.assistantWebSearchEnabled() else { throw AssistantIssue.changed }
+            let prompt = AIPromptCatalog.assistantWebAnswer
+            let response = try await AITextSettings.configuredRequest(input: question,
+                instructions: prompt.instructions, webSearch: true, onText: progress)
+            guard assistantEnabled, assistantTextEnabled, AITextSettings.assistantWebSearchEnabled() else {
+                throw AssistantIssue.changed
+            }
+            return AssistantWebAnswer(response, promptVersion: prompt.id)
+        }
     }
 
     /// Reloads the vault for an assistant action and refuses it if the vault, screen or
