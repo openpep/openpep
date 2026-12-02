@@ -26,32 +26,327 @@ menuButton.addEventListener('click', () => { const open = menu.hidden; menu.hidd
 menu.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && !menu.hidden) { closeMenu(); menuButton.focus(); } });
 matchMedia('(min-width: 768px)').addEventListener('change', event => { if(event.matches) closeMenu(); });
-// A brief fly-by leaves the page interactive; motion preference always wins.
+// The bem-te-vi crosses the hero once, then comes back to rest on twigs that
+// grow only where the page has no text. Decorative: hidden from assistive
+// technology, and the reduced-motion preference always wins.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const flight = document.getElementById('flight');
-let flyby;
-async function fly() {
-  if (!flight || reducedMotion.matches || !flight.animate) return;
-  try { await flight.querySelector('img').decode(); } catch { return; }
-  if (reducedMotion.matches || window.scrollY > 80) return;
-  flight.hidden = false;
-  const w = innerWidth, h = Math.min(innerHeight, 900), size = flight.offsetWidth;
-  // The image contains a complete wingbeat from the approved film.
-  // Keep forward speed steady and follow a shallow, continuous flight arc.
-  const path = Array.from({ length: 25 }, (_, index) => {
-    const t = index / 24;
-    const arc = Math.sin(Math.PI * t);
-    const x = -size + (w + size * 2) * t;
-    const y = h * (.34 - .14 * arc);
-    const roll = -7 * Math.cos(Math.PI * t);
-    const scale = .85 + .12 * arc;
-    return { transform: `translate(${x}px, ${y}px) rotate(${roll}deg) scale(${scale})`, offset: t };
-  });
-  flyby = flight.animate(path, { duration: 3000, easing: 'linear', fill: 'both' });
-  flyby.finished.then(() => { flight.hidden = true; }).catch(() => { flight.hidden = true; });
+const bemtevi = flight && flight.animate ? createBemtevi(flight) : null;
+reducedMotion.addEventListener('change', event => { if (event.matches) bemtevi?.stop(); });
+if (bemtevi) { if (document.readyState === 'complete') bemtevi.start(); else window.addEventListener('load', bemtevi.start, { once: true }); }
+
+function createBemtevi(flight) {
+  const DIR = 'assets/images/bemtevi/';
+  const POSES = ['pousado', 'olha-cima', 'olha-baixo', 'olha-voce', 'agitado'];
+  const RATIO = 345 / 400;            // perch images are 400 × 345
+  const BODY = { x: .58, y: .46 };    // centre of the perched bird, as a fraction of the image
+  const HEAD = { x: .66, y: .2 };
+  const SPRITE = { x: .55, y: .53 };  // centre of the bird in the flight sprite
+  // Where twig and bird actually are in the image: [x0, y0, x1, y1] fractions.
+  const FOOTPRINT = [[.33, .1, .84, .9], [0, .72, .3, 1], [.25, .55, .55, .9], [.5, .3, .72, .68]];
+  const BLOCKERS = 'a,button,summary,label,input,select,textarea,video,iframe,img,svg,figure,details,[role=img],[role=tab],.screen-frame,.film-frame,.file-browser,.folder-panel,.ips-preview,.waveform,.tree';
+  const MAX_VISITS = 9;
+  const layer = document.createElement('div');
+  layer.className = 'bird-layer';
+  layer.setAttribute('aria-hidden', 'true');
+  document.body.append(layer);
+  layer.append(flight);
+  const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+  let state = 'idle', perch = null, visits = 0, nextVisitAt = 0, pointer = null, pointerAt = 0, ready, settleTimer, lookTimer;
+  const timers = new Set(), clicks = [];
+  const alive = () => state !== 'off';
+  const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); if (alive()) fn(); }, ms); timers.add(t); return t; };
+  const pause = ms => new Promise(resolve => later(resolve, ms));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const viewportWidth = () => document.documentElement.clientWidth;
+  const ease = (t, p) => 1 - Math.pow(1 - t, p);
+
+  function preload() {
+    ready ||= Promise.all([...POSES, 'galho', 'pena'].map(name => { const image = new Image(); image.src = `${DIR}${name}.webp`; return image.decode(); }));
+    return ready;
+  }
+
+  // Everything a perch must not cover: rendered text, controls and media.
+  function obstacles() {
+    const vh = innerHeight, vw = viewportWidth(), list = [], range = document.createRange();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: node => node.data.trim() && !layer.contains(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    for (let node; (node = walker.nextNode());) {
+      const box = node.parentElement.getBoundingClientRect();
+      if (!box.width || box.bottom < -40 || box.top > vh + 40) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) if (rect.width && rect.height) list.push(rect);
+    }
+    for (const element of document.querySelectorAll(BLOCKERS)) {
+      if (layer.contains(element)) continue;
+      const rect = element.getBoundingClientRect();
+      // Full-bleed images and bands are backgrounds: the bird may rest over them.
+      if (rect.width && rect.height && rect.bottom > 0 && rect.top < vh && rect.width < vw * .9) list.push(rect);
+    }
+    // A twig should not straddle the seam between two sections.
+    for (const element of document.querySelectorAll('header,section,footer,.hero-strip')) {
+      const rect = element.getBoundingClientRect();
+      for (const y of [rect.top, rect.bottom]) if (y > -20 && y < vh + 20) list.push({ left: 0, right: vw, top: y - 1, bottom: y + 1 });
+    }
+    return list;
+  }
+  function footprint(side, top, width) {
+    const height = width * RATIO, vw = viewportWidth(), margin = 14;
+    return FOOTPRINT.map(([x0, y0, x1, y1]) => ({
+      left: (side === 'left' ? x0 * width : vw - x1 * width) - margin,
+      right: (side === 'left' ? x1 * width : vw - x0 * width) + margin,
+      top: top + y0 * height - margin,
+      bottom: top + y1 * height + margin,
+    }));
+  }
+  const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const isClear = (boxes, list) => !boxes.some(box => list.some(rect => overlaps(box, rect)));
+  function perchWidth() { return Math.round(Math.min(190, Math.max(130, innerWidth * .115))); }
+  function findSpot(prefer, avoid) {
+    const width = perchWidth(), height = width * RATIO, list = obstacles(), spots = [];
+    for (const side of ['left', 'right']) {
+      for (let top = 76; top + height < innerHeight - 12; top += 14) {
+        if (avoid && side === avoid.side && Math.abs(top + scrollY - avoid.pageTop) < height * 1.4) continue;
+        if (isClear(footprint(side, top, width), list)) spots.push({ side, top });
+      }
+    }
+    if (!spots.length) return null;
+    const pool = spots.some(spot => spot.side === prefer) ? spots.filter(spot => spot.side === prefer) : spots;
+    const spot = pool[Math.floor(Math.random() * pool.length)];
+    return { side: spot.side, width, pageTop: spot.top + scrollY };
+  }
+
+  function buildPerch(spot) {
+    const element = document.createElement('div');
+    element.className = `perch perch-${spot.side}`;
+    element.style.width = `${spot.width}px`;
+    element.style.top = `${spot.pageTop}px`;
+    element.style.left = spot.side === 'left' ? '0' : `${viewportWidth() - spot.width}px`;
+    element.innerHTML = `<div class="perch-art"><img class="perch-twig" src="${DIR}galho.webp" alt=""><div class="perch-bird">${POSES.map(pose => `<img src="${DIR}${pose}.webp" data-pose="${pose}" alt="">`).join('')}</div><span class="perch-hit"></span></div>`;
+    layer.append(element);
+    const result = { ...spot, element, twig: element.querySelector('.perch-twig'), bird: element.querySelector('.perch-bird'), pose: '' };
+    element.querySelector('.perch-hit').addEventListener('click', () => startle(result));
+    element.querySelector('.perch-hit').addEventListener('pointerenter', () => { if (state === 'perched' && perch === result) setPose('olha-voce'); });
+    return result;
+  }
+  function point(target, fraction) {
+    const x = target.side === 'left' ? fraction.x * target.width : viewportWidth() - fraction.x * target.width;
+    return { x, y: target.pageTop + fraction.y * target.width * RATIO };
+  }
+  function setPose(pose) {
+    if (!perch || perch.pose === pose) return;
+    perch.pose = pose;
+    for (const image of perch.bird.children) image.classList.toggle('is-shown', image.dataset.pose === pose);
+  }
+  function grow(target) {
+    return target.twig.animate([{ clipPath: 'inset(0 100% 0 0)', opacity: 0 }, { opacity: 1, offset: .2 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], { duration: 1600, easing: 'cubic-bezier(.25,.75,.3,1)', fill: 'both' }).finished;
+  }
+  function wither(target) {
+    if (perch === target) perch = null;
+    target.element.querySelector('.perch-hit').remove();
+    target.twig.animate([{ clipPath: 'inset(0 0 0 0)', opacity: 1 }, { opacity: 1, offset: .6 }, { clipPath: 'inset(0 100% 0 0)', opacity: 0 }], { duration: 1800, easing: 'cubic-bezier(.5,0,.75,.4)', fill: 'both' })
+      .finished.then(() => target.element.remove(), () => target.element.remove());
+  }
+
+  // Flight sprite along a quadratic curve; `progress` shapes the speed.
+  function fly(from, control, to, { duration, progress, size, scale = () => 1, fade = false, rise = false }) {
+    flight.getAnimations().forEach(animation => animation.cancel());
+    flight.style.width = `${size}px`;
+    flight.hidden = false;
+    const frames = Array.from({ length: 41 }, (_, index) => {
+      const t = index / 40, u = progress(t), v = 1 - u;
+      const x = v * v * from.x + 2 * v * u * control.x + u * u * to.x;
+      const y = v * v * from.y + 2 * v * u * control.y + u * u * to.y;
+      const dx = 2 * v * (control.x - from.x) + 2 * u * (to.x - control.x);
+      const dy = 2 * v * (control.y - from.y) + 2 * u * (to.y - control.y);
+      const facing = dx < 0 ? -1 : 1, pitch = Math.max(-16, Math.min(16, Math.atan2(dy, Math.abs(dx) + 1) * 57.3 * .35)) * facing, s = scale(t);
+      // On landing the sprite dissolves into the perched bird over the last quarter.
+      const opacity = fade && t > .75 ? 1 - (t - .75) / .25 : rise && t < .06 ? t / .06 : 1;
+      return { transform: `translate(${x - (facing > 0 ? SPRITE.x : 1 - SPRITE.x) * size}px, ${y - SPRITE.y * size}px) rotate(${pitch}deg) scale(${facing * s}, ${s})`, opacity, offset: t };
+    });
+    return flight.animate(frames, { duration, easing: 'linear', fill: 'both' }).finished;
+  }
+  const spriteSize = width => width * 1.15;
+
+  async function arrive(target, from) {
+    const to = point(target, BODY), size = spriteSize(target.width), duration = from ? 1800 : 1600;
+    setPose('pousado');
+    // The perched bird fades in while the sprite slows to a stop, then settles its weight.
+    later(() => {
+      target.element.classList.add('is-perched');
+      target.bird.animate([{ opacity: 0, transform: 'translateY(-2%)' }, { opacity: 1, transform: 'translateY(.7%)', offset: .62 }, { opacity: 1, transform: 'none' }], { duration: 760, easing: 'cubic-bezier(.33,.6,.35,1)' });
+    }, duration * .73);
+    if (!from) {
+      const inward = target.side === 'left' ? 1 : -1;
+      from = { x: target.side === 'left' ? -size * .6 : viewportWidth() + size * .6, y: to.y - Math.min(300, innerHeight * .4) };
+      try { await fly(from, { x: to.x - inward * 20, y: to.y + 46 }, to, { duration, size, fade: true, progress: t => ease(t, 2.2), scale: t => 1.12 - .12 * t }); } catch { return; }
+    } else {
+      // Swing out past the twig and come back in, so the bird arrives facing the way it will perch.
+      const outward = target.side === 'left' ? -1 : 1;
+      try { await fly(from, { x: to.x + outward * Math.max(150, Math.abs(to.x - from.x) * .5), y: Math.min(from.y, to.y) - 70 }, to, { duration, size, fade: true, rise: true, progress: t => ease(t, 2.4) }); } catch { return; }
+    }
+    if (!alive()) return;
+    state = 'perched';
+    flight.hidden = true;
+    target.stay = later(() => { if (perch === target && state === 'perched') leave(target, false); }, rand(22000, 36000));
+    glance();
+    followReader();
+  }
+
+  async function visit(prefer) {
+    if (state !== 'away' || visits >= MAX_VISITS || document.hidden || Date.now() < nextVisitAt) return;
+    try { await preload(); } catch { return; }
+    if (state !== 'away') return;
+    const spot = findSpot(prefer);
+    if (!spot) return;
+    state = 'arriving';
+    visits += 1;
+    perch = buildPerch(spot);
+    const grown = grow(perch);
+    await pause(700);
+    await arrive(perch, null);
+    grown.catch(() => {});
+  }
+
+  async function leave(target, startled) {
+    clearTimeout(target.stay);
+    state = 'leaving';
+    const from = point(target, BODY), facing = target.side === 'left' ? 1 : -1;
+    if (startled) {
+      setPose('agitado');
+      target.bird.animate([{ transform: 'none' }, { transform: 'translateX(-1.5%) rotate(-1deg)' }, { transform: 'translateX(1.5%) rotate(1deg)' }, { transform: 'translateX(-1%)' }, { transform: 'none' }], { duration: 300 });
+      dropFeather(point(target, { x: BODY.x - .04, y: BODY.y + .08 }));
+      await pause(430);
+      if (!alive()) return;
+    }
+    const recent = clicks.filter(time => Date.now() - time < 60000).length;
+    const next = startled && recent < 3 && visits < MAX_VISITS && Math.random() < .55 ? findSpot(target.side === 'left' ? 'right' : 'left', target) : null;
+    target.element.classList.remove('is-perched');
+    target.bird.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' });
+    later(() => wither(target), 900);
+    if (next) {
+      visits += 1;
+      perch = buildPerch(next);
+      grow(perch).catch(() => {});
+      state = 'arriving';
+      await arrive(perch, from);
+      return;
+    }
+    const size = spriteSize(target.width), outward = facing;
+    const to = { x: outward > 0 ? viewportWidth() + size : -size, y: from.y - Math.min(260, innerHeight * .35) };
+    try { await fly(from, { x: from.x + outward * viewportWidth() * .35, y: from.y + 10 }, to, { duration: 2000, size, rise: true, progress: t => Math.pow(t, 1.5) }); } catch { return; }
+    if (!alive()) return;
+    flight.hidden = true;
+    state = 'away';
+    nextVisitAt = Date.now() + (recent >= 3 ? 45000 : startled ? 5000 : 20000);
+  }
+  function startle(target) {
+    if (state !== 'perched' || perch !== target) return;
+    clicks.push(Date.now());
+    leave(target, true);
+  }
+
+  // A loose feather sways down like a falling leaf and fades.
+  function dropFeather(at) {
+    const feather = document.createElement('img');
+    feather.className = 'bird-feather';
+    feather.src = `${DIR}pena.webp`;
+    feather.alt = '';
+    layer.append(feather);
+    const size = feather.offsetWidth || 28, drift = rand(-36, 36), fall = rand(150, 230), swings = rand(1.4, 2), spin = rand(-40, 40);
+    const frames = Array.from({ length: 49 }, (_, index) => {
+      const t = index / 48, phase = 2 * Math.PI * swings * t, pop = t < .08 ? -14 * Math.sin(Math.PI * t / .08) : 0;
+      const x = at.x + drift * t + 16 * Math.sin(phase) - size / 2;
+      const y = at.y + fall * t - 5 * Math.abs(Math.cos(phase)) + pop - size / 2;
+      return { transform: `translate(${x}px, ${y}px) rotate(${spin * t + 28 * Math.cos(phase)}deg)`, opacity: t < .7 ? 1 : 1 - (t - .7) / .3, offset: t };
+    });
+    feather.animate(frames, { duration: rand(5200, 6800), easing: 'linear', fill: 'both' }).finished.then(() => feather.remove(), () => feather.remove());
+  }
+
+  // Head moves in small, quick saccades, like a real bird.
+  function look() {
+    if (state !== 'perched' || !perch || !pointer) return;
+    const head = point(perch, HEAD), facing = perch.side === 'left' ? 1 : -1;
+    const dx = (pointer.x - head.x + scrollX) * facing, dy = pointer.y + scrollY - head.y, angle = Math.atan2(dy, Math.abs(dx));
+    setPose(Math.hypot(dx, dy) < 80 || dx < -40 ? 'olha-voce' : angle < -.45 ? 'olha-cima' : angle > .5 ? 'olha-baixo' : 'pousado');
+  }
+  function glance() {
+    later(() => {
+      if (state === 'perched' && Date.now() - pointerAt > 3000) {
+        const roll = Math.random();
+        setPose(roll < .4 ? 'pousado' : roll < .6 ? 'olha-cima' : roll < .8 ? 'olha-baixo' : 'olha-voce');
+      }
+      if (state === 'perched') glance();
+    }, rand(2200, 5200));
+  }
+  document.addEventListener('pointermove', event => {
+    if (!finePointer.matches) return;
+    pointer = { x: event.clientX, y: event.clientY };
+    pointerAt = Date.now();
+    if (state === 'perched' && !lookTimer) lookTimer = setTimeout(() => { lookTimer = null; look(); }, rand(140, 380));
+  }, { passive: true });
+
+  // After scrolling settles, a perch left behind goes and the bird may return.
+  addEventListener('scroll', () => {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      if (alive()) followReader();
+    }, 600);
+  }, { passive: true });
+  function followReader() {
+    if (state === 'perched' && perch) {
+      const rect = perch.element.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > innerHeight) { const old = perch; perch = null; clearTimeout(old.stay); old.element.remove(); state = 'away'; nextVisitAt = Date.now() + 6000; }
+    }
+    if (state === 'away') later(() => visit(), Math.max(rand(1200, 2600), nextVisitAt - Date.now() + 100));
+  }
+  // If the layout moves text under a perch, the bird leaves quietly.
+  let layoutTimer;
+  const layoutChanged = () => {
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(() => {
+      if (state !== 'perched' || !perch) return;
+      const rect = perch.element.getBoundingClientRect();
+      if (rect.left !== (perch.side === 'left' ? 0 : viewportWidth() - perch.width) || !isClear(footprint(perch.side, rect.top, perch.width), obstacles())) leave(perch, false);
+    }, 120);
+  };
+  addEventListener('resize', layoutChanged);
+  document.addEventListener('toggle', layoutChanged, true);
+  document.addEventListener('click', layoutChanged);
+  new ResizeObserver(layoutChanged).observe(document.body);
+
+  // The first crossing, from the approved film; the bird then comes back.
+  async function start() {
+    if (state !== 'idle' || reducedMotion.matches) return;
+    try { await flight.querySelector('img').decode(); } catch { return; }
+    if (!alive() || reducedMotion.matches) return;
+    state = 'crossing';
+    if (scrollY <= 80) {
+      flight.hidden = false;
+      const w = innerWidth, h = Math.min(innerHeight, 900), size = flight.offsetWidth;
+      // The image contains a complete wingbeat; keep forward speed steady on a shallow arc.
+      const path = Array.from({ length: 25 }, (_, index) => {
+        const t = index / 24, arc = Math.sin(Math.PI * t);
+        const x = -size + (w + size * 2) * t, y = h * (.34 - .14 * arc) + scrollY;
+        return { transform: `translate(${x}px, ${y}px) rotate(${-7 * Math.cos(Math.PI * t)}deg) scale(${.85 + .12 * arc})`, offset: t };
+      });
+      try { await flight.animate(path, { duration: 3000, easing: 'linear', fill: 'both' }).finished; } catch { return; }
+      if (!alive()) return;
+      flight.hidden = true;
+    }
+    state = 'away';
+    preload().catch(() => {});
+    later(() => visit('right'), 2600);
+  }
+  function stop() {
+    state = 'off';
+    timers.forEach(clearTimeout);
+    timers.clear();
+    layer.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+    layer.querySelectorAll('.perch,.bird-feather').forEach(element => element.remove());
+    flight.hidden = true;
+  }
+  return { start, stop };
 }
-reducedMotion.addEventListener('change', event => { if(event.matches && flight) { flyby?.cancel(); flight.hidden = true; } });
-if(document.readyState === 'complete') fly(); else window.addEventListener('load', fly, {once:true});
 
 // A large central play button; native controls return once the film starts.
 for (const frame of document.querySelectorAll('.film-frame')) {

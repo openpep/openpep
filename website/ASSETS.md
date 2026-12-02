@@ -13,6 +13,13 @@
   em `media/openpep-site-consultorio-v3` do openpep-archive. A versão anterior
   fica no histórico do repositório.
 - `bemtevi-flight.webp`: animação extraída do voo do teaser, com transparência.
+- `bemtevi/`: bem-te-vi pousado (`pousado`, `olha-cima`, `olha-baixo`,
+  `olha-voce`, `agitado`), o galho e a pena. Gemini 3 Pro Image via OpenRouter,
+  01/12/2026: a pose base usa como referência um quadro de `bemtevi-flight.webp`
+  e as demais, inclusive o galho sem o pássaro, são edições dela no mesmo
+  enquadramento; a pena saiu de um prompt próprio. Fundo de cor sólida recortado para transparência. Prompts,
+  originais e o script de recorte estão em `media/openpep-site-bemtevi` do
+  openpep-archive.
 - `film-poster.jpg`: pôster do filme anterior, de 69 s, mantido como imagem de
   compartilhamento. Cenas Google Veo 3.1.
 - `openpep-85s.mp4` e `film-poster-85s.jpg`: filme "O prontuário é uma pasta",
