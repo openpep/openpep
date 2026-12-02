@@ -135,11 +135,12 @@ private struct NewPatientContext: Identifiable {
     var id: String { patient.patientID }
 }
 
-private struct PatientWikiSheetContext: Identifiable, Equatable {
+/// The patient page opened over a consultation, so the note and any recording stay behind it.
+private struct PatientPageSheetContext: Identifiable {
     let vaultID: String
-    let patientID: String?
+    let history: PatientHistoryContext
 
-    var id: String { vaultID + ":" + (patientID ?? "all") }
+    var id: String { vaultID + ":" + history.patientID }
 }
 
 private struct EncounterStartContext: Identifiable {
@@ -233,8 +234,10 @@ struct ContentView: View {
     @State private var searchEncounterPreview: SearchEncounterPreview?
     @State private var pendingSearchAddendum: AddendumContext?
     @State private var pendingSearchResume: AppSelection?
-    @State private var patientHistoryContext: PatientHistoryContext?
-    @State private var patientWikiSheet: PatientWikiSheetContext?
+    @State private var patientPageSection: PatientPageSection = .records
+    @State private var patientSheetSection: PatientPageSection = .records
+    @State private var patientPageSheet: PatientPageSheetContext?
+    @State private var patientPagePointer: PatientPagePointer?
     @State private var lastSavedAt: String?
     @State private var errorMessage: String?
     @State private var noticeMessage: String?
@@ -506,7 +509,7 @@ struct ContentView: View {
                 undoError = nil
             }
             if oldSummary?.url != newSummary?.url || oldSummary?.manifest.vaultID != newSummary?.manifest.vaultID {
-                patientWikiSheet = nil
+                patientPageSheet = nil
             }
             clinicalSearchIndex = ClinicalSearchIndex(patients: newSummary?.patients ?? [])
             backupHistory = newSummary.flatMap { VaultBackupHistoryStore().entry(for: $0.manifest.vaultID) }
@@ -524,13 +527,15 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItemGroup {
-                Button { showWiki(patientID: assistantContextPatientID) } label: {
-                    Label("Wiki", systemImage: "book.closed")
+                // Only with a patient on screen: elsewhere there is no record to open.
+                if let patientID = assistantContextPatientID {
+                    Button { openPatientPage(patientID: patientID) } label: {
+                        Label("Prontuário", systemImage: "person.text.rectangle")
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .help("Prontuário do paciente · ⌘⇧J")
+                    .keyboardShortcut("j", modifiers: [.command, .shift])
                 }
-                .labelStyle(.titleAndIcon)
-                .help("Wiki do paciente · ⌘⇧J")
-                .keyboardShortcut("j", modifiers: [.command, .shift])
-                .disabled(summary == nil)
                 Button(action: toggleAssistant) {
                     Label("Assistente", systemImage: "sparkles")
                 }.help("Mostrar ou ocultar o assistente · ⌘J")
@@ -814,35 +819,39 @@ struct ContentView: View {
                     searchEncounterPreview = nil
                 })
         }
-        .sheet(item: $patientWikiSheet) { context in
-            if let summary, let authorizationURL, summary.manifest.vaultID == context.vaultID {
-                PatientWikiBrowser(vault: summary, authorizationURL: authorizationURL,
-                    initialPatientID: context.patientID, onClose: { patientWikiSheet = nil })
+        .sheet(item: $patientPageSheet) { sheet in
+            if let summary, summary.manifest.vaultID == sheet.vaultID,
+               let patient = summary.patients.first(where: { $0.patientID == sheet.history.patientID }) {
+                VStack(spacing: 0) {
+                    if transcriptionSession.isBusy, let binding = transcriptionSession.binding {
+                        HStack {
+                            Label(binding.patientName + " · " + transcriptionSession.status, systemImage: "mic.fill")
+                                .font(.callout)
+                            Spacer()
+                            if transcriptionSession.isRecording {
+                                Button("Parar gravação") { transcriptionSession.stop() }
+                            }
+                        }.padding(10).background(.bar)
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Fechar") { patientPageSheet = nil }.keyboardShortcut(.cancelAction)
+                    }.padding(.horizontal, 20).padding(.top, 14)
+                    PatientPageView(patient: patient, context: sheet.history,
+                        canWrite: summary.writingAllowed && !patient.isArchived, section: $patientSheetSection,
+                        onOpenEntry: { entry in
+                            patientPageSheet = nil
+                            openPatientHistoryEntry(entry, context: sheet.history)
+                        }, onAccept: { answer, text in
+                            try acceptPatientAIAnswer(answer, text: text, context: sheet.history)
+                        }, onExportEncounter: { encounterID in
+                            patientPageSheet = nil
+                            exportHistoryEncounter(encounterID, context: sheet.history)
+                        }) { EmptyView() }
+                }
+                .frame(minWidth: 820, idealWidth: 1050, minHeight: 650, idealHeight: 820)
             } else {
                 EmptyView()
-            }
-        }
-        .sheet(item: $patientHistoryContext) { context in
-            VStack(spacing: 0) {
-                if transcriptionSession.isBusy, let binding = transcriptionSession.binding {
-                    HStack {
-                        Label(binding.patientName + " · " + transcriptionSession.status, systemImage: "mic.fill")
-                            .font(.callout)
-                        Spacer()
-                        if transcriptionSession.isRecording {
-                            Button("Parar gravação") { transcriptionSession.stop() }
-                        }
-                    }.padding(10).background(.bar)
-                }
-                PatientHistoryView(context: context, onOpen: { entry in
-                    patientHistoryContext = nil
-                    openPatientHistoryEntry(entry, context: context)
-                }, onClose: { patientHistoryContext = nil }, onAccept: { answer, text in
-                    try acceptPatientAIAnswer(answer, text: text, context: context)
-                }, onExportEncounter: { encounterID in
-                    patientHistoryContext = nil
-                    exportHistoryEncounter(encounterID, context: context)
-                })
             }
         }
         .sheet(isPresented: $showsEncounterTranscription) {
@@ -1188,8 +1197,12 @@ struct ContentView: View {
             settingsView
         case let .settingsTopic(topic):
             settingsTopicView(topic)
-        case .patient:
-            patientsView
+        case let .patient(patientID):
+            if let patient = summary?.patients.first(where: { $0.patientID == patientID }) {
+                patientPage(patient)
+            } else {
+                emptyPatientView
+            }
         case let .encounter(patientID, encounterID):
             if let patient = summary?.patients.first(where: { $0.patientID == patientID }),
                let encounter = patient.encounters.first(where: {
@@ -1333,6 +1346,9 @@ struct ContentView: View {
                     Button("Ver histórico") { openPatientHistory(patient, fromAssistant: true) }
                         .buttonStyle(.bordered)
                 }
+                Button("Abrir prontuário") { requestNavigation(to: .patient(patient.patientID)) }
+                    .buttonStyle(.bordered)
+                    .help("Abrir a página do paciente: consultas, documentos e IPS")
                 Button(action: toggleExpansion) {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 16, weight: .medium))
@@ -1478,7 +1494,6 @@ struct ContentView: View {
         Button("Atender", systemImage: "stethoscope") {
             requestEncounterStart(.init(patientID: patient.patientID, appointmentID: nil))
         }.disabled(summary?.writingAllowed != true || patient.isArchived)
-        Button("Wiki", systemImage: "book.closed") { showWiki(patientID: patient.patientID) }
         Button("Agendar", systemImage: "calendar.badge.plus") {
             newAppointmentPatientID = patient.patientID
             appointmentFormMode = .create(defaultAppointmentStart)
@@ -1497,7 +1512,6 @@ struct ContentView: View {
         Menu {
             Button("Importar e escolher vínculo…") { chooseDocuments(for: patient, chooseBinding: true) }
                 .disabled(summary?.writingAllowed != true || patient.isArchived || isImportingDocuments)
-            Button("Ver histórico", systemImage: "clock.arrow.circlepath") { openPatientHistory(patient) }
             if summary?.writingAllowed == true, !patient.isArchived {
                 Button("Arquivar paciente…", role: .destructive) {
                     patientPendingArchive = patient.patientID
@@ -1758,7 +1772,9 @@ struct ContentView: View {
                         Divider()
                     }
                     if let patient {
-                        Button("Histórico", systemImage: "text.book.closed") { openPatientHistory(patient) }
+                        Button("Abrir prontuário", systemImage: "person.text.rectangle") {
+                            requestNavigation(to: .patient(patient.patientID))
+                        }
                     if summary?.writingAllowed == true, !patient.isArchived {
                         Button("Novo documento…", systemImage: "doc.badge.plus") {
                             standaloneDocumentVault = summary?.url
@@ -1766,10 +1782,6 @@ struct ContentView: View {
                             standaloneDocumentPatient = patient
                         }
                     }
-                        Button("Abrir paciente") {
-                            requestNavigation(to: .patient(patient.patientID))
-                        }
-                        .buttonStyle(.link)
                     }
                     if canEditAppointment(appointment) {
                         Button("Editar") {
@@ -3202,26 +3214,22 @@ struct ContentView: View {
     }
 
     private func openPatientContact(_ patient: PatientSummary, contact: PatientContact) {
-        do {
-            let url: URL
-            switch contact.type {
-            case .phone:
-                url = try WhatsAppShare.conversationURL(
-                    patient: patient,
-                    contactID: contact.id,
-                    destination: .app
-                )
-            case .email:
-                var components = URLComponents()
-                components.scheme = "mailto"
-                components.path = contact.value
-                guard let emailURL = components.url else { return }
-                url = emailURL
+        let url: URL
+        switch contact.type {
+        case .phone:
+            guard let chatURL = WhatsAppShare.chatURL(for: contact) else {
+                errorMessage = "Cadastre o telefone com o código do país (por exemplo, +55) para abrir no WhatsApp."
+                return
             }
-            NSWorkspace.shared.open(url)
-        } catch {
-            errorMessage = error.localizedDescription
+            url = chatURL
+        case .email:
+            var components = URLComponents()
+            components.scheme = "mailto"
+            components.path = contact.value
+            guard let emailURL = components.url else { return }
+            url = emailURL
         }
+        NSWorkspace.shared.open(url)
     }
 
     private func encounterStatusIcon(_ status: EncounterFinalizationStatus) -> String {
@@ -3278,9 +3286,56 @@ struct ContentView: View {
         }
     }
 
-    private func showWiki(patientID: String?) {
-        guard let vaultID = summary?.manifest.vaultID else { return }
-        patientWikiSheet = PatientWikiSheetContext(vaultID: vaultID, patientID: patientID)
+    /// ⌘⇧J: the IPS of the patient on screen.
+    private func openPatientPage(patientID: String) {
+        guard let patient = summary?.patients.first(where: { $0.patientID == patientID }) else { return }
+        Task { @MainActor in
+            guard await saveDraftBeforeNavigation() else { return }
+            presentPatientPage(patient, section: .ips)
+        }
+    }
+
+    /// Opens the patient's page. During a consultation it opens over the note, so the note and
+    /// any recording stay where they are; an AI answer can then go into that note's draft.
+    @MainActor
+    private func presentPatientPage(_ patient: PatientSummary, section: PatientPageSection) {
+        guard let summary, let authorizationURL else { return }
+        if case .encounter = selection {
+            patientSheetSection = section
+            patientPageSheet = PatientPageSheetContext(vaultID: summary.manifest.vaultID,
+                history: PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
+                    vaultURL: summary.url, authorizationURL: authorizationURL,
+                    insertionEncounter: selectedPatient?.patientID == patient.patientID
+                        && selectedEncounter?.finalizationStatus == .draft ? selectedEncounter : nil))
+        } else {
+            patientPageSection = section
+            navigate(to: .patient(patient.patientID))
+        }
+    }
+
+    private func patientPage(_ patient: PatientSummary) -> some View {
+        Group {
+            if let summary, let authorizationURL {
+                let context = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
+                    vaultURL: summary.url, authorizationURL: authorizationURL)
+                PatientPageView(patient: patient, context: context,
+                    canWrite: summary.writingAllowed && !patient.isArchived, section: $patientPageSection,
+                    onEdit: summary.writingAllowed && patient.record != nil
+                        ? { patientFormMode = .edit(patient.patientID) } : nil,
+                    onBack: { requestNavigation(to: .patients) },
+                    onOpenEntry: { openPatientHistoryEntry($0, context: context) },
+                    onExportEncounter: { exportHistoryEncounter($0, context: context) },
+                    pointer: patientPagePointer,
+                    onAsk: { showAssistant(initialPrompt: $0, autoSubmit: true) }) {
+                    HStack(spacing: 10) { patientActionButtons(patient) }
+                        .buttonStyle(PatientCardActionStyle())
+                        .tint(.accentColor)
+                }
+                .modifier(patientFileDrop(for: patient))
+            } else {
+                emptyPatientView
+            }
+        }
     }
 
     /// The consultation's tools. With the side panel open they move to its right, so the note
@@ -3289,8 +3344,7 @@ struct ContentView: View {
         VStack(spacing: 28) {
             encounterRailButton("Videochamada", icon: "video", linked: encounterRemoteLink(encounter) != nil) { openConfiguredVideoCall() }
                 .disabled(isOpeningEncounterDetails || googleMeetController.state == .creating)
-            encounterRailButton("Wiki", icon: "book.closed") { showWiki(patientID: patient.patientID) }
-            encounterRailButton("Histórico", icon: "clock.arrow.circlepath") { openPatientHistory(patient) }
+            encounterRailButton("Prontuário", icon: "person.text.rectangle") { openPatientHistory(patient) }
             encounterRailButton("Documentos", icon: "doc") { showsEncounterDocuments = true }
             encounterRailButton("Mais", icon: "ellipsis.circle") { showsEncounterMore = true }
                 .popover(isPresented: $showsEncounterMore) {
@@ -3519,6 +3573,10 @@ struct ContentView: View {
                   !stillCurrent.isArchived, stillCurrent.record == patient.record else { throw AssistantIssue.changed }
             try Task.checkCancellation()
             try result.wikiReadingSnapshot?.revalidate(context: context)
+            // On this patient's page, the records the answer cites are outlined in the list.
+            if let pointer = PatientPagePointer.cited(by: result, patientID: fresh.patientID) {
+                patientPagePointer = pointer
+            }
             return result
         }
         let open: AssistantSession.Navigate = { intent, matches in
@@ -3546,10 +3604,8 @@ struct ContentView: View {
                     .draft.persistedData == encounter.draft.persistedData else { throw AssistantIssue.changed }
             }
             self.summary = current
-            if intent.opensHistory, let patient = refreshedMatches.unambiguousPatient, let authorizationURL {
-                patientHistoryContext = PatientHistoryContext(patientID: patient.patientID,
-                    patientName: patient.displayName, vaultURL: current.url, authorizationURL: authorizationURL,
-                    insertionEncounter: selectedPatient?.patientID == patient.patientID && selectedEncounter?.finalizationStatus == .draft ? selectedEncounter : nil)
+            if intent.opensHistory, let patient = refreshedMatches.unambiguousPatient {
+                presentPatientPage(patient, section: .records)
                 return
             }
             let filter = AssistantPatientFilter(query: query, matches: refreshedMatches, opensHistory: intent.opensHistory)
@@ -4367,6 +4423,9 @@ struct ContentView: View {
                 ), mode: .edit(appointment.id))
                 savedAppointmentInForm = nil
                 if errorMessage == nil { appointmentActions = nil }
+            },
+            onOpenRecord: patient.map { patient in
+                { afterAppointmentActions { requestNavigation(to: .patient(patient.patientID)) } }
             }
         )
     }
@@ -5596,7 +5655,7 @@ struct ContentView: View {
 
     @MainActor
     private func openPatientHistory(_ patient: PatientSummary, fromAssistant: Bool = false) {
-        guard let vaultURL = summary?.url, let authorizationURL else { return }
+        guard let vaultURL = summary?.url, authorizationURL != nil else { return }
         let sourceSelection = selection
         Task { @MainActor in
             guard summary?.url == vaultURL, selection == sourceSelection,
@@ -5608,9 +5667,7 @@ struct ContentView: View {
                 errorMessage = AssistantIssue.changed.localizedDescription
                 return
             }
-            patientHistoryContext = PatientHistoryContext(patientID: currentPatient.patientID,
-                patientName: currentPatient.displayName, vaultURL: vaultURL, authorizationURL: authorizationURL,
-                insertionEncounter: selectedPatient?.patientID == patient.patientID && selectedEncounter?.finalizationStatus == .draft ? selectedEncounter : nil)
+            presentPatientPage(currentPatient, section: .records)
         }
     }
 
@@ -5638,7 +5695,7 @@ struct ContentView: View {
         draftText = draft.body
         lastSavedAt = draft.metadata.updatedAt
         draftSaveError = nil
-        patientHistoryContext = nil
+        patientPageSheet = nil
         noticeMessage = "Proposta aceita no rascunho, com fonte e modelo preservados."
     }
 

@@ -30,6 +30,14 @@ struct WhatsAppShare: Equatable {
         return url
     }
 
+    /// A chat with this phone on wa.me, which opens the installed app or WhatsApp Web. Nothing
+    /// is sent or pre-filled. Only numbers with a country code qualify.
+    static func chatURL(for contact: PatientContact) -> URL? {
+        guard contact.type == .phone, let option = TelemedicineContactResolver.option(for: contact),
+              option.destination.hasPrefix("+"), option.destination.dropFirst().first != "0" else { return nil }
+        return URL(string: "https://wa.me/" + option.destination.dropFirst())
+    }
+
     static func contacts(for patient: PatientSummary) -> [TelemedicineContactOption] {
         TelemedicineContactResolver.options(for: patient).filter {
             $0.type == .phone && $0.destination.hasPrefix("+") &&

@@ -20,6 +20,7 @@ struct OpenAIWebCitation: Equatable, Sendable {
 enum OpenAITextResponseFormat: Sendable {
     case progressiveSummary
     case patientWiki
+    case patientOverview
     case assistantIntent
     case diagnosisSuggestions
     case recordsAnswer
@@ -333,6 +334,8 @@ struct OpenAITextService: Sendable {
                 format = .progressiveSummary
             case .patientWiki:
                 format = .patientWiki
+            case .patientOverview:
+                format = .patientOverview
             case .assistantIntent:
                 format = .assistantIntent
             case .diagnosisSuggestions:
@@ -402,6 +405,11 @@ struct OpenAITextService: Sendable {
                 "paragraphs": .array(items: .object(wikiParagraph), maxItems: 20)
             ], required: ["topic", "paragraphs"])), maxItems: PatientWikiTopic.allCases.count)
         ], required: ["overview", "sections", "facts"]))
+
+        static let patientOverview = JSONSchemaFormat(name: "patient_overview", schema: ObjectSchema(properties: [
+            "summary": .object(wikiParagraph),
+            "pending": .array(items: .object(wikiParagraph), maxItems: PatientOverviewGeneration.maximumPendingItems)
+        ], required: ["summary", "pending"]))
 
         static let progressiveSummary = JSONSchemaFormat(
             name: "progressive_summary_operations",

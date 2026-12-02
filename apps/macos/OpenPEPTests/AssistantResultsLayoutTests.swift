@@ -318,6 +318,75 @@ extension AssistantResultsLayoutTests {
         #expect(!labels.contains("F1") && !labels.contains("Consulta inteiramente sintética"))
     }
 
+    /// The patient page names the patient and opens records and IPS in place, offline.
+    @Test func patientPageShowsIdentityAndBothSections() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "patient-page-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = try SyntheticReleaseSeeder().seed(in: root, at: Date())
+        let patient = try #require(vault.patients.first)
+        let suite = "patient-page-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: AITextSettings.enabledKey)
+        defaults.set(false, forKey: AITextSettings.autoWikiKey)
+        let context = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
+                                            vaultURL: vault.url, authorizationURL: root)
+        // A saved opening is shown as is, even with AI off: nothing is sent to show it.
+        try PatientWikiStore().saveOverview(PatientOverview(schema: PatientOverview.currentSchema,
+            patientID: patient.patientID, sourceFingerprint: String(repeating: "d", count: 64),
+            promptVersion: AIPromptCatalog.patientOverview.id, model: "synthetic-model",
+            generatedAt: "2026-12-01T12:00:00Z",
+            sources: [PatientWikiSource(id: "a", path: "a", sha256: String(repeating: "0", count: 64))],
+            summary: .init(text: "Arquiteta de 34 anos com cefaleia recorrente ligada a prazos e sono curto. Avaliação oftalmológica indicada e ainda não realizada.", sources: ["F1"]),
+            pending: [.init(text: "Resultado da avaliação oftalmológica", sources: ["F1"])]),
+            for: patient, expectedData: nil, validateSources: {})
+        for section in PatientPageSection.allCases {
+            let host = NSHostingView(rootView: PatientPageView(patient: patient, context: context, canWrite: true,
+                section: .constant(section), onEdit: {}, onBack: {}, onOpenEntry: { _ in },
+                onAsk: { _ in }) { Button("Atender") {} }
+                .defaultAppStorage(defaults).preferredColorScheme(.light)
+                .background(Color(nsColor: .windowBackgroundColor)))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 820),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = host; window.appearance = NSAppearance(named: .aqua); window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            try await Task.sleep(for: .seconds(1))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
+            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
+            let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: " ").precomposedStringWithCanonicalMapping
+            #expect(labels.contains(patient.displayName))
+            #expect(labels.contains("CPF") && labels.contains("Atender") && labels.contains("Pacientes"))
+            if section == .records {
+                // One field: typing filters the records, Enter or "Perguntar" asks the assistant.
+                #expect(labels.contains("perguntar ao assistente") && labels.contains("Perguntar"))
+            }
+            #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
+            #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
+            #expect(labels.contains(section == .records ? "Opções de leitura" : "Confirme ou ajuste cada informação"))
+            if section == .ips {
+                // The section button already names the IPS: no second frame title on the page.
+                #expect(!labels.contains("Resumo Internacional do Paciente"))
+                #expect(labels.contains("IPS revisado") || labels.contains("a revisar"))
+            }
+            if section == .records {
+                // Questions about the records go to the assistant, not to a second AI box.
+                #expect(labels.contains("Transcrições") && !labels.contains("Consultar registros com IA"))
+            }
+            if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
+                let directory = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try #require(bitmap.representation(using: .png, properties: [:]))
+                    .write(to: directory.appending(path: "patient-page-\(section.rawValue).png"))
+            }
+        }
+    }
+
     @Test func wikiIsReadableOfflineAndHasPatientPicker() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "wiki-browser-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

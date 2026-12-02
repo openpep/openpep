@@ -54,6 +54,10 @@ struct PatientHistoryView: View {
     var patientRevision: PatientSummary? = nil
     var onScrollTo: ((String) -> Void)? = nil
     var onExportEncounter: ((String) -> Void)? = nil
+    /// Records the assistant just cited, outlined in the list.
+    var highlighted: Set<String> = []
+    /// With it, the search field also asks the window's assistant: typing filters, Enter asks.
+    var onAsk: ((String) -> Void)? = nil
     @State private var showsWiki = false
     @State private var snapshot: PatientHistorySnapshot?
     @State private var presentedText: [String: String] = [:]
@@ -103,7 +107,8 @@ struct PatientHistoryView: View {
 
     private var filtered: [PatientHistoryEntry] {
         (snapshot?.entries ?? []).filter { entry in
-            !entry.isDraft && !PatientHistoryPresentation.isTechnical(entry) && entry.matches(query) && (kind == "all" || (kind == "documents" ? entry.isDocument : !entry.isDocument))
+            !entry.isDraft && !PatientHistoryPresentation.isTechnical(entry) && entry.matches(query)
+            && (kind == "all" || PatientHistoryPresentation.kind(of: entry) == kind)
             && (!dateFilter || entry.date.map {
                 $0 >= Calendar.current.startOfDay(for: fromDate)
                 && $0 < (Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: toDate)) ?? toDate)
@@ -121,21 +126,30 @@ struct PatientHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    historyTitle
-                    Spacer()
-                    headerActions
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    historyTitle
-                    headerActions
-                }
-            }.padding(20)
-            VStack(alignment: .leading, spacing: 10) {
+            // On the patient page, the page itself names the patient and the section.
+            if !isEmbedded {
                 ViewThatFits(in: .horizontal) {
-                    HStack { historySearchField; historyKindPicker }
-                    VStack(alignment: .leading, spacing: 8) { historySearchField; historyKindPicker }
+                    HStack {
+                        historyTitle
+                        Spacer()
+                        headerActions
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        historyTitle
+                        headerActions
+                    }
+                }.padding(20)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                if isEmbedded {
+                    // The filter gets its own row, so it stays segmented beside a flexible search field.
+                    HStack { historySearchField; askButton; refreshButton }
+                    historyKindPicker
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { historySearchField; historyKindPicker }
+                        VStack(alignment: .leading, spacing: 8) { historySearchField; historyKindPicker }
+                    }
                 }
                 DisclosureGroup("Opções de leitura", isExpanded: $showsFilters) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -145,7 +159,7 @@ struct PatientHistoryView: View {
                     .padding(.top, 4)
                 }
                 resultCount
-            }.padding(.horizontal, 20).padding(.bottom, 14).disabled(progress != nil)
+            }.padding(.horizontal, 20).padding(.top, isEmbedded ? 16 : 0).padding(.bottom, 14).disabled(progress != nil)
             Divider()
             ScrollViewReader { reader in
                 PatientHistoryVerticalContainer(isEmbedded: isEmbedded) {
@@ -160,7 +174,8 @@ struct PatientHistoryView: View {
                         }
                         if !isLoading && filtered.isEmpty {
                             ContentUnavailableView("Nenhum registro encontrado", systemImage: "magnifyingglass",
-                                description: Text("Altere a busca ou o período. A pesquisa não depende da IA."))
+                                description: Text(onAsk == nil ? "Altere a busca ou o período. A pesquisa não depende da IA."
+                                    : "Altere a busca ou aperte Enter para perguntar ao assistente."))
                         }
                         if let answer = cloudAnswer {
                             GroupBox("Proposta · " + answer.result.model) {
@@ -221,13 +236,16 @@ struct PatientHistoryView: View {
                     else { reader.scrollTo("summary", anchor: .top) }
                 }
             }
-            Divider()
-            DisclosureGroup("Consultar registros com IA", isExpanded: $showsAssistant) {
-                aiControls.padding(.top, 6)
+            // On the patient page, questions about the records go to the assistant.
+            if !isEmbedded {
+                Divider()
+                DisclosureGroup("Consultar registros com IA", isExpanded: $showsAssistant) {
+                    aiControls.padding(.top, 6)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .disabled(progress != nil)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .disabled(progress != nil)
         }
         .modifier(PatientHistoryFrame(isEmbedded: isEmbedded))
         .task(id: refreshID) {
@@ -252,24 +270,11 @@ struct PatientHistoryView: View {
             }.padding(24).frame(minWidth: 600, minHeight: 450)
         }
         .overlay {
-            if let entry = textPreview {
+            if !isEmbedded, let entry = textPreview {
                 GeometryReader { geometry in
                     ZStack {
                         Color.black.opacity(0.25).contentShape(Rectangle()).onTapGesture { textPreview = nil }
-                        VStack(alignment: .leading, spacing: 18) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.title).font(.title2.weight(.semibold))
-                                    Text(entry.displayDate).font(.callout).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("Fechar", systemImage: "xmark") { textPreview = nil }
-                                    .labelStyle(.iconOnly).buttonStyle(.plain).keyboardShortcut(.cancelAction)
-                            }
-                            Divider()
-                            ScrollView { ClinicalFormattedText(text: PatientHistoryPresentation.text(entry))
-                                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
-                        }
+                        textPreviewCard(entry)
                         .padding(24)
                         .frame(width: max(280, min(780, geometry.size.width - 48)), height: max(240, geometry.size.height - 64))
                         .background(.background, in: RoundedRectangle(cornerRadius: 18))
@@ -277,6 +282,11 @@ struct PatientHistoryView: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }.ignoresSafeArea()
             }
+        }
+        // Embedded in a scrolling page, an overlay would be as tall as the whole list.
+        .sheet(item: embeddedTextPreview) { entry in
+            textPreviewCard(entry).padding(24)
+                .frame(minWidth: 640, idealWidth: 780, minHeight: 480, idealHeight: 640)
         }
         .sheet(item: $delivery) { delivery in
             DocumentDeliveryView(files: delivery.files, patient: deliveryPatient,
@@ -298,9 +308,35 @@ struct PatientHistoryView: View {
         }
     }
 
+    private var embeddedTextPreview: Binding<PatientHistoryEntry?> {
+        Binding(get: { isEmbedded ? textPreview : nil }, set: { textPreview = $0 })
+    }
+
+    private func textPreviewCard(_ entry: PatientHistoryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.title).font(.title2.weight(.semibold))
+                    Text(entry.displayDate).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Fechar", systemImage: "xmark") { textPreview = nil }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).keyboardShortcut(.cancelAction)
+            }
+            Divider()
+            ScrollView { ClinicalFormattedText(text: PatientHistoryPresentation.text(entry))
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+        }
+    }
+
+    private var refreshButton: some View {
+        Button("Atualizar", systemImage: "arrow.clockwise") { refreshID = UUID() }
+            .disabled(isLoading || progress != nil || cloudAnswer != nil)
+    }
+
     private var historyTitle: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(isEmbedded ? "Linha do tempo" : "Histórico do paciente")
+            Text("Histórico do paciente")
                 .font(.title2.weight(.semibold))
             Text(snapshot?.patientName ?? context.patientName)
                 .foregroundStyle(.secondary)
@@ -310,27 +346,70 @@ struct PatientHistoryView: View {
     private var headerActions: some View {
         HStack {
             Button("Wiki", systemImage: "book.closed") { showsWiki = true }
-            Button("Atualizar", systemImage: "arrow.clockwise") { refreshID = UUID() }
-                .disabled(isLoading || progress != nil || cloudAnswer != nil)
-            if !isEmbedded {
-                Button("Fechar", action: onClose).keyboardShortcut(.cancelAction)
-            }
+            refreshButton
+            Button("Fechar", action: onClose).keyboardShortcut(.cancelAction)
         }
     }
 
     private var historySearchField: some View {
-        TextField("Buscar no histórico", text: $query).searchClearButton($query)
+        TextField(onAsk == nil ? "Buscar no histórico" : "Buscar no histórico ou perguntar ao assistente",
+                  text: $query).searchClearButton($query)
             .textFieldStyle(.roundedBorder)
+            .onSubmit(ask)
             .accessibilityLabel("Pesquisar no histórico deste paciente")
     }
 
-    private var historyKindPicker: some View {
-        Picker("Mostrar", selection: $kind) {
-            Text("Tudo").tag("all")
-            Text("Consultas").tag("encounters")
-            Text("Documentos").tag("documents")
+    @ViewBuilder private var askButton: some View {
+        if onAsk != nil {
+            Button("Perguntar", systemImage: "sparkles", action: ask)
+                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help("Perguntar ao assistente; a resposta aparece no painel")
         }
-        .pickerStyle(.menu)
+    }
+
+    /// Sends the typed text to the assistant and clears the filter, so the whole list is back to
+    /// show the records the answer cites.
+    private func ask() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let onAsk, !text.isEmpty else { return }
+        onAsk(text)
+        query = ""
+    }
+
+    /// Everything the list can show, before the search and the kind filter.
+    private var listedEntries: [PatientHistoryEntry] {
+        (snapshot?.entries ?? []).filter { !$0.isDraft && !PatientHistoryPresentation.isTechnical($0) }
+    }
+
+    private func kindLabel(_ kind: String, _ title: String) -> String {
+        guard snapshot != nil else { return title }
+        let count = kind == "all" ? listedEntries.count
+            : listedEntries.filter { PatientHistoryPresentation.kind(of: $0) == kind }.count
+        return "\(title) (\(count))"
+    }
+
+    private var historyKindOptions: some View {
+        ForEach(PatientHistoryPresentation.kinds, id: \.id) { option in
+            Text(kindLabel(option.id, option.title)).tag(option.id)
+        }
+    }
+
+    @ViewBuilder private var historyKindPicker: some View {
+        if isEmbedded {
+            // Segmented when it fits; beside the assistant panel the page is narrow.
+            ViewThatFits(in: .horizontal) {
+                Picker("Mostrar", selection: $kind) { historyKindOptions }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                Picker("Mostrar", selection: $kind) { historyKindOptions }
+                    .pickerStyle(.menu)
+                    .fixedSize()
+            }
+        } else {
+            Picker("Mostrar", selection: $kind) { historyKindOptions }
+                .pickerStyle(.menu)
+        }
     }
 
     @ViewBuilder private var periodControls: some View {
@@ -459,7 +538,7 @@ struct PatientHistoryView: View {
                     let text = presentedText[entry.id] ?? ""
                     let expanded = expandedEntries.contains(entry.id)
                     Text(expanded ? text : PatientHistoryPresentation.preview(text))
-                        .font(.system(size: textSize)).foregroundStyle(.secondary).lineLimit(expanded ? nil : 6)
+                        .font(.system(size: textSize)).foregroundStyle(.secondary).lineLimit(expanded ? nil : (isEmbedded ? 3 : 6))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .clipped().textSelection(.disabled)
                     Button(expanded ? "Ver menos" : "Ver mais…", systemImage: expanded ? "chevron.up" : "chevron.down") {
@@ -471,16 +550,19 @@ struct PatientHistoryView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor, lineWidth: 2)
+                .opacity(highlighted.contains(entry.id) ? 1 : 0))
+            .accessibilityValue(highlighted.contains(entry.id) ? "Citado pelo assistente" : "")
         }
     }
 
     private func entryTitle(_ entry: PatientHistoryEntry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(entry.title)
+            Text(PatientHistoryPresentation.title(entry))
                 .font(.system(size: textSize + 2, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(entry.title)
+                .help(PatientHistoryPresentation.title(entry))
             Text([entry.date?.formatted(.dateTime.hour().minute().locale(Locale(identifier: "pt_BR"))), entry.status.hasPrefix("Documento guardado") ? nil : entry.status]
                 .compactMap { $0 }
                 .joined(separator: " · "))
@@ -509,10 +591,12 @@ struct PatientHistoryView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(PatientHistoryPresentation.text(entry), forType: .string)
                 }.disabled(entry.text.isEmpty)
-                Toggle("Usar como fonte para IA", isOn: Binding(get: { selected.contains(entry.id) }, set: {
-                    if $0 { selected.insert(entry.id) } else { selected.remove(entry.id) }
-                }))
-                .disabled(entry.issue != nil || entry.text.isEmpty || progress != nil)
+                if !isEmbedded {
+                    Toggle("Usar como fonte para IA", isOn: Binding(get: { selected.contains(entry.id) }, set: {
+                        if $0 { selected.insert(entry.id) } else { selected.remove(entry.id) }
+                    }))
+                    .disabled(entry.issue != nil || entry.text.isEmpty || progress != nil)
+                }
                 if entry.id.hasPrefix("enc_"), let onExportEncounter {
                     Divider()
                     Button("Exportar consulta…", systemImage: "square.and.arrow.up") { onExportEncounter(entry.id) }
@@ -710,6 +794,24 @@ struct PatientHistoryView: View {
 
 /// Presentation only: source artifacts remain available to provenance verification.
 enum PatientHistoryPresentation {
+    static let kinds: [(id: String, title: String)] = [
+        ("all", "Tudo"), ("encounters", "Consultas"), ("transcripts", "Transcrições"), ("documents", "Documentos")
+    ]
+
+    /// A consultation's recording transcript, saved as a text file linked to that consultation.
+    static func isTranscript(_ entry: PatientHistoryEntry) -> Bool {
+        entry.isDocument && entry.mediaType == "text/plain" && entry.title.hasPrefix("transcricao-")
+    }
+
+    static func kind(of entry: PatientHistoryEntry) -> String {
+        guard entry.isDocument else { return "encounters" }
+        return isTranscript(entry) ? "transcripts" : "documents"
+    }
+
+    static func title(_ entry: PatientHistoryEntry) -> String {
+        isTranscript(entry) ? "Transcrição da consulta" : entry.title
+    }
+
     static func isTechnical(_ entry: PatientHistoryEntry) -> Bool {
         entry.isDocument && entry.title.hasPrefix("openpep-progressive-summary-source-")
             && entry.text.hasPrefix("Fonte de resumo progressivo aceita")
@@ -726,6 +828,10 @@ enum PatientHistoryPresentation {
     static func text(_ entry: PatientHistoryEntry) -> String {
         let body: String
         if !entry.isDocument, let page = try? LinearConsultationPage(body: entry.text) { body = page.consultation }
+        else if isTranscript(entry), let start = entry.text.range(of: "\n---\n\n") {
+            // The transcript file starts with technical metadata; only the speech is shown.
+            body = String(entry.text[start.upperBound...])
+        }
         else { body = entry.text }
         return ClinicalTextPresentation.clean(body)
     }
