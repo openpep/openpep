@@ -33,7 +33,7 @@ import Testing
                 }
             #expect(result.entries.map(\.id) == [first.id])
             #expect(result.wikiReadingSnapshot?.entries.map(\.id) == [first.id])
-            #expect(result.promptVersion == "openpep/patient-history-question-openai-pt-BR@6")
+            #expect(result.promptVersion == "openpep/patient-history-question-openai-pt-BR@7")
             let clinical = try PatientAIContext.load(context: fixture.history, corrections: "", includeDrafts: false)
             #expect(result.sourceFingerprint == clinical.fingerprint)
             #expect(try Data(contentsOf: fixture.patient.url.appending(path: "wiki/summary.md")) == summaryBefore)
