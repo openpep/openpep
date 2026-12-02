@@ -7,6 +7,14 @@ struct OpenAITextResult: Sendable {
     let text: String
     let model: String
     let responseID: String
+    /// Pages cited by the web search tool. Only https addresses are kept.
+    var citations: [OpenAIWebCitation] = []
+}
+
+struct OpenAIWebCitation: Equatable, Sendable {
+    let url: URL
+    let title: String
+    var host: String { url.host(percentEncoded: false).map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? url.absoluteString }
 }
 
 enum OpenAITextResponseFormat: Sendable {
@@ -14,6 +22,7 @@ enum OpenAITextResponseFormat: Sendable {
     case patientWiki
     case assistantIntent
     case diagnosisSuggestions
+    case recordsAnswer
 }
 
 enum OpenAITextIssue: Error, LocalizedError, Equatable, Sendable {
@@ -101,6 +110,7 @@ struct OpenAITextService: Sendable {
         model: String,
         apiKey: String,
         responseFormat: OpenAITextResponseFormat? = nil,
+        webSearch: Bool = false,
         onText progress: Progress? = nil
     ) async throws -> OpenAITextResult {
         try Task.checkCancellation()
@@ -131,7 +141,8 @@ struct OpenAITextService: Sendable {
             maxOutputTokens: 8_192,
             text: responseFormat.map(RequestText.init),
             reasoning: Self.reasoningEffort(for: normalizedModel).map(RequestReasoning.init),
-            stream: progress == nil ? nil : true
+            stream: progress == nil ? nil : true,
+            tools: webSearch ? [RequestTool(type: "web_search")] : nil
         ))
         if let progress { return try await streamedResponse(for: request, progress: progress) }
 
@@ -250,7 +261,21 @@ struct OpenAITextService: Sendable {
         guard text.count <= Self.maximumResponseCharacters else {
             throw OpenAITextIssue.responseTooLarge
         }
-        return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id)
+        var citations: [OpenAIWebCitation] = []
+        for annotation in content.flatMap({ $0.annotations ?? [] }) where annotation.type == "url_citation" {
+            guard let citation = Self.citation(annotation), !citations.contains(where: { $0.url == citation.url }) else { continue }
+            citations.append(citation)
+        }
+        return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id, citations: citations)
+    }
+
+    /// A cited page is kept only as an https address with a host; anything else is dropped.
+    private static func citation(_ annotation: ResponseBody.Output.Content.Annotation) -> OpenAIWebCitation? {
+        guard let raw = annotation.url, raw.count <= 2_048, let url = URL(string: raw),
+              url.scheme?.lowercased() == "https", url.host(percentEncoded: false)?.isEmpty == false,
+              url.user == nil, url.password == nil else { return nil }
+        let title = (annotation.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return OpenAIWebCitation(url: url, title: title.isEmpty || title.count > 300 ? (url.host(percentEncoded: false) ?? raw) : title)
     }
 
     /// Reasoning effort sent only to the model family chosen for clinical text;
@@ -282,11 +307,17 @@ struct OpenAITextService: Sendable {
         let reasoning: RequestReasoning?
         /// Present only for a streamed request, so other requests keep the same body.
         let stream: Bool?
+        /// Present only when web search is allowed for this request.
+        let tools: [RequestTool]?
 
         enum CodingKeys: String, CodingKey {
-            case model, input, instructions, store, text, reasoning, stream
+            case model, input, instructions, store, text, reasoning, stream, tools
             case maxOutputTokens = "max_output_tokens"
         }
+    }
+
+    private struct RequestTool: Encodable, Sendable {
+        let type: String
     }
 
     private struct RequestReasoning: Encodable, Sendable {
@@ -306,6 +337,8 @@ struct OpenAITextService: Sendable {
                 format = .assistantIntent
             case .diagnosisSuggestions:
                 format = .diagnosisSuggestions
+            case .recordsAnswer:
+                format = .recordsAnswer
             }
         }
     }
@@ -317,8 +350,16 @@ struct OpenAITextService: Sendable {
         let schema: ObjectSchema
 
         static let assistantIntent = JSONSchemaFormat(name: "assistant_intent", schema: ObjectSchema(
-            properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "unsupported"]),
+            properties: ["action": .string(enumValues: ["openPatient", "openHistory", "askPatient", "prepareDocument", "searchRecords", "searchWeb", "unsupported"]),
                          "query": .string(enumValues: nil)], required: ["action", "query"]))
+
+        static let recordsAnswer = JSONSchemaFormat(name: "records_answer", schema: ObjectSchema(
+            properties: ["summary": .string(enumValues: nil),
+                         "rows": .array(items: .object(ObjectSchema(properties: [
+                             "patient": .string(enumValues: nil), "text": .string(enumValues: nil),
+                             "sources": .array(items: .string(enumValues: nil), maxItems: 50)
+                         ], required: ["patient", "text", "sources"])), maxItems: 300)],
+            required: ["summary", "rows"]))
 
         static let diagnosisSuggestions = JSONSchemaFormat(name: "diagnosis_suggestions", schema: ObjectSchema(
             properties: ["diagnoses": .array(items: .object(ObjectSchema(
@@ -473,9 +514,15 @@ struct OpenAITextService: Sendable {
     private struct ResponseBody: Decodable {
         struct Output: Decodable {
             struct Content: Decodable {
+                struct Annotation: Decodable {
+                    let type: String
+                    let url: String?
+                    let title: String?
+                }
                 let type: String
                 let text: String?
                 let refusal: String?
+                let annotations: [Annotation]?
             }
 
             let type: String

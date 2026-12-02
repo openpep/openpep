@@ -32,6 +32,30 @@ struct AssistantAnswerPresentationTests {
         #expect(!(paragraphs.flatMap { Array($0.runs) }).contains { $0.link != nil })
     }
 
+    @Test func datesOfOneSentConsultationBecomeLinks() throws {
+        func entry(_ id: String, _ timestamp: String, _ source: String, asset: String? = nil) -> PatientHistoryEntry {
+            .init(id: id, title: "Consulta sintética", timestamp: timestamp, status: "Finalizada", text: "x",
+                  source: source, assetID: asset, issue: nil)
+        }
+        let entries = [
+            entry("enc_a", "2026-10-23T13:00:00Z", "content/notes/final/a.md"),
+            entry("doc_b", "2026-11-29T13:00:00Z", "raw/b.pdf", asset: "doc_b"),
+            entry("enc_c", "2026-11-02T13:00:00Z", "content/notes/final/c.md"),
+            entry("enc_d", "2026-11-02T15:00:00Z", "content/notes/final/d.md"),
+            entry("add_e", "2026-09-10T13:00:00Z", "content/notes/addenda/e.md"),
+        ]
+        let text = "Antes da consulta de 23/10/2026; em 29/11/2026 e 2/11/2026 sem detalhe; 10/09/2026; 123/10/2026."
+        let paragraph = try #require(AssistantAnswerPresentation.linkingConsultations(
+            AssistantAnswerPresentation.paragraphs(text), patientID: "pt_x", entries: entries).first)
+        let links = paragraph.runs.compactMap { run in run.link.map { (String(paragraph[run.range].characters), $0) } }
+        #expect(links.map(\.0) == ["23/10/2026"])
+        let target = try #require(links.first.flatMap { AssistantAnswerPresentation.consultation(from: $0.1) })
+        #expect(target.patientID == "pt_x" && target.encounterID == "enc_a")
+        #expect(AssistantAnswerPresentation.consultation(from: URL(string: "https://example.invalid/pt_x/enc_a")!) == nil)
+        #expect(AssistantAnswerPresentation.linkingConsultations(AssistantAnswerPresentation.paragraphs(text),
+            patientID: nil, entries: entries).allSatisfy { !$0.runs.contains { $0.link != nil } })
+    }
+
     @Test func clinicalValuesSurviveInlineFormatting() {
         let values = "PA 130/85 mmHg; creatinina 1,0 mg/dL; razão 3:1; PCR <5 mg/L; leucócitos 2*10^9/L; cod_interno_a_b."
         #expect(AssistantAnswerPresentation.paragraphs(values).map { String($0.characters) } == [values])

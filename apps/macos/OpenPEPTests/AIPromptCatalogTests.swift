@@ -11,7 +11,7 @@ struct AIPromptCatalogTests {
     @Test("catalog identities and ordered layers are explicit")
     func catalogStructure() {
         let prompts = AIPromptCatalog.all
-        #expect(prompts.count == 8)
+        #expect(prompts.count == 10)
         #expect(Set(prompts.map(\.id)).count == prompts.count)
         #expect(prompts.allSatisfy { !$0.id.isEmpty && !$0.layers.isEmpty })
         #expect(prompts.allSatisfy { prompt in
@@ -37,8 +37,11 @@ struct AIPromptCatalogTests {
             == "c1e8660eaeec7d8192d346a91fe44e88b104590f6c25c34161b70c54dba1b0db")
         #expect(AIPromptCatalog.patientHistoryOpenAI.instructions.contains("120 palavras"))
         #expect(AIPromptCatalog.patientHistoryOpenAI.instructions.contains("sem Markdown"))
-        #expect(AIPromptCatalog.patientHistoryOpenAI.id == "openpep/patient-history-question-openai-pt-BR@5")
+        #expect(AIPromptCatalog.patientHistoryOpenAI.id == "openpep/patient-history-question-openai-pt-BR@6")
         #expect(AIPromptCatalog.patientHistoryOpenAI.instructions.contains("Não escreva fontes no texto"))
+        #expect(AIPromptCatalog.patientHistoryOpenAI.instructions.contains("Consulta em andamento"))
+        #expect(AIPromptCatalog.definition(id: "openpep/patient-history-question-openai-pt-BR@5").map { digest($0.instructions) }
+            == "93005434f6c02b17b6fe8bf6a5211171499a0eb6be5fe618fdfa1a4d52e1895e")
         #expect(AIPromptCatalog.definition(id: "openpep/patient-history-question-openai-pt-BR@4").map { digest($0.instructions) }
             == "539f7081042deb6fb151fef5e9c07cb8288f2d1b3b3429ba41221ac51244dcad")
         #expect(AIPromptCatalog.patientHistoryOpenAI.instructions.contains("Se fornecidos"))
@@ -64,8 +67,10 @@ struct AIPromptCatalogTests {
             "openpep/progressive-consultation-summary-pt-BR@8": "037c49b2de9c75adab0590c914c116c8eacc341ac08585a54da251c877dc65c4",
             "openpep/final-consultation-summary-apple-pt-BR@1": "7b6ccd2d67a72244845d56dd0cc7e0dd1ff4af4732dd7d160f8ad2629910678e",
             "openpep/patient-history-question-apple-pt-BR@1": "38e7ac42701ebeb7dae2492315f386453f427b5b9014dc60256a870ba34a7f55",
-            "openpep/patient-history-question-openai-pt-BR@5": "93005434f6c02b17b6fe8bf6a5211171499a0eb6be5fe618fdfa1a4d52e1895e",
+            "openpep/patient-history-question-openai-pt-BR@6": "418540c43300328a6b227841ede29e506f9631f45a160d574ad4934fb0e01aa8",
             "openpep/diagnosis-suggestion-pt-BR@1": "9cddab7b36a0d405ed0e42feb867b039d41b9a5057c18f1bc3159b99f1a70a35",
+            "openpep/patient-records-search-pt-BR@1": "edd96e425a5bad229ed2b267c0a4a280f3b0c2b9444ac9ce16a8bdfe21a3ef6b",
+            "openpep/assistant-web-answer-pt-BR@1": "63a28615ae31a357067df0347a8ac76236f96ff5faa2285b72b1dab99cc20372",
             "openpep/patient-wiki-pt-BR@4": "6dc83ea11d70b18fbc5777572eabea49a03dfc22799ea5618417476c84a353cd",
         ]
         #expect(Dictionary(uniqueKeysWithValues: AIPromptCatalog.all.filter { $0.purpose != .assistantIntent }.map {

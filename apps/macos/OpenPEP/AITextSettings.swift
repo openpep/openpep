@@ -10,6 +10,21 @@ enum AITextSettings {
     /// the consultation audio consent and off until the doctor turns it on.
     static let assistantVoiceOpenAIEnabledKey = "openpep.ai.assistant.voice-openai-enabled"
     static let assistantEnabledKey = "openpep.ai.openai.assistant-enabled"
+    /// Questions about many patients. On unless the doctor turns it off (alpha decision).
+    static let assistantRecordsSearchKey = "openpep.ai.openai.assistant-records-search"
+    static func assistantRecordsSearchEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: assistantRecordsSearchKey) as? Bool ?? true
+    }
+    static let assistantWebSearchKey = "openpep.ai.openai.assistant-web-search"
+    /// On by default in the alpha; the toggle in Settings says what is sent.
+    static func assistantWebSearchEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: assistantWebSearchKey) as? Bool ?? true
+    }
+    static let assistantLiveConsultationKey = "openpep.ai.openai.assistant-live-consultation"
+    /// On by default in the alpha; the toggle in Settings says what is sent.
+    static func assistantLiveConsultationEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: assistantLiveConsultationKey) as? Bool ?? true
+    }
     static let autoWikiKey = "openpep.ai.openai.auto-wiki"
     static let modelKey = "openpep.ai.openai.text-model"
     static let defaultModel = "gpt-6.2-sol-healthcare"
@@ -24,7 +39,7 @@ enum AITextSettings {
 
     @MainActor
     static func configuredRequest(input: String, instructions: String,
-                                  responseFormat: OpenAITextResponseFormat? = nil,
+                                  responseFormat: OpenAITextResponseFormat? = nil, webSearch: Bool = false,
                                   onText progress: OpenAITextService.Progress? = nil) async throws -> OpenAITextResult {
         guard UserDefaults.standard.bool(forKey: enabledKey) else {
             throw AITextSettingsIssue.disabled
@@ -37,7 +52,7 @@ enum AITextSettings {
         try Task.checkCancellation()
         let result = try await OpenAITextService().respond(input: input, instructions: instructions,
                                                         model: model, apiKey: key, responseFormat: responseFormat,
-                                                        onText: progress)
+                                                        webSearch: webSearch, onText: progress)
         try Task.checkCancellation()
         guard UserDefaults.standard.bool(forKey: enabledKey),
               (UserDefaults.standard.string(forKey: modelKey) ?? defaultModel) == model else {

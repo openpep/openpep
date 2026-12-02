@@ -225,6 +225,69 @@ struct AssistantIntentTests {
         #expect(session.currentTurn?.request == original && session.prompt.isEmpty && session.turns.isEmpty)
     }
 
+    @Test func questionNamingAnotherPatientWaitsForConfirmation() async throws {
+        let session = AssistantSession()
+        let screen = patient("1", "Rafael Fictício"), named = patient("2", "Dora Fictícia")
+        var asked: [String] = []
+        let context = AssistantRequestContext(patientID: screen.patientID, patientName: screen.displayName)
+        func send() {
+            session.submit(interpret: { _ in .askPatient("Dora Fictícia") },
+                resolve: { AssistantPatientMatches.resolve($0, in: [screen, named]) },
+                navigate: { _, _ in Issue.record("Question must stay in panel") },
+                answer: { _, person, _ in asked.append(person.patientID); return syntheticAssistantAnswer() },
+                context: context)
+        }
+        session.prompt = "Quanto deu a creatinina da Dora?"
+        send()
+        try await settled(session)
+        #expect(asked.isEmpty && session.confirmsOtherPatient && session.answer == nil)
+        #expect(session.message == "Você está no prontuário de Rafael Fictício. Responder sobre Dora Fictícia?")
+        session.declineOtherPatient()
+        #expect(asked.isEmpty && !session.confirmsOtherPatient && session.prompt == "Quanto deu a creatinina da Dora?")
+
+        send()
+        try await settled(session)
+        session.choose(named)
+        try await settled(session)
+        #expect(asked == [named.patientID] && session.answerPatientID == named.patientID && !session.confirmsOtherPatient)
+        #expect(session.answerIsAboutAnotherPatient(screenPatientID: screen.patientID))
+
+        // The patient on screen, named or not, needs no confirmation.
+        session.prompt = "E a do Rafael?"
+        session.submit(interpret: { _ in .askPatient("Rafael Fictício") },
+            resolve: { AssistantPatientMatches.resolve($0, in: [screen, named]) }, navigate: { _, _ in },
+            answer: { _, person, _ in asked.append(person.patientID); return syntheticAssistantAnswer() }, context: context)
+        try await settled(session)
+        #expect(asked.last == screen.patientID && !session.confirmsOtherPatient)
+    }
+
+    @Test func recordsQuestionHasNoPatientAndOffersNoNoteLine() async throws {
+        let session = AssistantSession()
+        session.prompt = "Quem tem creatinina registrada?"
+        session.submit(interpret: { _ in .searchRecords("creatinina") }, resolve: { _ in
+            Issue.record("A question about many patients resolves no patient"); return .resolve("", in: [])
+        }, navigate: { _, _ in }, context: .init(patientID: "pt_screen", patientName: "Rafael Fictício"))
+        try await settled(session)
+        #expect(session.message == AssistantIssue.recordsSearchOff.localizedDescription && session.recordsAnswer == nil)
+
+        var searched: [String] = []
+        session.prompt = "Quem tem creatinina registrada?"
+        session.submit(interpret: { _ in .searchRecords("creatinina") }, resolve: { _ in .resolve("", in: []) },
+            navigate: { _, _ in }, searchRecords: { question, terms in
+                searched = [question, terms]
+                return AssistantRecordsAnswer(summary: "Nada encontrado.", rows: [], coverage: "Consultei 1 de 1 pacientes ativos.",
+                                              model: "synthetic", promptVersion: "synthetic")
+            }, context: .init(patientID: "pt_screen", patientName: "Rafael Fictício"))
+        try await settled(session)
+        #expect(searched == ["Quem tem creatinina registrada?", "creatinina"])
+        #expect(session.recordsAnswer?.summary == "Nada encontrado.")
+        #expect(session.answerPatientID == nil && session.noteLine == nil)
+        session.prompt = "Outra"
+        session.submit(interpret: { _ in .unsupported }, resolve: { _ in .resolve("", in: []) }, navigate: { _, _ in })
+        try await settled(session)
+        #expect(session.recordsAnswer == nil && session.turns.last?.records?.summary == "Nada encontrado.")
+    }
+
     @Test func answerOffersOneLineForTheNotesOnlyOnConfirmation() async throws {
         #expect(AssistantSession.suggestedNoteLine("**Creatinina**: 1,0 mg/dL [F1].\n\n- Coleta em 01/09/2026 [F2]")
             == "Creatinina: 1,0 mg/dL. Coleta em 01/09/2026")
