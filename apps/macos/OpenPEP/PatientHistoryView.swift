@@ -103,7 +103,8 @@ struct PatientHistoryView: View {
 
     private var filtered: [PatientHistoryEntry] {
         (snapshot?.entries ?? []).filter { entry in
-            !entry.isDraft && !PatientHistoryPresentation.isTechnical(entry) && entry.matches(query) && (kind == "all" || (kind == "documents" ? entry.isDocument : !entry.isDocument))
+            !entry.isDraft && !PatientHistoryPresentation.isTechnical(entry) && entry.matches(query)
+            && (kind == "all" || PatientHistoryPresentation.kind(of: entry) == kind)
             && (!dateFilter || entry.date.map {
                 $0 >= Calendar.current.startOfDay(for: fromDate)
                 && $0 < (Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: toDate)) ?? toDate)
@@ -136,11 +137,14 @@ struct PatientHistoryView: View {
                 }.padding(20)
             }
             VStack(alignment: .leading, spacing: 10) {
-                ViewThatFits(in: .horizontal) {
-                    HStack { historySearchField; historyKindPicker; if isEmbedded { refreshButton } }
-                    VStack(alignment: .leading, spacing: 8) {
-                        historySearchField
-                        HStack { historyKindPicker; if isEmbedded { refreshButton } }
+                if isEmbedded {
+                    // The filter gets its own row, so it stays segmented beside a flexible search field.
+                    HStack { historySearchField; refreshButton }
+                    historyKindPicker
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { historySearchField; historyKindPicker }
+                        VStack(alignment: .leading, spacing: 8) { historySearchField; historyKindPicker }
                     }
                 }
                 DisclosureGroup("Opções de leitura", isExpanded: $showsFilters) {
@@ -227,13 +231,16 @@ struct PatientHistoryView: View {
                     else { reader.scrollTo("summary", anchor: .top) }
                 }
             }
-            Divider()
-            DisclosureGroup("Consultar registros com IA", isExpanded: $showsAssistant) {
-                aiControls.padding(.top, 6)
+            // On the patient page, questions about the records go to the assistant.
+            if !isEmbedded {
+                Divider()
+                DisclosureGroup("Consultar registros com IA", isExpanded: $showsAssistant) {
+                    aiControls.padding(.top, 6)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .disabled(progress != nil)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .disabled(progress != nil)
         }
         .modifier(PatientHistoryFrame(isEmbedded: isEmbedded))
         .task(id: refreshID) {
@@ -345,13 +352,40 @@ struct PatientHistoryView: View {
             .accessibilityLabel("Pesquisar no histórico deste paciente")
     }
 
-    private var historyKindPicker: some View {
-        Picker("Mostrar", selection: $kind) {
-            Text("Tudo").tag("all")
-            Text("Consultas").tag("encounters")
-            Text("Documentos").tag("documents")
+    /// Everything the list can show, before the search and the kind filter.
+    private var listedEntries: [PatientHistoryEntry] {
+        (snapshot?.entries ?? []).filter { !$0.isDraft && !PatientHistoryPresentation.isTechnical($0) }
+    }
+
+    private func kindLabel(_ kind: String, _ title: String) -> String {
+        guard snapshot != nil else { return title }
+        let count = kind == "all" ? listedEntries.count
+            : listedEntries.filter { PatientHistoryPresentation.kind(of: $0) == kind }.count
+        return "\(title) (\(count))"
+    }
+
+    private var historyKindOptions: some View {
+        ForEach(PatientHistoryPresentation.kinds, id: \.id) { option in
+            Text(kindLabel(option.id, option.title)).tag(option.id)
         }
-        .pickerStyle(.menu)
+    }
+
+    @ViewBuilder private var historyKindPicker: some View {
+        if isEmbedded {
+            // Segmented when it fits; beside the assistant panel the page is narrow.
+            ViewThatFits(in: .horizontal) {
+                Picker("Mostrar", selection: $kind) { historyKindOptions }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                Picker("Mostrar", selection: $kind) { historyKindOptions }
+                    .pickerStyle(.menu)
+                    .fixedSize()
+            }
+        } else {
+            Picker("Mostrar", selection: $kind) { historyKindOptions }
+                .pickerStyle(.menu)
+        }
     }
 
     @ViewBuilder private var periodControls: some View {
@@ -480,7 +514,7 @@ struct PatientHistoryView: View {
                     let text = presentedText[entry.id] ?? ""
                     let expanded = expandedEntries.contains(entry.id)
                     Text(expanded ? text : PatientHistoryPresentation.preview(text))
-                        .font(.system(size: textSize)).foregroundStyle(.secondary).lineLimit(expanded ? nil : 6)
+                        .font(.system(size: textSize)).foregroundStyle(.secondary).lineLimit(expanded ? nil : (isEmbedded ? 3 : 6))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .clipped().textSelection(.disabled)
                     Button(expanded ? "Ver menos" : "Ver mais…", systemImage: expanded ? "chevron.up" : "chevron.down") {
@@ -497,11 +531,11 @@ struct PatientHistoryView: View {
 
     private func entryTitle(_ entry: PatientHistoryEntry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(entry.title)
+            Text(PatientHistoryPresentation.title(entry))
                 .font(.system(size: textSize + 2, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(entry.title)
+                .help(PatientHistoryPresentation.title(entry))
             Text([entry.date?.formatted(.dateTime.hour().minute().locale(Locale(identifier: "pt_BR"))), entry.status.hasPrefix("Documento guardado") ? nil : entry.status]
                 .compactMap { $0 }
                 .joined(separator: " · "))
@@ -530,10 +564,12 @@ struct PatientHistoryView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(PatientHistoryPresentation.text(entry), forType: .string)
                 }.disabled(entry.text.isEmpty)
-                Toggle("Usar como fonte para IA", isOn: Binding(get: { selected.contains(entry.id) }, set: {
-                    if $0 { selected.insert(entry.id) } else { selected.remove(entry.id) }
-                }))
-                .disabled(entry.issue != nil || entry.text.isEmpty || progress != nil)
+                if !isEmbedded {
+                    Toggle("Usar como fonte para IA", isOn: Binding(get: { selected.contains(entry.id) }, set: {
+                        if $0 { selected.insert(entry.id) } else { selected.remove(entry.id) }
+                    }))
+                    .disabled(entry.issue != nil || entry.text.isEmpty || progress != nil)
+                }
                 if entry.id.hasPrefix("enc_"), let onExportEncounter {
                     Divider()
                     Button("Exportar consulta…", systemImage: "square.and.arrow.up") { onExportEncounter(entry.id) }
@@ -731,6 +767,24 @@ struct PatientHistoryView: View {
 
 /// Presentation only: source artifacts remain available to provenance verification.
 enum PatientHistoryPresentation {
+    static let kinds: [(id: String, title: String)] = [
+        ("all", "Tudo"), ("encounters", "Consultas"), ("transcripts", "Transcrições"), ("documents", "Documentos")
+    ]
+
+    /// A consultation's recording transcript, saved as a text file linked to that consultation.
+    static func isTranscript(_ entry: PatientHistoryEntry) -> Bool {
+        entry.isDocument && entry.mediaType == "text/plain" && entry.title.hasPrefix("transcricao-")
+    }
+
+    static func kind(of entry: PatientHistoryEntry) -> String {
+        guard entry.isDocument else { return "encounters" }
+        return isTranscript(entry) ? "transcripts" : "documents"
+    }
+
+    static func title(_ entry: PatientHistoryEntry) -> String {
+        isTranscript(entry) ? "Transcrição da consulta" : entry.title
+    }
+
     static func isTechnical(_ entry: PatientHistoryEntry) -> Bool {
         entry.isDocument && entry.title.hasPrefix("openpep-progressive-summary-source-")
             && entry.text.hasPrefix("Fonte de resumo progressivo aceita")
@@ -747,6 +801,10 @@ enum PatientHistoryPresentation {
     static func text(_ entry: PatientHistoryEntry) -> String {
         let body: String
         if !entry.isDocument, let page = try? LinearConsultationPage(body: entry.text) { body = page.consultation }
+        else if isTranscript(entry), let start = entry.text.range(of: "\n---\n\n") {
+            // The transcript file starts with technical metadata; only the speech is shown.
+            body = String(entry.text[start.upperBound...])
+        }
         else { body = entry.text }
         return ClinicalTextPresentation.clean(body)
     }
