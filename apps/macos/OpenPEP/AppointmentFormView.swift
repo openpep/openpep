@@ -18,6 +18,7 @@ struct AppointmentActionsView: View {
     let onWhatsApp: (String, WhatsAppDestination) -> Void
     let onCancelAppointment: () -> Void
     let onStatus: (AppointmentStatus) -> Void
+    var onOpenRecord: (() -> Void)? = nil
     @State private var showsStatus = false
     @State private var confirmsCancel = false
     @State private var contactID = ""
@@ -48,6 +49,10 @@ struct AppointmentActionsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
                 }
                 .buttonStyle(.borderedProminent).disabled(!hasConsultation && !canStart)
+                Button { onOpenRecord?() } label: {
+                    Label("Abrir prontuário", systemImage: "person.text.rectangle")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+                }.disabled(onOpenRecord == nil)
                 Button(action: onEdit) {
                     Label("Editar agendamento", systemImage: "calendar.badge.clock")
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)

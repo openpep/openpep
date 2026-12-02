@@ -121,21 +121,27 @@ struct PatientHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    historyTitle
-                    Spacer()
-                    headerActions
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    historyTitle
-                    headerActions
-                }
-            }.padding(20)
+            // On the patient page, the page itself names the patient and the section.
+            if !isEmbedded {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        historyTitle
+                        Spacer()
+                        headerActions
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        historyTitle
+                        headerActions
+                    }
+                }.padding(20)
+            }
             VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
-                    HStack { historySearchField; historyKindPicker }
-                    VStack(alignment: .leading, spacing: 8) { historySearchField; historyKindPicker }
+                    HStack { historySearchField; historyKindPicker; if isEmbedded { refreshButton } }
+                    VStack(alignment: .leading, spacing: 8) {
+                        historySearchField
+                        HStack { historyKindPicker; if isEmbedded { refreshButton } }
+                    }
                 }
                 DisclosureGroup("Opções de leitura", isExpanded: $showsFilters) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -145,7 +151,7 @@ struct PatientHistoryView: View {
                     .padding(.top, 4)
                 }
                 resultCount
-            }.padding(.horizontal, 20).padding(.bottom, 14).disabled(progress != nil)
+            }.padding(.horizontal, 20).padding(.top, isEmbedded ? 16 : 0).padding(.bottom, 14).disabled(progress != nil)
             Divider()
             ScrollViewReader { reader in
                 PatientHistoryVerticalContainer(isEmbedded: isEmbedded) {
@@ -252,24 +258,11 @@ struct PatientHistoryView: View {
             }.padding(24).frame(minWidth: 600, minHeight: 450)
         }
         .overlay {
-            if let entry = textPreview {
+            if !isEmbedded, let entry = textPreview {
                 GeometryReader { geometry in
                     ZStack {
                         Color.black.opacity(0.25).contentShape(Rectangle()).onTapGesture { textPreview = nil }
-                        VStack(alignment: .leading, spacing: 18) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.title).font(.title2.weight(.semibold))
-                                    Text(entry.displayDate).font(.callout).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("Fechar", systemImage: "xmark") { textPreview = nil }
-                                    .labelStyle(.iconOnly).buttonStyle(.plain).keyboardShortcut(.cancelAction)
-                            }
-                            Divider()
-                            ScrollView { ClinicalFormattedText(text: PatientHistoryPresentation.text(entry))
-                                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
-                        }
+                        textPreviewCard(entry)
                         .padding(24)
                         .frame(width: max(280, min(780, geometry.size.width - 48)), height: max(240, geometry.size.height - 64))
                         .background(.background, in: RoundedRectangle(cornerRadius: 18))
@@ -277,6 +270,11 @@ struct PatientHistoryView: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }.ignoresSafeArea()
             }
+        }
+        // Embedded in a scrolling page, an overlay would be as tall as the whole list.
+        .sheet(item: embeddedTextPreview) { entry in
+            textPreviewCard(entry).padding(24)
+                .frame(minWidth: 640, idealWidth: 780, minHeight: 480, idealHeight: 640)
         }
         .sheet(item: $delivery) { delivery in
             DocumentDeliveryView(files: delivery.files, patient: deliveryPatient,
@@ -298,9 +296,35 @@ struct PatientHistoryView: View {
         }
     }
 
+    private var embeddedTextPreview: Binding<PatientHistoryEntry?> {
+        Binding(get: { isEmbedded ? textPreview : nil }, set: { textPreview = $0 })
+    }
+
+    private func textPreviewCard(_ entry: PatientHistoryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.title).font(.title2.weight(.semibold))
+                    Text(entry.displayDate).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Fechar", systemImage: "xmark") { textPreview = nil }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).keyboardShortcut(.cancelAction)
+            }
+            Divider()
+            ScrollView { ClinicalFormattedText(text: PatientHistoryPresentation.text(entry))
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+        }
+    }
+
+    private var refreshButton: some View {
+        Button("Atualizar", systemImage: "arrow.clockwise") { refreshID = UUID() }
+            .disabled(isLoading || progress != nil || cloudAnswer != nil)
+    }
+
     private var historyTitle: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(isEmbedded ? "Linha do tempo" : "Histórico do paciente")
+            Text("Histórico do paciente")
                 .font(.title2.weight(.semibold))
             Text(snapshot?.patientName ?? context.patientName)
                 .foregroundStyle(.secondary)
@@ -310,11 +334,8 @@ struct PatientHistoryView: View {
     private var headerActions: some View {
         HStack {
             Button("Wiki", systemImage: "book.closed") { showsWiki = true }
-            Button("Atualizar", systemImage: "arrow.clockwise") { refreshID = UUID() }
-                .disabled(isLoading || progress != nil || cloudAnswer != nil)
-            if !isEmbedded {
-                Button("Fechar", action: onClose).keyboardShortcut(.cancelAction)
-            }
+            refreshButton
+            Button("Fechar", action: onClose).keyboardShortcut(.cancelAction)
         }
     }
 
