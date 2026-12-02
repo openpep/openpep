@@ -51,6 +51,10 @@ struct PatientPageView<Actions: View>: View {
                         .padding(.top, 16)
                 }
                 header.padding(.horizontal, 24).padding(.vertical, onBack == nil ? 24 : 12)
+                PatientOverviewView(patient: patient, context: context, canWrite: canWrite)
+                    .id(context.patientID)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 22)
                 sectionPicker.padding(.horizontal, 24)
                 Divider().padding(.top, 18)
                 switch section {

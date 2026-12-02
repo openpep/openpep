@@ -52,7 +52,9 @@ struct PatientWikiExcerptView: View {
         excerpt = await Task.detached {
             let granted = authorizationURL?.startAccessingSecurityScopedResource() == true
             defer { if granted { authorizationURL?.stopAccessingSecurityScopedResource() } }
-            return try? PatientWikiStore().load(for: patient).summary?.overview
+            let store = PatientWikiStore()
+            if let overview = try? store.loadOverview(for: patient).overview { return overview.firstSentence }
+            return try? store.load(for: patient).summary?.overview
         }.value
     }
 }

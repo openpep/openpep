@@ -332,6 +332,15 @@ extension AssistantResultsLayoutTests {
         defaults.set(false, forKey: AITextSettings.autoWikiKey)
         let context = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
                                             vaultURL: vault.url, authorizationURL: root)
+        // A saved opening is shown as is, even with AI off: nothing is sent to show it.
+        try PatientWikiStore().saveOverview(PatientOverview(schema: PatientOverview.currentSchema,
+            patientID: patient.patientID, sourceFingerprint: String(repeating: "d", count: 64),
+            promptVersion: AIPromptCatalog.patientOverview.id, model: "synthetic-model",
+            generatedAt: "2026-12-01T12:00:00Z",
+            sources: [PatientWikiSource(id: "a", path: "a", sha256: String(repeating: "0", count: 64))],
+            summary: .init(text: "Arquiteta de 34 anos com cefaleia recorrente ligada a prazos e sono curto. Avaliação oftalmológica indicada e ainda não realizada.", sources: ["F1"]),
+            pending: [.init(text: "Resultado da avaliação oftalmológica", sources: ["F1"])]),
+            for: patient, expectedData: nil, validateSources: {})
         for section in PatientPageSection.allCases {
             let host = NSHostingView(rootView: PatientPageView(patient: patient, context: context, canWrite: true,
                 section: .constant(section), onEdit: {}, onBack: {}, onOpenEntry: { _ in }) { Button("Atender") {} }
@@ -353,6 +362,7 @@ extension AssistantResultsLayoutTests {
             #expect(labels.contains(patient.displayName))
             #expect(labels.contains("CPF") && labels.contains("Atender") && labels.contains("Pacientes"))
             #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
+            #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
             #expect(labels.contains(section == .records ? "Opções de leitura" : "Resumo Internacional do Paciente"))
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
                 let directory = URL(fileURLWithPath: output)
