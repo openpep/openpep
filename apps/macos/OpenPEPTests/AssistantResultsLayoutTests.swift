@@ -362,7 +362,10 @@ extension AssistantResultsLayoutTests {
                 .joined(separator: " ").precomposedStringWithCanonicalMapping
             #expect(labels.contains(patient.displayName))
             #expect(labels.contains("CPF") && labels.contains("Atender") && labels.contains("Pacientes"))
-            #expect(labels.contains("Pergunte ao assistente") && labels.contains("Perguntar"))
+            if section == .records {
+                // One field: typing filters the records, Enter or "Perguntar" asks the assistant.
+                #expect(labels.contains("perguntar ao assistente") && labels.contains("Perguntar"))
+            }
             #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
             #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
             #expect(labels.contains(section == .records ? "Opções de leitura" : "Confirme ou ajuste cada informação"))

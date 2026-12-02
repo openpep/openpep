@@ -60,7 +60,6 @@ struct PatientPageView<Actions: View>: View {
     @State private var copiedCPF = false
     @State private var ipsPending: Int?
     @State private var ipsRefresh = UUID()
-    @State private var question = ""
 
     private var pointedRecords: [String] {
         pointer?.patientID == patient.patientID ? pointer?.recordIDs ?? [] : []
@@ -88,7 +87,7 @@ struct PatientPageView<Actions: View>: View {
                 case .records:
                     PatientHistoryView(context: context, onOpen: onOpenEntry, onClose: {}, onAccept: onAccept,
                         isEmbedded: true, patientRevision: patient, onExportEncounter: onExportEncounter,
-                        highlighted: Set(pointedRecords))
+                        highlighted: Set(pointedRecords), onAsk: onAsk)
                         .id(context.patientID)
                 case .ips:
                     PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
@@ -110,9 +109,6 @@ struct PatientPageView<Actions: View>: View {
             }
         }
         }
-        .safeAreaInset(edge: .bottom) {
-            if let onAsk { askBar(onAsk) }
-        }
         .navigationTitle(patient.displayName)
         .task(id: patient.url.standardizedFileURL.path + ipsRefresh.uuidString) {
             let patient = patient, context = context
@@ -124,34 +120,6 @@ struct PatientPageView<Actions: View>: View {
             .receive(on: RunLoop.main)) { change in
                 if PatientClinicalChange.matches(change, patientURL: patient.url) { ipsRefresh = UUID() }
             }
-    }
-
-    private func askBar(_ onAsk: @escaping (String) -> Void) -> some View {
-        let send = {
-            let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
-            onAsk(text)
-            question = ""
-        }
-        // An opaque band: the records scroll under it without showing through.
-        return VStack(spacing: 0) {
-            Divider()
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(Color.accentColor).accessibilityHidden(true)
-                TextField("Pergunte ao assistente sobre \(patient.displayName)…", text: $question)
-                    .textFieldStyle(.plain)
-                    .onSubmit(send)
-                Button("Perguntar", action: send)
-                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator))
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     @ViewBuilder private func sectionSubtitle(_ item: PatientPageSection) -> some View {
