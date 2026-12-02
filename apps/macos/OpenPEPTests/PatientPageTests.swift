@@ -71,6 +71,29 @@ import Testing
             patientID: ana.patientID, patientName: ana.displayName, vaultURL: created.url, authorizationURL: empty)) == nil)
     }
 
+    @Test("an answer points at the records it cites, newest first, and at nothing when it cites none")
+    func pointerFollowsCitations() {
+        func entry(_ id: String, _ timestamp: String) -> PatientHistoryEntry {
+            PatientHistoryEntry(id: id, title: "Consulta", timestamp: timestamp, status: "Finalizada",
+                                text: "texto", source: id, assetID: nil, issue: nil)
+        }
+        let entries = [entry("enc_a", "2026-09-02T10:00:00Z"), entry("enc_b", "2026-11-30T19:31:00Z"),
+                       entry("enc_c", "2026-11-01T09:00:00Z")]
+        func answer(_ text: String) -> PatientAIAnswer {
+            PatientAIAnswer(result: .init(text: text, model: "synthetic", responseID: "synthetic"),
+                generationID: "gen", promptVersion: AIPromptCatalog.patientHistoryOpenAI.id, sourceText: "",
+                sourceFingerprint: String(repeating: "a", count: 64), entries: entries, corrections: "")
+        }
+        let pointer = PatientPagePointer.cited(by: answer("Sono fragmentado [F1]; queixa de sono [F2]. [F9]"),
+                                               patientID: "pt_x")
+        #expect(pointer?.recordIDs == ["enc_b", "enc_a"])
+        #expect(pointer?.patientID == "pt_x")
+        #expect(PatientPagePointer.cited(by: answer("Sem registro sobre isso."), patientID: "pt_x") == nil)
+        // The same citations in a new answer still move the page.
+        #expect(PatientPagePointer.cited(by: answer("[F1]"), patientID: "pt_x")
+            != PatientPagePointer.cited(by: answer("[F1]"), patientID: "pt_x"))
+    }
+
     @Test("the photo placeholder shows the first and last initials")
     func initials() {
         #expect(PatientPageView<EmptyView>.initials(of: "Rafael Pires") == "RP")

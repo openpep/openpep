@@ -54,6 +54,8 @@ struct PatientHistoryView: View {
     var patientRevision: PatientSummary? = nil
     var onScrollTo: ((String) -> Void)? = nil
     var onExportEncounter: ((String) -> Void)? = nil
+    /// Records the assistant just cited, outlined in the list.
+    var highlighted: Set<String> = []
     @State private var showsWiki = false
     @State private var snapshot: PatientHistorySnapshot?
     @State private var presentedText: [String: String] = [:]
@@ -526,6 +528,9 @@ struct PatientHistoryView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor, lineWidth: 2)
+                .opacity(highlighted.contains(entry.id) ? 1 : 0))
+            .accessibilityValue(highlighted.contains(entry.id) ? "Citado pelo assistente" : "")
         }
     }
 

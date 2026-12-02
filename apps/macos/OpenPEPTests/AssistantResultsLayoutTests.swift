@@ -343,7 +343,8 @@ extension AssistantResultsLayoutTests {
             for: patient, expectedData: nil, validateSources: {})
         for section in PatientPageSection.allCases {
             let host = NSHostingView(rootView: PatientPageView(patient: patient, context: context, canWrite: true,
-                section: .constant(section), onEdit: {}, onBack: {}, onOpenEntry: { _ in }) { Button("Atender") {} }
+                section: .constant(section), onEdit: {}, onBack: {}, onOpenEntry: { _ in },
+                onAsk: { _ in }) { Button("Atender") {} }
                 .defaultAppStorage(defaults).preferredColorScheme(.light)
                 .background(Color(nsColor: .windowBackgroundColor)))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 820),
@@ -361,6 +362,7 @@ extension AssistantResultsLayoutTests {
                 .joined(separator: " ").precomposedStringWithCanonicalMapping
             #expect(labels.contains(patient.displayName))
             #expect(labels.contains("CPF") && labels.contains("Atender") && labels.contains("Pacientes"))
+            #expect(labels.contains("Pergunte ao assistente") && labels.contains("Perguntar"))
             #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
             #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
             #expect(labels.contains(section == .records ? "Opções de leitura" : "Confirme ou ajuste cada informação"))
