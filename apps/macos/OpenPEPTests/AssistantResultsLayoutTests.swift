@@ -363,7 +363,12 @@ extension AssistantResultsLayoutTests {
             #expect(labels.contains("CPF") && labels.contains("Atender") && labels.contains("Pacientes"))
             #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
             #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
-            #expect(labels.contains(section == .records ? "Opções de leitura" : "Resumo Internacional do Paciente"))
+            #expect(labels.contains(section == .records ? "Opções de leitura" : "Confirme ou ajuste cada informação"))
+            if section == .ips {
+                // The section button already names the IPS: no second frame title on the page.
+                #expect(!labels.contains("Resumo Internacional do Paciente"))
+                #expect(labels.contains("IPS revisado") || labels.contains("a revisar"))
+            }
             if section == .records {
                 // Questions about the records go to the assistant, not to a second AI box.
                 #expect(labels.contains("Transcrições") && !labels.contains("Consultar registros com IA"))

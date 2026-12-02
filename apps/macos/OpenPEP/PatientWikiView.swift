@@ -16,6 +16,7 @@ struct PatientWikiView: View {
     let context: PatientHistoryContext
     let canWrite: Bool
     var automaticallyUpdates = true
+    var isEmbedded = false
     var textRequester: TextRequester? = nil
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
@@ -46,8 +47,10 @@ struct PatientWikiView: View {
         context: PatientHistoryContext,
         canWrite: Bool,
         automaticallyUpdates: Bool = true,
+        isEmbedded: Bool = false,
         textRequester: TextRequester? = nil
     ) {
+        self.isEmbedded = isEmbedded
         self.patient = patient
         self.context = context
         self.canWrite = canWrite
@@ -67,15 +70,23 @@ struct PatientWikiView: View {
     }
 
     var body: some View {
-        GroupBox("Resumo Internacional do Paciente") {
+        // On the patient page the section button already names the IPS: no second frame or title.
+        if isEmbedded { content } else {
+            GroupBox("Resumo Internacional do Paciente") { content.padding(10) }
+        }
+    }
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
-                generationControls
+                if isEmbedded { compactGenerationControls } else { generationControls }
                 if let issue { Text(issue).foregroundStyle(.secondary).textSelection(.enabled) }
                 if let error = saved?.summaryIssue { Text(error).foregroundStyle(.secondary) }
                 if let error = saved?.correctionsIssue { Text(error).foregroundStyle(.secondary) }
                 if let summary = saved?.summary {
-                    Label("Última atualização · \(Self.displayDate(summary.generatedAt)) · IA", systemImage: "sparkles")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if !isEmbedded {
+                        Label("Última atualização · \(Self.displayDate(summary.generatedAt)) · IA", systemImage: "sparkles")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if invalidated || sources == nil {
                         Text("Atualização pendente: o resumo anterior ainda não foi conferido com as fontes.").font(.callout)
                     } else if stale {
@@ -130,9 +141,8 @@ struct PatientWikiView: View {
                         }
                     }
                 }
-            }.padding(10)
-        }
-        .task(id: patient.url.path + refreshID.uuidString) {
+            }
+            .task(id: patient.url.path + refreshID.uuidString) {
             do {
                 try await Task.sleep(for: .milliseconds(250))
                 try Task.checkCancellation()
@@ -192,12 +202,42 @@ struct PatientWikiView: View {
         return date.formatted(.dateTime.day().month().year().hour().minute().locale(Locale(identifier: "pt_BR")))
     }
 
+    private var canGenerateIPS: Bool {
+        canWrite && !invalidated && sources?.writingAllowed == true && sources?.patient.isArchived == false && allowsText
+            && !dirtyCorrections && task == nil && !loading && sources?.entries.isEmpty == false
+            && saved?.summaryIssue == nil && saved?.correctionsIssue == nil
+    }
+
+    /// One line on the patient page: when the IPS was written, and the button to rewrite it.
+    private var compactGenerationControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                if let summary = saved?.summary {
+                    Label("IPS por IA · \(Self.displayDate(summary.generatedAt))", systemImage: "sparkles")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if task != nil {
+                    ProgressView("Gerando IPS…").controlSize(.small)
+                    Button("Cancelar") { task?.cancel() }
+                } else if loading {
+                    ProgressView("Conferindo fontes locais…").controlSize(.small)
+                }
+                if invalidated && !dirtyCorrections && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
+                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise", action: generate)
+                    .disabled(!canGenerateIPS)
+            }
+            if !allowsText { Text("Ative a IA de texto em Configurações para gerar.").font(.caption).foregroundStyle(.secondary) }
+            if dirtyCorrections { Text("Salve as correções antes de atualizar.").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
     private var generationControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise", action: generate)
                     .buttonStyle(.borderedProminent)
-                    .disabled(!canWrite || invalidated || sources?.writingAllowed != true || sources?.patient.isArchived != false || !allowsText || dirtyCorrections || task != nil || loading || sources?.entries.isEmpty != false || saved?.summaryIssue != nil || saved?.correctionsIssue != nil)
+                    .disabled(!canGenerateIPS)
                 if task != nil { ProgressView("Gerando IPS…").controlSize(.small) }
                 else if loading { ProgressView("Conferindo fontes locais…").controlSize(.small) }
                 if task != nil { Button("Cancelar") { task?.cancel() } }

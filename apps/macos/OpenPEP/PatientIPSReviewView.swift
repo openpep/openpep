@@ -3,6 +3,35 @@
 import Combine
 import SwiftUI
 
+/// What the IPS shows and what still awaits the professional's decision. Shared by the IPS
+/// itself and by the count on the patient page, so the two never disagree.
+enum PatientIPSReviewState {
+    static func facts(summary: PatientWikiSummary, reviews: PatientWikiReviews?,
+                      context: PatientWikiContext) -> [PatientWikiFact] {
+        let current = reviews?.candidates(for: summary, in: context) ?? summary.proposals
+        let outdated = reviews?.outdatedAccepted(in: context) ?? []
+        var seen = Set<String>()
+        return (current + outdated).filter { seen.insert($0.id).inserted }
+    }
+
+    static func isPending(_ fact: PatientWikiFact, reviews: PatientWikiReviews?, context: PatientWikiContext) -> Bool {
+        !fact.matches(context.entries) || reviews?.decision(for: fact) == nil || reviews?.decision(for: fact) == .pending
+    }
+
+    /// Items awaiting review, or nil while there is no IPS to review.
+    static func pendingCount(patient: PatientSummary, context: PatientHistoryContext) throws -> Int? {
+        let granted = context.authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
+        let store = PatientWikiStore()
+        let wiki = try store.load(for: patient)
+        guard let summary = wiki.summary else { return nil }
+        let sources = try PatientWikiContext.load(context: context, corrections: wiki.corrections?.markdown ?? "")
+        let reviews = try? store.loadReviews(for: patient).0
+        return facts(summary: summary, reviews: reviews, context: sources)
+            .filter { isPending($0, reviews: reviews, context: sources) }.count
+    }
+}
+
 struct PatientWikiReviewView: View {
     let summary: PatientWikiSummary
     let sourceContext: PatientWikiContext
@@ -26,13 +55,10 @@ struct PatientWikiReviewView: View {
         && !sourceContext.patient.isArchived && summary.sourceFingerprint == sourceContext.fingerprint
     }
     private var facts: [PatientWikiFact] {
-        let current = reviews?.candidates(for: summary, in: sourceContext) ?? summary.proposals
-        let outdated = reviews?.outdatedAccepted(in: sourceContext) ?? []
-        var seen = Set<String>()
-        return (current + outdated).filter { seen.insert($0.id).inserted }
+        PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: sourceContext)
     }
     private func isPending(_ fact: PatientWikiFact) -> Bool {
-        !fact.matches(sourceContext.entries) || reviews?.decision(for: fact) == nil || reviews?.decision(for: fact) == .pending
+        PatientIPSReviewState.isPending(fact, reviews: reviews, context: sourceContext)
     }
     private var pendingCount: Int { facts.filter(isPending).count }
     private var reloadID: String { sourceContext.patient.patientID + sourceContext.fingerprint + PatientAIContext.digest(summary.persistedData) + String(revision) }

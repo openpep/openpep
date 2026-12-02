@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import Combine
 import SwiftUI
 
 enum PatientPageSection: String, CaseIterable, Identifiable, Sendable {
@@ -39,6 +40,8 @@ struct PatientPageView<Actions: View>: View {
     var onExportEncounter: ((String) -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
     @State private var copiedCPF = false
+    @State private var ipsPending: Int?
+    @State private var ipsRefresh = UUID()
 
     var body: some View {
         ScrollView {
@@ -63,7 +66,8 @@ struct PatientPageView<Actions: View>: View {
                         isEmbedded: true, patientRevision: patient, onExportEncounter: onExportEncounter)
                         .id(context.patientID)
                 case .ips:
-                    PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true)
+                    PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
+                                    isEmbedded: true)
                         .id(context.patientID)
                         .padding(24)
                 }
@@ -72,6 +76,31 @@ struct PatientPageView<Actions: View>: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle(patient.displayName)
+        .task(id: patient.url.standardizedFileURL.path + ipsRefresh.uuidString) {
+            let patient = patient, context = context
+            let count = try? await Task.detached { try PatientIPSReviewState.pendingCount(patient: patient, context: context) }.value
+            ipsPending = count ?? nil
+        }
+        .onChange(of: patient) { _, _ in ipsRefresh = UUID() }
+        .onReceive(NotificationCenter.default.publisher(for: PatientClinicalChange.notification)
+            .receive(on: RunLoop.main)) { change in
+                if PatientClinicalChange.matches(change, patientURL: patient.url) { ipsRefresh = UUID() }
+            }
+    }
+
+    @ViewBuilder private func sectionSubtitle(_ item: PatientPageSection) -> some View {
+        switch item {
+        case .records:
+            Text("Consultas, transcrições e documentos").foregroundStyle(.secondary)
+        case .ips:
+            if let ipsPending, ipsPending > 0 {
+                Text("\(ipsPending) \(ipsPending == 1 ? "item" : "itens") a revisar").foregroundStyle(.orange)
+            } else if ipsPending == 0 {
+                Text("IPS revisado").foregroundStyle(.secondary)
+            } else {
+                Text("Problemas, medicamentos, alergias e exames").foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: Identification
@@ -202,8 +231,7 @@ struct PatientPageView<Actions: View>: View {
                 Button { section = item } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Label(item.title, systemImage: item.icon).font(.headline)
-                        Text(item == .records ? "Consultas, transcrições e documentos" : "Problemas, medicamentos, alergias e exames")
-                            .font(.caption).foregroundStyle(.secondary)
+                        sectionSubtitle(item).font(.caption)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
