@@ -33,7 +33,7 @@ import Testing
                 }
             #expect(result.entries.map(\.id) == [first.id])
             #expect(result.wikiReadingSnapshot?.entries.map(\.id) == [first.id])
-            #expect(result.promptVersion == "openpep/patient-history-question-openai-pt-BR@5")
+            #expect(result.promptVersion == "openpep/patient-history-question-openai-pt-BR@6")
             let clinical = try PatientAIContext.load(context: fixture.history, corrections: "", includeDrafts: false)
             #expect(result.sourceFingerprint == clinical.fingerprint)
             #expect(try Data(contentsOf: fixture.patient.url.appending(path: "wiki/summary.md")) == summaryBefore)
@@ -150,6 +150,53 @@ import Testing
         }
     }
 
+    @Test func consultationInProgressGoesOnlyWithItsOwnPatient() async throws {
+        try await withFixture { fixture in
+            let through = Date(timeIntervalSince1970: 1_790_000_000)
+            var plain = ""
+            let withoutLive = try await PatientQuestionService().answer(question: "O que acha?", context: fixture.history) { input, _ in
+                plain = input
+                return .init(text: "Registro sintético [F1].", model: "synthetic", responseID: "synthetic")
+            }
+            #expect(!plain.contains("Consulta em andamento") && !plain.contains("vem à parte"))
+            #expect(withoutLive.liveConsultationThrough == nil)
+            let live = try #require(AssistantLiveConsultation(patientID: fixture.patient.patientID,
+                notes: "ANOTACAO_SINTETICA", summary: "RESUMO_SINTETICO", transcript: "TRANSCRICAO_SINTETICA", through: through))
+            let result = try await PatientQuestionService().answer(question: "O que acha?", context: fixture.history, live: live) { input, instructions in
+                #expect(input.hasPrefix(plain.replacingOccurrences(of: "Rascunhos não foram consultados.",
+                    with: "Rascunhos não foram consultados. A consulta em andamento vem à parte, no fim.")))
+                #expect(input.hasSuffix("TRANSCRICAO_SINTETICA") && input.contains("ANOTACAO_SINTETICA") && input.contains("RESUMO_SINTETICO"))
+                #expect(instructions.contains("na consulta de hoje"))
+                return .init(text: "Na consulta de hoje, sugestões sintéticas [F1].", model: "synthetic", responseID: "synthetic")
+            }
+            #expect(result.liveConsultationThrough == through)
+            let other = try #require(AssistantLiveConsultation(patientID: "pt_outro", notes: "x", summary: "", transcript: "", through: through))
+            await #expect(throws: PatientAIIssue.self) {
+                _ = try await PatientQuestionService().answer(question: "O que acha?", context: fixture.history, live: other) { _, _ in
+                    Issue.record("Another patient's consultation is never sent")
+                    return .init(text: "x", model: "synthetic", responseID: "synthetic")
+                }
+            }
+        }
+    }
+
+    @Test func firstVisitIsAnsweredFromTheConsultationInProgress() async throws {
+        try await withFixture(documents: false) { fixture in
+            await #expect(throws: PatientAIIssue.self) {
+                _ = try await PatientQuestionService().answer(question: "O que acha?", context: fixture.history) { _, _ in
+                    .init(text: "x", model: "synthetic", responseID: "synthetic")
+                }
+            }
+            let live = try #require(AssistantLiveConsultation(patientID: fixture.patient.patientID, notes: "",
+                summary: "", transcript: "Paciente relata tosse há três dias.", through: Date()))
+            let result = try await PatientQuestionService().answer(question: "O que acha?", context: fixture.history, live: live) { input, _ in
+                #expect(input.hasSuffix("Paciente relata tosse há três dias."))
+                return .init(text: "Na consulta de hoje, tosse há três dias.", model: "synthetic", responseID: "synthetic")
+            }
+            #expect(result.entries.isEmpty && result.liveConsultationThrough != nil)
+        }
+    }
+
     private struct Fixture {
         let patient: PatientSummary
         let history: PatientHistoryContext
@@ -175,6 +222,7 @@ import Testing
             expectedData: expected, expectedCorrectionsData: nil)
     }
     private func withFixture(firstText: String = "FONTE_PRIMEIRA_SINTETICA. Condição sintética registrada.",
+                             documents: Bool = true,
                              _ body: (Fixture) async throws -> Void) async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "question-wiki-ips-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -186,7 +234,7 @@ import Testing
             input: .init(fullName: "Ana Fictícia", preferredName: nil, birthDate: nil, contacts: [], identifiers: [], alerts: []))
         let fixture = Fixture(patient: patient, history: .init(patientID: patient.patientID, patientName: patient.displayName,
             vaultURL: vault.url, authorizationURL: vault.url, insertionEncounter: nil))
-        for (id, text, date) in [(fixture.firstID, firstText, "2026-09-01T12:00:00Z"),
+        for (id, text, date) in !documents ? [] : [(fixture.firstID, firstText, "2026-09-01T12:00:00Z"),
                                  (fixture.secondID, "FONTE_SEGUNDA_SINTETICA. Registro sintético adicional.", "2026-09-02T12:00:00Z")] {
             let file = directory.appending(path: id + ".txt")
             try text.write(to: file, atomically: true, encoding: .utf8)
