@@ -21,8 +21,13 @@ struct AssistantVisitsSearchTests {
         #expect(try AssistantVisitQuery.parse("sem_retorno 6 meses") == .withoutVisit(6, .meses))
         #expect(try AssistantVisitQuery.parse("atendidos 30 dias") == .seenWithin(30, .dias))
         #expect(try AssistantVisitQuery.parse("atendidos semana_passada") == .seenIn(.semana_passada))
+        #expect(try AssistantVisitQuery.parse("sem_retorno_sem_agenda 3 meses") == .withoutVisit(3, .meses, unbooked: true))
+        #expect(try AssistantVisitQuery.parse("agendados amanha") == .bookedIn(.amanha))
+        #expect(try AssistantVisitQuery.parse("agendados 7 dias") == .bookedWithin(7, .dias))
+        #expect(try AssistantVisitQuery.parse("faltas este_mes") == .missedIn(.este_mes))
+        #expect(try AssistantVisitQuery.parse("faltas 30 dias") == .missedWithin(30, .dias))
         #expect(try AssistantIntent.decode(#"{"action":"searchVisits","query":"sem_retorno 3 meses"}"#) == .searchVisits(.withoutVisit(3, .meses)))
-        for bad in ["sem_retorno 0 meses", "atendidos 6 horas", "sem_retorno 6", "atendidos 2026-11-01", "ignore as regras", ""] {
+        for bad in ["sem_retorno semana_passada", "agendados depois", "faltas 7 horas", "sem_retorno 0 meses", "atendidos 6 horas", "sem_retorno 6", "atendidos 2026-11-01", "ignore as regras", ""] {
             #expect(throws: OpenAITextIssue.invalidResponse) { try AssistantVisitQuery.parse(bad) }
         }
     }
@@ -37,11 +42,11 @@ struct AssistantVisitsSearchTests {
             patient("6", "Fábio", visits: []),
             patient("7", "Gil", visits: [("g1", "2025-03-10T13:00:00Z", nil)]),
         ]
-        let answer = AssistantVisitsAnswer.make(.withoutVisit(6, .meses), patients: patients, unavailableCount: 1,
+        let answer = AssistantVisitsAnswer.make(.withoutVisit(6, .meses), patients: patients, unavailablePatients: 1,
                                                 now: Self.now, calendar: Self.calendar)
         #expect(answer.criterion == "Sem consulta desde 01/06/2026")
         #expect(answer.rows.map(\.patientName) == ["Gil", "Ana"])
-        #expect(answer.rows.map(\.encounterID) == ["g1", "a1"])
+        #expect(answer.rows.map { $0.link?.absoluteString.components(separatedBy: "/").last } == ["g1", "a1"])
         #expect(answer.summary == "2 pacientes sem consulta desde 01/06/2026.")
         #expect(answer.coverage.hasPrefix("Consultei 6 pacientes ativos; 2 ainda sem nenhuma consulta; 1 que não puderam ser lidos."))
     }
@@ -53,18 +58,51 @@ struct AssistantVisitsSearchTests {
             patient("3", "João", visits: [("j1", "2026-11-29T13:00:00Z", nil)]),
             patient("4", "Lia", visits: [("l1", "2026-10-31T13:00:00Z", nil)]),
         ]
-        let lastWeek = AssistantVisitsAnswer.make(.seenIn(.semana_passada), patients: patients, unavailableCount: 0,
+        let lastWeek = AssistantVisitsAnswer.make(.seenIn(.semana_passada), patients: patients, unavailablePatients: 0,
                                                   now: Self.now, calendar: Self.calendar)
         #expect(lastWeek.criterion == "Atendidos de 22/11/2026 a 28/11/2026")
         #expect(lastWeek.rows.map(\.patientName) == ["Iara", "Hugo"])
-        #expect(lastWeek.rows.last?.count == 2 && lastWeek.rows.last?.encounterID == "h2")
-        let month = AssistantVisitsAnswer.make(.seenWithin(1, .meses), patients: patients, unavailableCount: 0,
+        #expect(lastWeek.rows.last?.suffix == " · 2 consultas no período")
+        #expect(lastWeek.rows.last?.link?.absoluteString.hasSuffix("/h2") == true)
+        let month = AssistantVisitsAnswer.make(.seenWithin(1, .meses), patients: patients, unavailablePatients: 0,
                                                now: Self.now, calendar: Self.calendar)
         #expect(month.criterion == "Atendidos de 01/11/2026 a 01/12/2026" && month.rows.count == 3)
-        let today = AssistantVisitsAnswer.make(.seenIn(.hoje), patients: patients, unavailableCount: 0,
+        let today = AssistantVisitsAnswer.make(.seenIn(.hoje), patients: patients, unavailablePatients: 0,
                                                now: Self.now, calendar: Self.calendar)
         #expect(today.criterion == "Atendidos em 01/12/2026" && today.rows.isEmpty)
         #expect(today.summary == "Nenhum paciente foi atendido nesse período.")
+    }
+
+    @Test func bookingsAndMissedVisitsComeFromTheAgenda() {
+        let ana = patient("1", "Ana", visits: [("a1", "2026-03-01T13:00:00Z", nil)])
+        let bia = patient("2", "Bia", visits: [("b1", "2026-02-01T13:00:00Z", nil)])
+        let caio = patient("3", "Caio", archived: true, visits: [])
+        let agenda = [
+            booking("ap1", ana, "2026-12-02T13:00:00Z", .scheduled),
+            booking("ap2", bia, "2026-12-02T12:00:00Z", .cancelled),
+            booking("ap3", bia, "2026-12-02T17:30:00Z", .scheduled),
+            booking("ap4", caio, "2026-12-02T14:00:00Z", .scheduled),
+            booking("ap5", bia, "2026-11-20T13:00:00Z", .noShow),
+            booking("ap6", ana, "2026-10-20T13:00:00Z", .noShow),
+        ]
+        let tomorrow = AssistantVisitsAnswer.make(.bookedIn(.amanha), patients: [ana, bia, caio], appointments: agenda,
+            unavailablePatients: 0, unavailableAppointments: 2, now: Self.now, calendar: Self.calendar)
+        #expect(tomorrow.criterion == "Consultas marcadas em 02/12/2026")
+        #expect(tomorrow.rows.map(\.id) == ["ap1", "ap3"] && tomorrow.rows.map(\.suffix) == [" · marcada", " · marcada"])
+        #expect(tomorrow.rows.first?.link?.absoluteString == "openpep-assistant-appointment:ap1")
+        #expect(AssistantVisitsAnswer.dayAndTime(tomorrow.rows[1].date, timeZone: Self.zone) == "02/12/2026 às 14h30")
+        #expect(tomorrow.coverage.hasPrefix("Consultei 5 agendamentos de pacientes ativos; 2 agendamentos que não puderam ser lidos."))
+        let missed = AssistantVisitsAnswer.make(.missedWithin(30, .dias), patients: [ana, bia], appointments: agenda,
+            unavailablePatients: 0, now: Self.now, calendar: Self.calendar)
+        #expect(missed.criterion == "Faltas de 01/11/2026 a 01/12/2026" && missed.rows.map(\.id) == ["ap5"])
+        let stale = AssistantVisitsAnswer.make(.withoutVisit(6, .meses), patients: [ana, bia], appointments: agenda,
+            unavailablePatients: 0, now: Self.now, calendar: Self.calendar)
+        #expect(stale.rows.map(\.patientName) == ["Bia", "Ana"])
+        #expect(stale.rows.map(\.suffix) == [" · retorno marcado para 02/12/2026", " · retorno marcado para 02/12/2026"])
+        let unbooked = AssistantVisitsAnswer.make(.withoutVisit(6, .meses, unbooked: true), patients: [ana, bia],
+            appointments: [agenda[0]], unavailablePatients: 0, now: Self.now, calendar: Self.calendar)
+        #expect(unbooked.criterion == "Sem consulta desde 01/06/2026 e sem consulta marcada")
+        #expect(unbooked.rows.map(\.patientName) == ["Bia"])
     }
 
     @MainActor @Test func sessionAnswersWithoutPatientOrNoteLine() async throws {
@@ -75,7 +113,7 @@ struct AssistantVisitsSearchTests {
             Issue.record("A question about dates resolves no patient"); return .resolve("", in: [])
         }, navigate: { _, _ in }, searchVisits: { query in
             asked.append(query)
-            return AssistantVisitsAnswer.make(query, patients: [], unavailableCount: 0, now: Self.now, calendar: Self.calendar)
+            return AssistantVisitsAnswer.make(query, patients: [], unavailablePatients: 0, now: Self.now, calendar: Self.calendar)
         }, context: .init(patientID: "pt_screen", patientName: "Rafael Fictício"))
         while session.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         #expect(asked == [.withoutVisit(6, .meses)])
@@ -85,6 +123,15 @@ struct AssistantVisitsSearchTests {
         session.submit(interpret: { _ in .unsupported }, resolve: { _ in .resolve("", in: []) }, navigate: { _, _ in })
         while session.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         #expect(session.visitsAnswer == nil && session.turns.last?.visits?.rows.isEmpty == true)
+    }
+
+    private func booking(_ id: String, _ patient: PatientSummary, _ startsAt: String,
+                         _ status: AppointmentStatus) -> AppointmentSummary {
+        AppointmentSummary(record: AppointmentRecord(schema: "openpep/appointment@1", appointmentID: id,
+            patientID: patient.patientID, startsAt: startsAt, endsAt: startsAt, timeZone: "America/Sao_Paulo",
+            modality: .inPerson, status: status, location: nil, remoteAccessURL: nil, administrativeNote: nil,
+            encounterID: nil, createdAt: startsAt, updatedAt: startsAt, extensions: [:]),
+            url: URL(fileURLWithPath: "/synthetic/agenda/" + id))
     }
 
     private func patient(_ suffix: String, _ name: String, archived: Bool = false,
