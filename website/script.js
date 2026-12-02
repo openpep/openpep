@@ -148,42 +148,65 @@ function createBemtevi(flight) {
   }
 
   // Flight sprite along a quadratic curve; `progress` shapes the speed.
-  function fly(from, control, to, { duration, progress, size, scale = () => 1, fade = false, rise = false }) {
+  // A quadratic curve whose speed is shaped by `progress`.
+  function curve(from, control, to, progress) {
+    return t => {
+      const u = progress(t), v = 1 - u;
+      return {
+        x: v * v * from.x + 2 * v * u * control.x + u * u * to.x,
+        y: v * v * from.y + 2 * v * u * control.y + u * u * to.y,
+        dx: 2 * v * (control.x - from.x) + 2 * u * (to.x - control.x),
+        dy: 2 * v * (control.y - from.y) + 2 * u * (to.y - control.y),
+      };
+    };
+  }
+  function fly(path, { duration, size, scale = () => 1, fade = false, rise = false, flare = 0 }) {
     flight.getAnimations().forEach(animation => animation.cancel());
     flight.style.width = `${size}px`;
     flight.hidden = false;
     const frames = Array.from({ length: 41 }, (_, index) => {
-      const t = index / 40, u = progress(t), v = 1 - u;
-      const x = v * v * from.x + 2 * v * u * control.x + u * u * to.x;
-      const y = v * v * from.y + 2 * v * u * control.y + u * u * to.y;
-      const dx = 2 * v * (control.x - from.x) + 2 * u * (to.x - control.x);
-      const dy = 2 * v * (control.y - from.y) + 2 * u * (to.y - control.y);
-      const facing = dx < 0 ? -1 : 1, pitch = Math.max(-16, Math.min(16, Math.atan2(dy, Math.abs(dx) + 1) * 57.3 * .35)) * facing, s = scale(t);
-      // On landing the sprite dissolves into the perched bird over the last quarter.
-      const opacity = fade && t > .75 ? 1 - (t - .75) / .25 : rise && t < .06 ? t / .06 : 1;
+      const t = index / 40, { x, y, dx, dy } = path(t), s = scale(t);
+      // Braking before touch-down lifts the nose a little.
+      const brake = flare * Math.max(0, Math.min(1, (t - .6) / .4)) ** 2;
+      const facing = dx < 0 ? -1 : 1, pitch = (Math.max(-16, Math.min(16, Math.atan2(dy, Math.abs(dx) + 1) * 57.3 * .35)) - brake) * facing;
+      // On landing the sprite fades beneath the perched bird, which is already in place.
+      const opacity = fade && t > .83 ? Math.max(0, 1 - (t - .83) / .1) : rise && t < .06 ? t / .06 : 1;
       return { transform: `translate(${x - (facing > 0 ? SPRITE.x : 1 - SPRITE.x) * size}px, ${y - SPRITE.y * size}px) rotate(${pitch}deg) scale(${facing * s}, ${s})`, opacity, offset: t };
     });
     return flight.animate(frames, { duration, easing: 'linear', fill: 'both' }).finished;
   }
   const spriteSize = width => width * 1.15;
+  // Slow down for landing without ever hovering in place.
+  const glide = power => t => .82 * ease(t, power) + .18 * t;
 
   async function arrive(target, from) {
-    const to = point(target, BODY), size = spriteSize(target.width), duration = from ? 1800 : 1600;
-    setPose('pousado');
-    // The perched bird fades in while the sprite slows to a stop, then settles its weight.
-    later(() => {
-      target.element.classList.add('is-perched');
-      target.bird.animate([{ opacity: 0, transform: 'translateY(-2%)' }, { opacity: 1, transform: 'translateY(.7%)', offset: .62 }, { opacity: 1, transform: 'none' }], { duration: 760, easing: 'cubic-bezier(.33,.6,.35,1)' });
-    }, duration * .73);
+    // Aim the sprite a little back and up, where its head meets the perched bird's head.
+    const body = point(target, BODY), back = target.side === 'left' ? -1 : 1;
+    const to = { x: body.x + back * .11 * target.width, y: body.y - .07 * target.width };
+    const hop = Boolean(from), size = spriteSize(target.width), duration = hop ? 1800 : 1600;
+    let path, scale;
     if (!from) {
-      const inward = target.side === 'left' ? 1 : -1;
+      const inward = -back;
       from = { x: target.side === 'left' ? -size * .6 : viewportWidth() + size * .6, y: to.y - Math.min(300, innerHeight * .4) };
-      try { await fly(from, { x: to.x - inward * 20, y: to.y + 46 }, to, { duration, size, fade: true, progress: t => ease(t, 2.2), scale: t => 1.12 - .12 * t }); } catch { return; }
+      path = curve(from, { x: to.x - inward * 20, y: to.y + 46 }, to, glide(2.2));
+      scale = t => 1.12 - .12 * t;
     } else {
       // Swing out past the twig and come back in, so the bird arrives facing the way it will perch.
-      const outward = target.side === 'left' ? -1 : 1;
-      try { await fly(from, { x: to.x + outward * Math.max(150, Math.abs(to.x - from.x) * .5), y: Math.min(from.y, to.y) - 70 }, to, { duration, size, fade: true, rise: true, progress: t => ease(t, 2.4) }); } catch { return; }
+      path = curve(from, { x: to.x + back * Math.max(150, Math.abs(to.x - from.x) * .5), y: Math.min(from.y, to.y) - 70 }, to, glide(2.4));
     }
+    setPose('pousado');
+    // The perched bird appears while still moving with the sprite, then settles its weight.
+    const start = .74, end = path(1), mirror = target.side === 'right' ? -1 : 1, glideTime = duration * (1 - start);
+    later(() => {
+      target.element.classList.add('is-perched');
+      const frames = Array.from({ length: 9 }, (_, index) => {
+        const k = index / 8, p = path(start + (1 - start) * k);
+        return { transform: `translate(${(p.x - end.x) * mirror}px, ${p.y - end.y}px)`, opacity: Math.min(1, k / .3), offset: k * .7 };
+      });
+      frames.push({ transform: 'translateY(.6%)', opacity: 1, offset: .86 }, { transform: 'none', opacity: 1, offset: 1 });
+      target.bird.animate(frames, { duration: glideTime / .7, easing: 'linear' });
+    }, duration * start);
+    try { await fly(path, { duration, size, scale, fade: true, rise: hop, flare: 12 }); } catch { return; }
     if (!alive()) return;
     state = 'perched';
     flight.hidden = true;
@@ -233,7 +256,7 @@ function createBemtevi(flight) {
     }
     const size = spriteSize(target.width), outward = facing;
     const to = { x: outward > 0 ? viewportWidth() + size : -size, y: from.y - Math.min(260, innerHeight * .35) };
-    try { await fly(from, { x: from.x + outward * viewportWidth() * .35, y: from.y + 10 }, to, { duration: 2000, size, rise: true, progress: t => Math.pow(t, 1.5) }); } catch { return; }
+    try { await fly(curve(from, { x: from.x + outward * viewportWidth() * .35, y: from.y + 10 }, to, t => Math.pow(t, 1.5)), { duration: 2000, size, rise: true }); } catch { return; }
     if (!alive()) return;
     flight.hidden = true;
     state = 'away';
