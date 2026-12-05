@@ -25,6 +25,8 @@ struct PatientWikiContext: Sendable {
     let input: String
     /// Everything in the fingerprint except complementary notes and corrections.
     let evidenceFingerprint: String
+    /// The corrections block sent with the sources: active complementary notes, then legacy corrections.
+    var corrections: String = ""
 
     static func load(context: PatientHistoryContext, corrections: String) throws -> Self {
         let granted = context.authorizationURL.startAccessingSecurityScopedResource()
@@ -88,7 +90,7 @@ struct PatientWikiContext: Sendable {
             + PatientWikiGeneration.instructions + "\n" + clinical.fingerprint + "\n" + input).utf8))
         return Self(patient: patient, writingAllowed: writingAllowed, entries: entries,
                     exclusions: exclusions, fingerprint: fingerprint, input: input,
-                    evidenceFingerprint: evidenceFingerprint)
+                    evidenceFingerprint: evidenceFingerprint, corrections: clinical.corrections)
     }
 }
 
@@ -364,13 +366,21 @@ enum PatientClinicalChange {
 
     enum Kind: String { case sources, reviews }
 
-    static func post(for patient: PatientSummary, kind: Kind = .sources) {
-        NotificationCenter.default.post(name: notification, object: patient.url.standardizedFileURL,
-            userInfo: ["kind": kind.rawValue])
+    /// `sourceWrite` marks the record flows that add a wiki source or correction: final note,
+    /// addendum, complementary note and imported document. Only these start a background update;
+    /// the wiki's own writes and registration edits never do.
+    static func post(for patient: PatientSummary, kind: Kind = .sources, sourceWrite: Bool = false) {
+        var info: [String: Any] = ["kind": kind.rawValue]
+        if sourceWrite { info["sourceWrite"] = true }
+        NotificationCenter.default.post(name: notification, object: patient.url.standardizedFileURL, userInfo: info)
     }
 
     static func isReview(_ notification: Notification) -> Bool {
         notification.userInfo?["kind"] as? String == Kind.reviews.rawValue
+    }
+
+    static func isSourceWrite(_ notification: Notification) -> Bool {
+        notification.userInfo?["sourceWrite"] as? Bool == true
     }
 
     static func matches(_ notification: Notification, patientURL: URL) -> Bool {
