@@ -10,6 +10,8 @@ struct PatientAIContext: Sendable {
     let excludedCount: Int
     let fingerprint: String
     let input: String
+    /// Active complementary notes followed by the legacy corrections file, as sent to the model.
+    let corrections: String
 
     static let maximumCharacters = 180_000
 
@@ -28,7 +30,8 @@ struct PatientAIContext: Sendable {
     }
 
     static func make(patient: PatientSummary, entries all: [PatientHistoryEntry],
-                     corrections: String, includeDrafts: Bool = false, writingAllowed: Bool = true) throws -> PatientAIContext {
+                     corrections legacy: String, includeDrafts: Bool = false, writingAllowed: Bool = true) throws -> PatientAIContext {
+        let corrections = complementaryCorrections(patient: patient, legacy: legacy)
         let draftIDs = Set(patient.encounters.filter { $0.finalizationStatus == .draft }.map { $0.metadata.encounterID })
         let provisionalAssets = Set(patient.rawAssets.filter { $0.encounterID.map(draftIDs.contains) == true }.map(\.assetID))
         let provenanceAssets = Set(patient.encounters.flatMap { $0.draft.metadata.sourceIDs })
@@ -55,7 +58,23 @@ struct PatientAIContext: Sendable {
           + patient.encounters.map { ["encounter-provenance", $0.metadata.encounterID] + $0.draft.metadata.sourceIDs })
         return PatientAIContext(patient: patient, writingAllowed: writingAllowed, entries: entries,
             excludedCount: all.count - entries.count - all.filter(\.isComplementary).count,
-            fingerprint: digest(fingerprintData), input: input)
+            fingerprint: digest(fingerprintData), input: input, corrections: corrections)
+    }
+
+    /// The professional's verified notes still in force prevail over the AI. They go into the
+    /// corrections block, never into the [Fn] evidence, so a withdrawal cannot become evidence.
+    static func complementaryCorrections(patient: PatientSummary, legacy: String) -> String {
+        let notes = ComplementaryNotes.active(patient.complementaryNotes).map { note in
+            let metadata = note.metadata
+            var heading = "[\(metadata.complementaryID)] \(metadata.kind.label) · \(metadata.createdAt.prefix(10))"
+            if let refersTo = metadata.refersTo {
+                heading += " · refere-se a \(ComplementaryNotes.referenceTitle(refersTo, in: patient))"
+            }
+            return heading + ": " + note.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !notes.isEmpty else { return legacy }
+        let remaining = legacy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [legacy]
+        return (notes + remaining).joined(separator: "\n\n")
     }
 
     static func digest(_ data: Data) -> String {

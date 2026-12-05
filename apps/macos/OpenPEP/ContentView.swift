@@ -1040,7 +1040,8 @@ struct ContentView: View {
         } message: {
             Text(documentFinalizationSummary + "\n\nUma cópia final será criada e não poderá ser editada pelo OpenPEP. Correções posteriores exigirão um adendo.")
         }
-
+        // Complementary notes reuse the same device-owner session as finalization.
+        .environment(\.authenticateDeviceOwner) { reason in try await ensureAuthenticated(reason: reason) }
     }
 
     private var sidebar: some View {

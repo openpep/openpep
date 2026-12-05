@@ -78,7 +78,7 @@ struct PatientWikiContext: Sendable {
             input += "\n\nÚltimo atendimento finalizado elegível: \(last.element.timestamp) [F\(last.offset + 1)]."
         }
         input += "\n\nCobertura calculada pelo aplicativo: \(exclusions.description)"
-        input += "\n\nCorreções humanas (orientações separadas; não criam diagnóstico confirmado):\n" + corrections
+        input += "\n\nCorreções humanas (orientações separadas; não criam diagnóstico confirmado):\n" + clinical.corrections
         guard input.count <= PatientAIContext.maximumCharacters else { throw PatientAIIssue.tooLong }
         let fingerprint = PatientAIContext.digest(Data(("wiki-003-v1\n" + PatientWikiGeneration.prompt.id + "\n"
             + PatientWikiGeneration.instructions + "\n" + clinical.fingerprint + "\n" + input).utf8))
