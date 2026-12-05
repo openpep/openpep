@@ -77,6 +77,11 @@ struct SyntheticReleaseSeederTests {
           guard case .verified(let summary) = status else { return nil }
           return summary.addenda.count
         }.reduce(0, +) == 3)
+      // One demo patient carries a correction and a rejection, written like real notes.
+      let notes = seeded.patients.flatMap(\.complementaryNotes)
+      #expect(notes.count == 2)
+      #expect(notes.compactMap(\.verified).map(\.metadata.kind) == [.correcao, .rejeicao])
+      #expect(Set(seeded.patients.filter { !$0.complementaryNotes.isEmpty }.map(\.displayName)) == ["Helena Duarte"])
 
       for (index, scenario) in SyntheticPatientScenarios.patients.enumerated() {
         let patient = try #require(seeded.patients.first { $0.displayName == scenario.name })

@@ -25,7 +25,11 @@ struct DemoHistoryLayoutTests {
             importedAt: date.addingTimeInterval(120))
         let reopened = try VaultReader().open(vault.url)
         #expect(reopened.unavailablePatients.isEmpty)
-        _ = try #require(reopened.patients.first { $0.patientID == patient.patientID })
+        let demo = try #require(reopened.patients.first { $0.patientID == patient.patientID })
+        // The demo's notes are listed in their own filter, never counted as consultations.
+        let entries = try PatientHistoryReader().load(patient: demo).entries
+        #expect(entries.filter { PatientHistoryPresentation.kind(of: $0) == "complementary" }.count == 2)
+        #expect(entries.filter { PatientHistoryPresentation.kind(of: $0) == "encounters" }.count == 3)
         let context = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
             vaultURL: vault.url, authorizationURL: root)
         for (width, scheme) in [(560.0, ColorScheme.light), (1100.0, ColorScheme.dark)] {
