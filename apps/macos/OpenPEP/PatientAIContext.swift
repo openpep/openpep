@@ -17,8 +17,10 @@ struct PatientAIContext: Sendable {
 
     static let maximumCharacters = 180_000
 
+    /// `enforcesLimit: false` only for a reader that never sends `input` whole, such as the tools
+    /// that let the model read a large record in parts.
     static func load(context: PatientHistoryContext, corrections: String,
-                     includeDrafts: Bool = false) throws -> PatientAIContext {
+                     includeDrafts: Bool = false, enforcesLimit: Bool = true) throws -> PatientAIContext {
         let granted = context.authorizationURL.startAccessingSecurityScopedResource()
         defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
         let vault = try VaultReader().open(context.vaultURL)
@@ -28,11 +30,12 @@ struct PatientAIContext: Sendable {
         let history = try PatientHistoryReader().load(patientID: context.patientID,
             vaultURL: context.vaultURL, authorizationURL: context.authorizationURL)
         return try make(patient: patient, entries: history.entries, corrections: corrections,
-                        includeDrafts: includeDrafts, writingAllowed: vault.writingAllowed)
+                        includeDrafts: includeDrafts, writingAllowed: vault.writingAllowed, enforcesLimit: enforcesLimit)
     }
 
     static func make(patient: PatientSummary, entries all: [PatientHistoryEntry],
-                     corrections legacy: String, includeDrafts: Bool = false, writingAllowed: Bool = true) throws -> PatientAIContext {
+                     corrections legacy: String, includeDrafts: Bool = false, writingAllowed: Bool = true,
+                     enforcesLimit: Bool = true) throws -> PatientAIContext {
         let corrections = complementaryCorrections(patient: patient, legacy: legacy)
         let draftIDs = Set(patient.encounters.filter { $0.finalizationStatus == .draft }.map { $0.metadata.encounterID })
         let provisionalAssets = Set(patient.rawAssets.filter { $0.encounterID.map(draftIDs.contains) == true }.map(\.assetID))
@@ -49,7 +52,7 @@ struct PatientAIContext: Sendable {
             "[F\(index + 1)] \(source.title) · \(source.timestamp) · \(source.status)\n\(UnifiedPrescription.clinicalText(source.text))"
         }
         let input = pieces.joined(separator: "\n\n") + "\n\nCorreções humanas (preservar):\n" + corrections
-        guard input.count <= maximumCharacters else { throw PatientAIIssue.tooLong }
+        guard !enforcesLimit || input.count <= maximumCharacters else { throw PatientAIIssue.tooLong }
         // Includes unavailable and excluded entries so deletion, finalization and
         // extraction failures also invalidate an earlier consolidated summary.
         let encoder = JSONEncoder()
