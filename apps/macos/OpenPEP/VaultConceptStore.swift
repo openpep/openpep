@@ -16,11 +16,21 @@ struct VaultConceptCatalog: Equatable, Sendable {
     let pages: [String: VaultConceptPage]
 
     /// The concepts whose backlinks name this patient, with the patient page each one points to.
-    func concepts(of patientID: String) -> [(entry: VaultConceptIndexEntry, page: String)] {
+    func concepts(of patientID: String) -> [VaultConceptLink] {
         entries.compactMap { entry in
-            pages[entry.path]?.header.backlinks.first { $0.patientID == patientID }.map { (entry, $0.page) }
+            pages[entry.path]?.header.backlinks.first { $0.patientID == patientID }.map {
+                VaultConceptLink(path: entry.path, title: entry.title, kind: entry.kind, page: $0.page)
+            }
         }
     }
+}
+
+/// A concept as a patient's wiki shows it: the concept page and the patient page it points to.
+struct VaultConceptLink: Equatable, Sendable {
+    let path: String
+    let title: String
+    let kind: VaultConceptKind
+    let page: String
 }
 
 /// One rebuild in wiki/log.md at the vault root, written by the app: counts, paths and hashes, no
