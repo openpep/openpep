@@ -39,6 +39,8 @@ enum OpenAITextResponseFormat: Sendable {
     case diagnosisSuggestions
     case recordsAnswer
     case snomedSearchTerms
+    /// The on-demand synthesis of a vault concept page.
+    case vaultConceptSynthesis
 }
 
 enum OpenAITextIssue: Error, LocalizedError, Equatable, Sendable {
@@ -384,6 +386,8 @@ struct OpenAITextService: Sendable {
                 format = .recordsAnswer
             case .snomedSearchTerms:
                 format = .snomedSearchTerms
+            case .vaultConceptSynthesis:
+                format = .vaultConceptSynthesis
             }
         }
     }
@@ -466,6 +470,8 @@ struct OpenAITextService: Sendable {
             ], required: ["path", "title", "markdown", "sources"])), maxItems: PatientWikiGeneration.maximumPages),
             "facts": .array(items: .object(wikiFact), maxItems: 100)
         ], required: ["overview", "pages", "facts"]))
+
+        static let vaultConceptSynthesis = JSONSchemaFormat(name: "vault_concept_synthesis", schema: wikiParagraph)
 
         static let patientOverview = JSONSchemaFormat(name: "patient_overview", schema: ObjectSchema(properties: [
             "summary": .object(wikiParagraph),

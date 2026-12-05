@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import OpenPEP
 
@@ -249,6 +251,151 @@ struct VaultConceptStoreTests {
     }
 }
 
+// MARK: Synthesis
+
+@Suite("Vault concept synthesis", .serialized)
+@MainActor
+struct VaultConceptSynthesisTests {
+    private let path = "medicamentos/losartana.md"
+    private let now = ISO8601DateFormatter().date(from: "2026-09-07T09:00:00Z")!
+
+    private func linkedFixture() throws -> (ConceptVaultFixture, VaultConceptPage) {
+        let fixture = try ConceptVaultFixture()
+        try fixture.publish(0, facts: [.init(.medication, "Losartana", nil)])
+        try fixture.publish(1, facts: [.init(.medication, "Losartana", nil), .init(.allergy, "Dipirona", nil)])
+        try fixture.publish(2, facts: [.init(.allergy, "Dipirona", nil)], text: "Texto de quem não está no conceito")
+        try VaultConceptStore().rebuild(vaultURL: fixture.vault.url)
+        let catalog = try #require(try VaultConceptStore().load(vaultURL: fixture.vault.url))
+        return (fixture, try #require(catalog.pages[path]))
+    }
+
+    @Test("the request carries exactly the linked patients' pages; the answer keeps their hashes and outlives rebuilds")
+    func requestAndStorage() async throws {
+        let (fixture, page) = try linkedFixture()
+        defer { fixture.remove() }
+        let answer = #"{"text":"Uso relatado de losartana [P1] [P2]. Dose não registrada [P7].\n# Título","sources":["P1","P2"]}"#
+        let requester = ScriptedWikiRequester(responses: [answer])
+        try await VaultConceptSynthesizer.run(page: page, vaultURL: fixture.vault.url, authorizationURL: fixture.vault.url,
+                                              requester: requester.closure, now: { [now] in now })
+
+        let inputs = await requester.inputs
+        #expect(inputs.count == 1)
+        let input = inputs.first ?? ""
+        #expect(input.components(separatedBy: "página medicamentos/losartana.md").count - 1 == 2)
+        #expect(input.contains("[P1]") && input.contains("[P2]") && !input.contains("[P3]"))
+        #expect(!input.contains("quem não está no conceito") && !input.contains("[F1]"))
+        for (id, name) in VaultConceptsTests.patients {
+            #expect(!input.contains(id) && !input.contains(name))
+        }
+        #expect(await requester.formats.count == 1)
+        #expect(await requester.instructions == [AIPromptCatalog.vaultConceptSynthesis.instructions])
+
+        let store = VaultConceptStore()
+        let catalog = try #require(try store.load(vaultURL: fixture.vault.url))
+        let synthesis = try #require(catalog.pages[path]?.header.synthesis)
+        #expect(synthesis.text == "Uso relatado de losartana [P1] [P2]. Dose não registrada.\nTítulo")
+        #expect(synthesis.promptVersion == "openpep/vault-concept-pt-BR@1" && synthesis.model == "synthetic-model")
+        #expect(synthesis.generatedAt == "2026-09-07T09:00:00Z")
+        #expect(synthesis.sources.map(\.patientID) == [fixture.patients[0].patientID, fixture.patients[1].patientID])
+        for source in synthesis.sources {
+            #expect(store.pageDigest(vaultURL: fixture.vault.url, patientID: source.patientID, page: source.page)
+                    == source.sha256)
+        }
+        #expect(catalog.outdatedSyntheses.isEmpty)
+        let markdown = String(decoding: try Data(contentsOf: fixture.vault.url.appending(path: "wiki/conceitos/\(path)")),
+                              as: UTF8.self)
+        #expect(markdown.contains("\n## Síntese da IA\n") && !markdown.contains("\n# Título"))
+        let log = try fixture.log()
+        #expect(log.contains("- Síntese da IA: conceitos/\(path) · modelo synthetic-model · prompt openpep/vault-concept-pt-BR@1"))
+        #expect(!log.contains("Uso relatado"))
+
+        // A rebuild by code keeps the synthesis byte for byte.
+        #expect(try store.rebuild(vaultURL: fixture.vault.url) == .unchanged)
+        // A changed patient page flags it as outdated; the text stays until the professional rewrites it.
+        try fixture.publish(1, facts: [.init(.medication, "Losartana", nil)], text: "Texto sintético revisto")
+        #expect(try store.rebuild(vaultURL: fixture.vault.url) == .published(concepts: 2))
+        let after = try #require(try store.load(vaultURL: fixture.vault.url))
+        #expect(after.pages[path]?.header.synthesis == synthesis)
+        #expect(after.outdatedSyntheses[path] == ["P2: a página do paciente mudou"])
+    }
+
+    @Test("an answer without a valid citation is refused and nothing is written")
+    func invalidAnswer() async throws {
+        let (fixture, page) = try linkedFixture()
+        defer { fixture.remove() }
+        let before = try fixture.tree()
+        for answer in [#"{"text":"Sem citação válida [P9].","sources":["P9"]}"#, "não é JSON"] {
+            let requester = ScriptedWikiRequester(responses: [answer])
+            await #expect(throws: OpenAITextIssue.invalidResponse) {
+                try await VaultConceptSynthesizer.run(page: page, vaultURL: fixture.vault.url,
+                    authorizationURL: fixture.vault.url, requester: requester.closure)
+            }
+        }
+        #expect(try fixture.tree() == before)
+    }
+
+    @Test("a patient page changed while the model answers refuses the write")
+    func changedDuringRequest() async throws {
+        let (fixture, page) = try linkedFixture()
+        defer { fixture.remove() }
+        let answer = #"{"text":"Uso relatado [P1].","sources":["P1"]}"#
+        let requester = ScriptedWikiRequester(responses: [answer], hooks: [1: {
+            try fixture.publish(0, facts: [.init(.medication, "Losartana", nil)], text: "Mudou durante a resposta")
+        }])
+        await #expect(throws: PatientAIIssue.self) {
+            try await VaultConceptSynthesizer.run(page: page, vaultURL: fixture.vault.url,
+                authorizationURL: fixture.vault.url, requester: requester.closure)
+        }
+        let catalog = try #require(try VaultConceptStore().load(vaultURL: fixture.vault.url))
+        #expect(catalog.pages[path]?.header.synthesis == nil)
+    }
+
+    @Test("the confirmation names every patient whose page is sent and who sends the summary instead")
+    func confirmation() {
+        let text = PatientWikiBrowser.synthesisConfirmation(patients: [("Bruno Conceito Sintético", true),
+                                                                       ("Ana Conceito Sintética", false)])
+        #expect(text.contains("Ana Conceito Sintética, Bruno Conceito Sintético (resumo).") && text.contains("OpenAI"))
+        #expect(text.contains("pode conter dados do paciente"))
+    }
+
+    @Test("a patient without a page on the concept sends the wiki summary")
+    func summaryFallback() async throws {
+        let (fixture, _) = try linkedFixture()
+        defer { fixture.remove() }
+        let catalog = try #require(try VaultConceptStore().load(vaultURL: fixture.vault.url))
+        let page = try #require(catalog.pages["alergias/dipirona.md"])
+        #expect(page.header.backlinks.map(\.page) == ["summary.md", "summary.md"])
+        let vault = try VaultReader().open(fixture.vault.url)
+        let request = try VaultConceptSynthesizer.request(for: page, vault: vault)
+        #expect(request.input.components(separatedBy: "página summary.md\n# Resumo\n\nResumo sintético").count - 1 == 2)
+        #expect(request.sources.map(\.page) == ["summary.md", "summary.md"])
+    }
+
+    @Test("the concept list and a page with an outdated synthesis render")
+    func screensRender() throws {
+        let (fixture, page) = try linkedFixture()
+        defer { fixture.remove() }
+        let catalog = try #require(try VaultConceptStore().load(vaultURL: fixture.vault.url))
+        let synthesis = VaultConceptSynthesis(text: "Uso relatado [P1].\n- Dose não registrada [P2].", model: "synthetic-model",
+            promptVersion: AIPromptCatalog.vaultConceptSynthesis.id, generatedAt: "2026-09-07T09:00:00Z", sources: [])
+        var header = page.header
+        header.synthesis = synthesis
+        let names = Dictionary(uniqueKeysWithValues: VaultConceptsTests.patients.map { ($0.0, $0.1) })
+        let views: [AnyView] = [
+            AnyView(VaultConceptListView(catalog: catalog) { _ in }),
+            AnyView(VaultConceptPageView(page: page, names: names) { _, _ in }),
+            AnyView(VaultConceptPageView(page: VaultConceptPage(path: page.path, header: header, markdown: page.markdown),
+                names: names, outdated: ["P2: a página do paciente mudou"], canWriteSynthesis: true) { _, _ in }),
+        ]
+        for view in views {
+            let hosting = NSHostingView(rootView: view.frame(width: 640, height: 600))
+            hosting.frame = NSRect(x: 0, y: 0, width: 640, height: 600)
+            hosting.layoutSubtreeIfNeeded()
+            #expect(hosting.fittingSize.height > 0)
+        }
+    }
+}
+
 struct SyntheticConceptFailure: Error {}
 
 struct MissingConceptPage: Error {}
@@ -261,7 +408,7 @@ func conceptHeader(_ files: [String: Data], _ path: String) throws -> VaultConce
 }
 
 /// A vault with three registered patients whose multi-page wikis are written by the real store.
-final class ConceptVaultFixture {
+final class ConceptVaultFixture: @unchecked Sendable {
     struct Fact {
         let kind: PatientWikiFactKind
         let label: String
@@ -296,7 +443,7 @@ final class ConceptVaultFixture {
     func remove() { try? FileManager.default.removeItem(at: root) }
 
     /// Publishes a wiki with one page per fact, named after its label, and the facts as proposals.
-    func publish(_ index: Int, facts: [Fact]) throws {
+    func publish(_ index: Int, facts: [Fact], text: String = "Texto sintético") throws {
         let patient = patients[index]
         let encounterID = VaultConceptsTests.encounterID
         let citation = PatientWikiCitation(label: "F1", id: encounterID, path: "content/notes/final/\(encounterID).md",
@@ -307,7 +454,7 @@ final class ConceptVaultFixture {
         let pages = facts.filter { $0.kind != .allergy }.compactMap { fact -> PatientWikiPage? in
             guard let slug = VaultConceptKey.slug(fact.label), let kind = VaultConceptKind(fact.kind) else { return nil }
             return PatientWikiPage(path: "\(kind.rawValue)/\(slug).md", title: fact.label,
-                                   markdown: "# \(fact.label)\n\nTexto sintético [F1]", citations: [citation])
+                                   markdown: "# \(fact.label)\n\n\(text) [F1]", citations: [citation])
         }
         let index = "# Índice\n\n- [Resumo](summary.md)\n" + pages.map { "- [\($0.title)](\($0.path))" }.joined(separator: "\n")
         let current = try PatientWikiStore().load(for: patient).summary

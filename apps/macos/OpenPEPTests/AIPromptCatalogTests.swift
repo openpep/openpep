@@ -11,7 +11,7 @@ struct AIPromptCatalogTests {
     @Test("catalog identities and ordered layers are explicit")
     func catalogStructure() {
         let prompts = AIPromptCatalog.all
-        #expect(prompts.count == 13)
+        #expect(prompts.count == 14)
         #expect(Set(prompts.map(\.id)).count == prompts.count)
         #expect(prompts.allSatisfy { !$0.id.isEmpty && !$0.layers.isEmpty })
         #expect(prompts.allSatisfy { prompt in
@@ -29,6 +29,9 @@ struct AIPromptCatalogTests {
         #expect(AIPromptCatalog.patientWiki.instructions.contains("dd/mm/aaaa"))
         // The ingest prompt keeps the full prompt's editorial and fact contracts and stays a wiki prompt.
         #expect(AIPromptCatalog.patientWikiIngest.purpose == .patientWiki)
+        // The concept synthesis has its own purpose: a patient wiki never accepts it as its prompt.
+        #expect(AIPromptCatalog.vaultConceptSynthesis.id == "openpep/vault-concept-pt-BR@1")
+        #expect(AIPromptCatalog.vaultConceptSynthesis.purpose == .vaultConcept)
         #expect(AIPromptCatalog.patientWiki.layers.dropFirst().allSatisfy(AIPromptCatalog.patientWikiIngest.layers.contains))
         #expect(AIPromptCatalog.patientWikiIngest.instructions.contains("fontes novas"))
         #expect(AIPromptCatalog.definition(id: "openpep/patient-wiki-pt-BR@4").map { digest($0.instructions) }
@@ -94,6 +97,7 @@ struct AIPromptCatalogTests {
             "openpep/patient-wiki-ingest-pt-BR@1": "fdd1055c82f223267dc34a8a302871b21c61da05dd2aa1ac645263a84b03c323",
             "openpep/patient-overview-pt-BR@1": "deac21c5e08f1a5f2df1fc062a41ef04ac783e72c4216e0c4c58f3cc1b4f3cfb",
             "openpep/snomed-search-terms-en@1": "62f514ab9c18629d26591b18b7c4fe6729750b71e33b3b4f114a5258a0e4b72a",
+            "openpep/vault-concept-pt-BR@1": "53e6d9463bd2963bcb5bfa656ad854b85e6d776b14767b75338c9e9bce7fd34b",
         ]
         #expect(Dictionary(uniqueKeysWithValues: AIPromptCatalog.all.filter { $0.purpose != .assistantIntent }.map {
             ($0.id, digest($0.instructions))

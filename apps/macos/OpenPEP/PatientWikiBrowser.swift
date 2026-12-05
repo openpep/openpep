@@ -23,6 +23,11 @@ struct PatientWikiBrowser: View {
     @State private var catalog: VaultConceptCatalog?
     @State private var query = ""
     @State private var issue: String?
+    @State private var catalogReload = 0
+    @State private var confirmingSynthesis: String?
+    @State private var writingSynthesis = false
+    @State private var synthesisIssue: String?
+    @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @Environment(\.patientWikiJobs) private var injectedJobs
 
     init(vault: VaultSummary, authorizationURL: URL, initialPatientID: String?, onClose: @escaping () -> Void) {
@@ -115,7 +120,7 @@ struct PatientWikiBrowser: View {
             catch { issue = error.localizedDescription }
         }
         // The concept pages follow every rebuild; an unreadable tree just hides them.
-        .task(id: loadIdentity + "\n\(jobs.conceptRevision)") {
+        .task(id: loadIdentity + "\n\(jobs.conceptRevision)-\(catalogReload)") {
             let url = vaultURL, access = authorizationURL
             let loaded = try? await Task.detached {
                 let granted = access.startAccessingSecurityScopedResource()
@@ -123,6 +128,46 @@ struct PatientWikiBrowser: View {
                 return try VaultConceptStore().load(vaultURL: url)
             }.value
             if !Task.isCancelled { catalog = loaded }
+        }
+        .alert("Escrever síntese com IA?", isPresented: Binding(get: { confirmingSynthesis != nil },
+                                                                 set: { if !$0 { confirmingSynthesis = nil } }),
+               presenting: confirmingSynthesis) { path in
+            Button("Enviar e escrever") { writeSynthesis(path) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { path in
+            Text(Self.synthesisConfirmation(patients: (catalog?.pages[path]?.header.backlinks ?? [])
+                .map { (names[$0.patientID] ?? $0.patientID, $0.page == PatientWikiPagePath.summary) }))
+        }
+    }
+
+    /// Names every patient whose page goes out, before anything is sent, and says when the whole
+    /// narrative goes instead of a page about the concept.
+    static func synthesisConfirmation(patients: [(name: String, summary: Bool)]) -> String {
+        "Será enviada à OpenAI, o provedor de IA de texto já ativado, a página da wiki de cada um destes pacientes "
+            + "sobre o conceito; quem não tem página própria envia o resumo da wiki: "
+            + patients.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                .map { $0.name + ($0.summary ? " (resumo)" : "") }.joined(separator: ", ")
+            + ". O aplicativo não acrescenta nomes nem identificadores, mas o texto das páginas vai como foi escrito "
+            + "e pode conter dados do paciente. A síntese fica na página do conceito, separada da lista de pacientes "
+            + "calculada pelo aplicativo."
+    }
+
+    private func writeSynthesis(_ path: String) {
+        guard let page = catalog?.pages[path], !writingSynthesis, allowsText else { return }
+        writingSynthesis = true
+        synthesisIssue = nil
+        let vaultURL = vaultURL, authorizationURL = authorizationURL
+        Task { @MainActor in
+            defer {
+                writingSynthesis = false
+                catalogReload += 1
+            }
+            do {
+                try await VaultConceptSynthesizer.run(page: page, vaultURL: vaultURL, authorizationURL: authorizationURL,
+                                                      requester: PatientWikiUpdater.configuredRequester)
+            } catch {
+                synthesisIssue = "A síntese não foi escrita. " + error.localizedDescription
+            }
         }
     }
 
@@ -150,6 +195,9 @@ struct PatientWikiBrowser: View {
             case .concepts:
                 if let catalog {
                     ScrollView {
+                        if let conceptIssue = jobs.conceptIssue {
+                            Text(conceptIssue).font(.caption).foregroundStyle(.secondary).padding([.top, .horizontal], 20)
+                        }
                         VaultConceptListView(catalog: catalog) { open(.concept($0)) }.padding(20)
                     }
                 } else {
@@ -159,7 +207,11 @@ struct PatientWikiBrowser: View {
             case let .concept(path):
                 if let page = catalog?.pages[path] {
                     ScrollView {
-                        VaultConceptPageView(page: page, names: names) { open(.patient($0, page: $1)) }.padding(20)
+                        VaultConceptPageView(page: page, names: names, outdated: catalog?.outdatedSyntheses[path] ?? [],
+                            canWriteSynthesis: allowsText && vault.writingAllowed, writingSynthesis: writingSynthesis,
+                            synthesisIssue: synthesisIssue, onWriteSynthesis: { confirmingSynthesis = path }) {
+                            open(.patient($0, page: $1))
+                        }.padding(20)
                     }
                 } else {
                     ContentUnavailableView("Conceito indisponível", systemImage: "square.grid.2x2")
