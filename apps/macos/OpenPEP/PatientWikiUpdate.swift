@@ -106,7 +106,16 @@ struct PatientWikiUpdater: Sendable {
     @MainActor
     private func perform(_ history: PatientHistoryContext, mode: PatientWikiUpdateMode,
                          attempt: Attempt) async throws -> PatientWikiUpdateOutcome {
-        let state = try await Task.detached { try Self.read(history) }.value
+        let (state, decision) = try await Task.detached {
+            let state = try Self.read(history)
+            let granted = history.authorizationURL.startAccessingSecurityScopedResource()
+            defer { if granted { history.authorizationURL.stopAccessingSecurityScopedResource() } }
+            let files = state.snapshot.pages.map {
+                PatientWikiSourceState.current(for: state.context.patient, pages: $0, generationSourceIDs: [])
+            }
+            return (state, PatientWikiIngest.decide(snapshot: state.snapshot, context: state.context, log: state.log,
+                                                    mode: mode, fileState: files))
+        }.value
         let captured = state.context
         guard captured.writingAllowed, !captured.patient.isArchived else { throw PatientAIIssue.changed }
         guard !captured.entries.isEmpty else { throw PatientAIIssue.noSources }
@@ -114,12 +123,82 @@ struct PatientWikiUpdater: Sendable {
             throw PatientWikiUpdateFailure(message: "A wiki atual não pôde ser lida e não foi substituída. " + issue,
                                            conflict: false)
         }
-        if mode == .automatic, let summary = state.snapshot.summary,
-           summary.sourceFingerprint == captured.fingerprint,
-           summary.promptVersion == PatientWikiGeneration.prompt.id {
-            return PatientWikiUpdateOutcome(kind: nil, message: nil)
+        switch decision {
+        case .upToDate: return PatientWikiUpdateOutcome(kind: nil, message: nil)
+        case let .rebuild(reason): return try await rebuild(history, state: state, reason: reason, attempt: attempt)
+        case let .ingest(plan): return try await ingest(history, state: state, plan: plan, attempt: attempt)
         }
-        return try await rebuild(history, state: state, reason: mode == .rebuild ? "pedida" : nil, attempt: attempt)
+    }
+
+    @MainActor
+    private func ingest(_ history: PatientHistoryContext, state: State, plan: PatientWikiIngest.Plan,
+                        attempt: Attempt) async throws -> PatientWikiUpdateOutcome {
+        let captured = state.context
+        let expectedSummary = state.snapshot.summary?.persistedData
+        let expectedCorrections = state.snapshot.corrections?.persistedData
+        let correctionText = state.snapshot.corrections?.markdown ?? ""
+        attempt.sourceCount = plan.sources.count - plan.previousCount
+        attempt.inputBytes = plan.input.utf8.count
+        attempt.log("ingestStart")
+        try Task.checkCancellation()
+        let result = try await requester(plan.input, AIPromptCatalog.patientWikiIngest.instructions, .patientWikiIngest)
+        attempt.responseBytes = result.text.utf8.count
+        attempt.log("providerReceived")
+        let generation: PatientWikiGeneration
+        do {
+            generation = try PatientWikiGeneration.decode(result.text, sourceCount: plan.sources.count, partial: true,
+                                                          diagnostic: { attempt.generationDiagnostic = $0 })
+            attempt.log("decode")
+        } catch {
+            attempt.log("decode", diagnostic: attempt.generationDiagnostic.map { "wiki.\($0.code.rawValue)" }
+                ?? Self.safeErrorCode(error))
+            throw error
+        }
+        // Facts must come from the new sources; one citing an earlier label is left out.
+        let newLabels = plan.newLabels
+        let drafts = generation.facts.filter { newLabels.contains($0.source) }
+        let (codings, codingUsage) = try await code(drafts, known: plan.summary.proposals, attempt: attempt)
+        let current = try await Task.detached {
+            try PatientWikiContext.load(context: history, corrections: correctionText)
+        }.value
+        try Task.checkCancellation()
+        guard current.writingAllowed, current.fingerprint == captured.fingerprint else { throw PatientAIIssue.changed }
+        let granted = history.authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { history.authorizationURL.stopAccessingSecurityScopedResource() } }
+        let binding = try bind(drafts, to: plan.labelled(captured), codings: codings, attempt: attempt)
+        let sent = try Self.citations(plan.sources, patient: current.patient)
+        var publication = try PatientWikiIngest.publication(generation, plan: plan, context: captured, sent: sent,
+            newFacts: binding.facts, omittedFactCount: binding.omittedCount + generation.facts.count - drafts.count,
+            model: result.model, generatedAt: ISO8601DateFormatter().string(from: now()),
+            state: PatientWikiSourceState.current(for: current.patient, paths: Set(sent.map(\.path)),
+                generationSourceIDs: Set(sent.map(\.id))))
+        publication.log.wikiUsage = result.usage
+        publication.log.codingUsage = codingUsage
+        _ = try PatientWikiStore().publishWiki(for: current.patient, publication: publication,
+            expectedSummaryData: expectedSummary, expectedCorrectionsData: expectedCorrections,
+            validateSources: {
+                let latest = try PatientWikiContext.load(context: history, corrections: correctionText)
+                guard latest.writingAllowed, latest.fingerprint == captured.fingerprint,
+                      try Self.citations(plan.sources, patient: latest.patient) == sent else {
+                    throw PatientAIIssue.changed
+                }
+                try Task.checkCancellation()
+            })
+        attempt.log("published")
+        return PatientWikiUpdateOutcome(kind: .ingest,
+            message: Self.message(proposals: publication.summary.proposals.count, omitted: binding.omittedCount,
+                                  lint: publication.log.findings.count),
+            wikiUsage: result.usage, codingUsage: codingUsage, sentSourceCount: plan.sources.count - plan.previousCount,
+            inputCharacters: plan.input.count)
+    }
+
+    /// One citation per source, in label order, with the SHA-256 of each file as it is now.
+    static func citations(_ sources: [PatientWikiSource], patient: PatientSummary,
+                          store: PatientWikiStore = PatientWikiStore()) throws -> [PatientWikiCitation] {
+        try sources.enumerated().map { index, source in
+            guard let digest = store.sourceFileDigest(for: patient, path: source.path) else { throw PatientAIIssue.changed }
+            return PatientWikiCitation(label: "F\(index + 1)", id: source.id, path: source.path, sha256: digest)
+        }
     }
 
     @MainActor
@@ -165,7 +244,6 @@ struct PatientWikiUpdater: Sendable {
                 generationSourceIDs: Set(sent.map(\.id))))
         publication.log.kind = .rebuild
         publication.log.reason = reason
-        publication.log.correctionsDigest = PatientAIContext.digest(Data(captured.corrections.utf8))
         publication.log.wikiUsage = result.usage
         publication.log.codingUsage = codingUsage
         _ = try PatientWikiStore().publishWiki(for: current.patient, publication: publication,

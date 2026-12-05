@@ -44,7 +44,11 @@ struct PatientWikiJobsTests {
             #expect(summary?.sourceFingerprint == (try fixture.context().fingerprint), "\(flow.0)")
         }
         let log = try String(contentsOf: fixture.patient.url.appending(path: "wiki/log.md"), encoding: .utf8)
-        #expect(log.components(separatedBy: "- Tipo: rebuild").count - 1 == 4)
+        // The first run has no wiki to extend; the complementary note can retract text, so it rebuilds;
+        // the addendum and the document only add sources, so they are ingested.
+        #expect(log.components(separatedBy: "\n## ").count - 1 == 4)
+        #expect(log.components(separatedBy: "- Tipo: ingest\n").count - 1 == 2)
+        #expect(log.contains("- Tipo: rebuild\n") && log.contains("- Tipo: rebuild · motivo: correções alteradas\n"))
     }
 
     @Test("triggers during a run become one more run, and a change during it is retried, not reported")
@@ -168,15 +172,19 @@ actor ScriptedWikiRequester {
     private let delay: Duration
     private let fails: Bool
     private var responses: [String]
+    /// Runs during the call with that number (1-based), before the answer.
+    private let hooks: [Int: @MainActor @Sendable () throws -> Void]
     private var count = 0
     private(set) var inputs: [String] = []
     private(set) var instructions: [String] = []
     private(set) var formats: [OpenAITextResponseFormat?] = []
 
-    init(delay: Duration = .zero, fails: Bool = false, responses: [String] = []) {
+    init(delay: Duration = .zero, fails: Bool = false, responses: [String] = [],
+         hooks: [Int: @MainActor @Sendable () throws -> Void] = [:]) {
         self.delay = delay
         self.fails = fails
         self.responses = responses
+        self.hooks = hooks
     }
 
     func request(input: String, instructions: String, format: OpenAITextResponseFormat?) async throws -> OpenAITextResult {
@@ -185,6 +193,7 @@ actor ScriptedWikiRequester {
         self.instructions.append(instructions)
         formats.append(format)
         if delay > .zero { try await Task.sleep(for: delay) }
+        if let hook = hooks[count] { try await hook() }
         if fails { throw ScriptedWikiIssue.failed }
         let text = responses.isEmpty ? Self.response : responses.removeFirst()
         return OpenAITextResult(text: text, model: "synthetic-model", responseID: "resp_synthetic",
@@ -192,6 +201,8 @@ actor ScriptedWikiRequester {
     }
 
     func calls() -> Int { count }
+
+    func appendResponse(_ response: String) { responses.append(response) }
 
     nonisolated var closure: PatientWikiUpdater.TextRequester {
         { input, instructions, format in try await self.request(input: input, instructions: instructions, format: format) }

@@ -32,6 +32,8 @@ struct OpenAIWebCitation: Equatable, Sendable {
 enum OpenAITextResponseFormat: Sendable {
     case progressiveSummary
     case patientWiki
+    /// The incremental update of an existing multi-page wiki.
+    case patientWikiIngest
     case patientOverview
     case assistantIntent
     case diagnosisSuggestions
@@ -111,7 +113,7 @@ struct OpenAITextService: Sendable {
                                         responseBytes: 4 * 1_048_576, timeout: 180)
 
         static func `for`(_ format: OpenAITextResponseFormat?) -> Limits {
-            format == .patientWiki ? .patientWiki : .standard
+            format == .patientWiki || format == .patientWikiIngest ? .patientWiki : .standard
         }
     }
     /// A streamed body repeats the text (deltas, done events, final response) and wraps
@@ -370,6 +372,8 @@ struct OpenAITextService: Sendable {
                 format = .progressiveSummary
             case .patientWiki:
                 format = .patientWiki
+            case .patientWikiIngest:
+                format = .patientWikiIngest
             case .patientOverview:
                 format = .patientOverview
             case .assistantIntent:
@@ -443,6 +447,17 @@ struct OpenAITextService: Sendable {
                       "medicationUse", "dosage", "measurement", "value", "unit", "method", "observationStatus", "ips"])
 
         static let patientWiki = JSONSchemaFormat(name: "patient_wiki_pages", schema: ObjectSchema(properties: [
+            "overview": .object(wikiParagraph),
+            "pages": .array(items: .object(ObjectSchema(properties: [
+                "path": .string(enumValues: nil), "title": .string(enumValues: nil),
+                "markdown": .string(enumValues: nil),
+                "sources": .array(items: .string(enumValues: nil), maxItems: 1_000)
+            ], required: ["path", "title", "markdown", "sources"])), maxItems: PatientWikiGeneration.maximumPages),
+            "facts": .array(items: .object(wikiFact), maxItems: 100)
+        ], required: ["overview", "pages", "facts"]))
+
+        /// Same fields as the full wiki; pages holds only the pages created or replaced and may be empty.
+        static let patientWikiIngest = JSONSchemaFormat(name: "patient_wiki_ingest", schema: ObjectSchema(properties: [
             "overview": .object(wikiParagraph),
             "pages": .array(items: .object(ObjectSchema(properties: [
                 "path": .string(enumValues: nil), "title": .string(enumValues: nil),
