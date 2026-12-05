@@ -184,7 +184,7 @@ struct PatientWikiInlineText: View {
         return result
     }
 
-    private static func parsed(_ text: String) -> AttributedString {
+    static func parsed(_ text: String) -> AttributedString {
         let sanitized = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^\)]+\)"#, with: "$1", options: .regularExpression)
         return (try? AttributedString(markdown: sanitized,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
@@ -223,7 +223,9 @@ struct PatientWikiSourceText: NSViewRepresentable {
             let value = String(attributedText[run.range].characters)
             let strong = run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
             let italic = run.inlinePresentationIntent?.contains(.emphasized) == true
-            var font = run.link != nil ? NSFont.preferredFont(forTextStyle: .caption1) : NSFont.preferredFont(forTextStyle: .body)
+            // Source markers are small; links to other wiki pages keep the body size.
+            var font = run.link?.scheme == "openpep-source" ? NSFont.preferredFont(forTextStyle: .caption1)
+                : NSFont.preferredFont(forTextStyle: .body)
             if strong { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
             if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
             var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]

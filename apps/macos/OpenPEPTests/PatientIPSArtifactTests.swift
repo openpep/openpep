@@ -7,6 +7,8 @@ import Testing
 
 @Suite("IPS publicado em versões")
 struct PatientIPSArtifactTests {
+    /// The golden fixture records the prompt that proposed its items; older ids stay resolvable.
+    static let fixturePrompt = "openpep/patient-wiki-pt-BR@4"
     @Test("v0001 then v0002: chained by relatesTo, lean, deterministic and logged with file evidence")
     func publishesChainedVersions() throws {
         try withPublishingVault { vault, history, setup in
@@ -61,7 +63,7 @@ struct PatientIPSArtifactTests {
                                  "file_sha256": PatientAIContext.digest(sourceBytes)])
             #expect(evidence["file_sha256"] != fact.source.sha256)
             #expect(item["proposed_by"] as? [String: String] == ["model": "synthetic-model",
-                                                                 "prompt_version": AIPromptCatalog.patientWiki.id])
+                                                                 "prompt_version": Self.fixturePrompt])
             let terminology = try #require(item["terminology"] as? [String: Any])
             #expect(terminology["mapping"] as? String == "openpep-pt-labels@1" && terminology["probability"] == nil)
             #expect(terminology["code"] as? String == "38341003" && terminology["version"] as? String == PatientIPSTerminology.version)
@@ -169,7 +171,7 @@ struct PatientIPSArtifactTests {
                 markdown: "# Resumo breve\n\nRegenerado. [F1]", sourceFingerprint: setup.context.fingerprint,
                 model: "synthetic-model-2", generatedAt: "2026-08-31T13:00:00Z", sources: [reviewed.source],
                 overview: "Regenerado.", exclusions: setup.context.exclusions, proposals: [recoded],
-                promptVersion: AIPromptCatalog.patientWiki.id), expectedData: setup.summary.persistedData,
+                promptVersion: Self.fixturePrompt), expectedData: setup.summary.persistedData,
                 expectedCorrectionsData: nil)
             let publication = try PatientIPSPublisher().publish(context: setup.context, reviews: setup.reviews([2]),
                 summary: regenerated, author: author, publishedAt: fixedDate)
@@ -409,7 +411,7 @@ struct PatientIPSArtifactTests {
             markdown: "# Resumo breve\n\nRegistro sintético. [F1]", sourceFingerprint: context.fingerprint,
             model: "synthetic-model", generatedAt: "2026-08-31T12:10:00Z", sources: [facts[0].source],
             overview: "Registro sintético.", exclusions: context.exclusions, proposals: facts,
-            promptVersion: AIPromptCatalog.patientWiki.id), expectedData: nil, expectedCorrectionsData: nil)
+            promptVersion: Self.fixturePrompt), expectedData: nil, expectedCorrectionsData: nil)
         try body(vault, history, Setup(patientURL: initial.url, context: context, facts: facts, summary: summary))
     }
 
