@@ -260,6 +260,23 @@ struct SyntheticReleaseSeederTests {
           vaultURL: seeded.url, authorizationURL: seeded.url))
         #expect(reading.freshness == .current && !reading.wikiParagraphs.isEmpty)
       }
+      // Concept pages were built by code from these wikis; a rebuild gives the same bytes.
+      let catalog = try #require(try VaultConceptStore().load(vaultURL: seeded.url))
+      #expect(Set(catalog.entries.map(\.kind)) == Set(VaultConceptKind.allCases))
+      #expect(catalog.entries.allSatisfy { $0.path.hasPrefix($0.kind.rawValue + "/") })
+      for entry in catalog.entries {
+        let page = try #require(catalog.pages[entry.path])
+        #expect(page.header.backlinks.count == entry.patients && entry.patients > 0)
+        for link in page.header.backlinks {
+          let patient = try #require(seeded.patients.first { $0.patientID == link.patientID })
+          #expect(try PatientWikiStore().load(for: patient).pages?.contains { $0.path == link.page } == true)
+        }
+      }
+      let log = try String(contentsOf: seeded.url.appending(path: "wiki/log.md"), encoding: .utf8)
+      #expect(try VaultConceptStore().rebuild(vaultURL: seeded.url) == .unchanged)
+      #expect(try String(contentsOf: seeded.url.appending(path: "wiki/log.md"), encoding: .utf8) == log)
+      #expect(log.components(separatedBy: "\n## ").count - 1 == 1)
+      #expect(try VaultReader().open(seeded.url).writingAllowed)
     }
   }
 
