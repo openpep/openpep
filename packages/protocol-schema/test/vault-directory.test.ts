@@ -384,6 +384,25 @@ test("validates every complementary note strictly and binds it to file and patie
       item.path === `patients/${patientID}/content/notes/complementary/${noteName}`
     ));
 
+    // A regular Finder .DS_Store is ignored, as in the app; any other stray file is an error.
+    await writeFile(join(directory, ".DS_Store"), Buffer.from([0x00, 0x00, 0x00, 0x01]));
+    const withFinderFile = await inspectVaultDirectory(source);
+    assert.deepEqual(withFinderFile.valid_patients, [patientID]);
+    assert.ok(!withFinderFile.items.some((item) => item.path.endsWith("/.DS_Store")));
+    await writeFile(join(directory, "leia-me.txt"), "anotação solta\n");
+    const withStray = await inspectVaultDirectory(source);
+    assert.deepEqual(withStray.unavailable_patients, [patientID]);
+    assert.ok(withStray.items.some((item) =>
+      item.status === "invalid" &&
+      item.path === `patients/${patientID}/content/notes/complementary/leia-me.txt`
+    ));
+    await rm(join(directory, ".DS_Store"));
+    await mkdir(join(directory, ".DS_Store"));
+    await rm(join(directory, "leia-me.txt"));
+    const finderDirectory = await inspectVaultDirectory(source);
+    assert.deepEqual(finderDirectory.unavailable_patients, [patientID]);
+    await rm(join(directory, ".DS_Store"), { recursive: true });
+
     const cases: readonly [string, string, string][] = [
       ["cpl_0198f5e0-0000-7000-8000-000000000002.md", golden.toString("utf8"),
         "complementary_note.filename_mismatch"],
