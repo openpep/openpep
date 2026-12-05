@@ -12,6 +12,8 @@ struct PatientAIContext: Sendable {
     let input: String
     /// Active complementary notes followed by the legacy corrections file, as sent to the model.
     let corrections: String
+    /// The same sources without complementary notes and corrections.
+    let evidenceFingerprint: String
 
     static let maximumCharacters = 180_000
 
@@ -56,9 +58,15 @@ struct PatientAIContext: Sendable {
         } + [[patient.patientID, corrections, includeDrafts ? "drafts" : "consolidated"], entries.map(\.id)]
           + patient.rawAssets.map { ["asset-binding", $0.assetID, $0.encounterID ?? ""] }
           + patient.encounters.map { ["encounter-provenance", $0.metadata.encounterID] + $0.draft.metadata.sourceIDs })
+        let evidenceData = try encoder.encode(all.filter { !$0.isComplementary }.map {
+            [$0.id, $0.assetID ?? "", $0.source, $0.timestamp, $0.status, $0.text, $0.issue ?? ""]
+        } + [[patient.patientID, includeDrafts ? "drafts" : "consolidated"], entries.map(\.id)]
+          + patient.rawAssets.map { ["asset-binding", $0.assetID, $0.encounterID ?? ""] }
+          + patient.encounters.map { ["encounter-provenance", $0.metadata.encounterID] + $0.draft.metadata.sourceIDs })
         return PatientAIContext(patient: patient, writingAllowed: writingAllowed, entries: entries,
             excludedCount: all.count - entries.count - all.filter(\.isComplementary).count,
-            fingerprint: digest(fingerprintData), input: input, corrections: corrections)
+            fingerprint: digest(fingerprintData), input: input, corrections: corrections,
+            evidenceFingerprint: digest(evidenceData))
     }
 
     /// The professional's verified notes still in force prevail over the AI. They go into the

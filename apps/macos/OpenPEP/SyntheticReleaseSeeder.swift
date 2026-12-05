@@ -431,7 +431,8 @@ struct SyntheticReleaseSeeder {
         sources: sources,
         overview: overview,
         exclusions: overview == nil ? nil : context.exclusions,
-        promptVersion: overview == nil ? nil : PatientWikiGeneration.prompt.id
+        promptVersion: overview == nil ? nil : PatientWikiGeneration.prompt.id,
+        evidenceFingerprint: overview == nil ? nil : context.evidenceFingerprint
       ),
       expectedData: nil,
       expectedCorrectionsData: nil,
@@ -500,7 +501,8 @@ struct SyntheticReleaseSeeder {
         overview: generation.overviewText,
         exclusions: context.exclusions,
         proposals: facts,
-        promptVersion: PatientWikiGeneration.prompt.id
+        promptVersion: PatientWikiGeneration.prompt.id,
+        evidenceFingerprint: context.evidenceFingerprint
       ),
       expectedData: nil,
       expectedCorrectionsData: nil,
@@ -550,10 +552,11 @@ struct SyntheticReleaseSeeder {
   }
 
   private func wikiContext(for patient: PatientSummary, vaultURL: URL) throws
-    -> (entries: [PatientHistoryEntry], fingerprint: String, exclusions: PatientWikiExclusions)
+    -> (entries: [PatientHistoryEntry], fingerprint: String, exclusions: PatientWikiExclusions,
+        evidenceFingerprint: String)
   {
     let context = try generationContext(for: patient, vaultURL: vaultURL)
-    return (context.entries, context.fingerprint, context.exclusions)
+    return (context.entries, context.fingerprint, context.exclusions, context.evidenceFingerprint)
   }
 
   private func wikiSources(
