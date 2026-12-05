@@ -70,7 +70,7 @@ struct ComplementaryNoteEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(draft.title).font(.title2.bold())
-            Text("A nota é registrada no prontuário com autenticação deste Mac e não pode ser editada nem apagada. Para mudar, registre outra que a substitua. A IA segue as notas vigentes ao reconstruir a wiki e o IPS.")
+            Text("A nota é registrada no prontuário com autenticação deste Mac e não é editada nem apagada pelo OpenPEP. Para mudar, registre outra que a substitua. A IA segue as notas vigentes ao reconstruir a wiki e o IPS.")
                 .font(.callout).foregroundStyle(.secondary)
             if let supersedes = draft.supersedes {
                 Text("Substitui a nota \(supersedes)").font(.caption).foregroundStyle(.secondary)
