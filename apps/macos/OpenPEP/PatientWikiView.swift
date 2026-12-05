@@ -17,6 +17,10 @@ struct PatientWikiView: View {
     var automaticallyUpdates = true
     var isEmbedded = false
     var textRequester: TextRequester? = nil
+    /// The wiki page to open first, as when following a concept page to this patient.
+    var initialPage: String? = nil
+    var concepts: [VaultConceptLink] = []
+    var onOpenConcept: ((String) -> Void)? = nil
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
     @State private var saved: PatientWikiSnapshot?
@@ -35,6 +39,7 @@ struct PatientWikiView: View {
     @State private var showingCoverage = false
     @State private var lint: [PatientWikiLintFinding]?
     @State private var editingIPS = false
+    @State private var showsPages = false
     @Environment(\.patientWikiJobs) private var injectedJobs
 
     private var jobs: PatientWikiJobs { injectedJobs ?? .shared }
@@ -48,7 +53,10 @@ struct PatientWikiView: View {
         canWrite: Bool,
         automaticallyUpdates: Bool = true,
         isEmbedded: Bool = false,
-        textRequester: TextRequester? = nil
+        textRequester: TextRequester? = nil,
+        initialPage: String? = nil,
+        concepts: [VaultConceptLink] = [],
+        onOpenConcept: ((String) -> Void)? = nil
     ) {
         self.isEmbedded = isEmbedded
         self.patient = patient
@@ -56,6 +64,10 @@ struct PatientWikiView: View {
         self.canWrite = canWrite
         self.automaticallyUpdates = automaticallyUpdates
         self.textRequester = textRequester
+        self.initialPage = initialPage
+        self.concepts = concepts
+        self.onOpenConcept = onOpenConcept
+        _showsPages = State(initialValue: initialPage != nil)
     }
 
     private var stale: Bool { saved?.summary?.sourceFingerprint != sources?.fingerprint }
@@ -111,9 +123,10 @@ struct PatientWikiView: View {
                 }
                 if let summary = saved?.summary {
                     if let pages = saved?.pages {
-                        DisclosureGroup("Wiki e fontes") {
+                        DisclosureGroup("Wiki e fontes", isExpanded: $showsPages) {
                             PatientWikiPagesView(pages: pages, sourceEntries: sourceEntries(for: summary),
-                                findings: lint, onOpenSource: { sourcePreview = $0 })
+                                findings: lint, onOpenSource: { sourcePreview = $0 }, initialPage: initialPage,
+                                concepts: concepts, onOpenConcept: onOpenConcept)
                         }
                     } else {
                         if let pagesIssue = saved?.pagesIssue { Text(pagesIssue).foregroundStyle(.secondary) }

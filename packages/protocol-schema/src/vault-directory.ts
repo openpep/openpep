@@ -89,6 +89,8 @@ const knownRootEntries = new Set([
   "recovery",
   "recordings",
   "README.txt",
+  // Vault-level wiki written by the app (concept pages); readers only require a directory.
+  "wiki",
 ]);
 
 // Optional SNCR number registries written by the prescribing flow, one per environment.
@@ -382,7 +384,7 @@ async function inspectRootEntries(
           "filesystem.symlink",
           "um caminho reservado da raiz é link simbólico",
         ));
-      } else if (["recovery", "recordings"].includes(entry.name) && !metadata.isDirectory()) {
+      } else if (["recovery", "recordings", "wiki"].includes(entry.name) && !metadata.isDirectory()) {
         items.push(item(
           "vault",
           "blocked",

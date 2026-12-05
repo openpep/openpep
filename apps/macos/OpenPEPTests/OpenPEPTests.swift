@@ -804,6 +804,24 @@ struct OpenPEPTests {
         }
     }
 
+    @Test("tolerates the vault-level wiki directory and blocks a regular file in its place")
+    func toleratesRootWiki() throws {
+        try withTemporaryDirectory { parent in
+            let created = try createSyntheticVault(in: parent)
+            let wiki = created.url.appending(path: "wiki", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: wiki.appending(path: "conceitos/problemas"),
+                                                    withIntermediateDirectories: true)
+            try Data("# Conceitos sintéticos\n".utf8).write(to: wiki.appending(path: "conceitos/index.md"))
+            let reopened = try VaultReader().open(created.url)
+            #expect(reopened.writingAllowed)
+            #expect(reopened.unmanagedPaths.isEmpty)
+
+            try FileManager.default.removeItem(at: wiki)
+            try Data("synthetic\n".utf8).write(to: wiki)
+            #expect(!(try VaultReader().open(created.url)).writingAllowed)
+        }
+    }
+
     @Test("opens the synthetic cardiology demo with twenty bound patients")
     func opensCardiologyDemo() throws {
         let summary = try VaultReader().open(cardiologyDemoRoot)

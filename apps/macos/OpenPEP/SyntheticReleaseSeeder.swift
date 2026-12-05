@@ -189,6 +189,8 @@ struct SyntheticReleaseSeeder {
         }
       }
 
+      // The concept pages come from the frozen patient wikis by code, as the app rebuilds them.
+      try VaultConceptStore(fileManager: fileManager).rebuild(vaultURL: created.url, now: date)
       return try VaultReader(fileManager: fileManager).open(created.url)
     } catch {
       throw VaultValidationIssue(

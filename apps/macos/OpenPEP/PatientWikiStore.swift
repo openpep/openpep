@@ -399,7 +399,7 @@ struct PatientWikiStore {
         return summary
     }
 
-    private func swapIn(_ candidate: [String: Data], at wiki: URL, recovery: URL,
+    func swapIn(_ candidate: [String: Data], at wiki: URL, recovery: URL,
                         expected before: [String: Data], validate: () throws -> Void) throws {
         let staging = recovery.appending(path: "wiki-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
         var preserveStaging = false
@@ -451,7 +451,7 @@ struct PatientWikiStore {
 
     /// Every regular file under a wiki directory by relative path. Links and special files stop
     /// the publication instead of being followed or dropped.
-    private func tree(at root: URL) throws -> [String: Data] {
+    func tree(at root: URL) throws -> [String: Data] {
         var result: [String: Data] = [:]
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
         func visit(_ directory: URL, prefix: String, depth: Int) throws {

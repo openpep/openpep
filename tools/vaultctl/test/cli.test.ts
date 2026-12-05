@@ -109,6 +109,27 @@ test("validates the complete empty vault directory", async () => {
   }
 });
 
+test("tolerates the vault-level wiki without validating its pages", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "openpep-vaultctl-root-wiki-"));
+  try {
+    const source = await materializeEmptyVault(temporary);
+    await mkdir(join(source, "wiki", "conceitos"), { recursive: true });
+    await writeFile(join(source, "wiki", "conceitos", "index.md"), "# Conceitos sintéticos\n");
+    const io = captureIo();
+    assert.equal(await runVaultctl(["validate", source, "--json"], io.io), 0);
+    const result = JSON.parse(io.stdout) as {
+      readonly writing_allowed: boolean;
+      readonly unmanaged_paths: string[];
+      readonly items: { readonly path: string }[];
+    };
+    assert.equal(result.writing_allowed, true);
+    assert.deepEqual(result.unmanaged_paths, []);
+    assert.ok(!result.items.some((item) => item.path.startsWith("wiki")));
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test("rejects a mismatched or non-empty operations manifest", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "openpep-vaultctl-bundle-"));
   try {
