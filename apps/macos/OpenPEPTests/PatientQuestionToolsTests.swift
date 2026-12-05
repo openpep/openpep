@@ -26,6 +26,7 @@ struct PatientQuestionToolsTests {
             #expect(calls == 1)
             #expect(Self.digest(sent) == "0f9db522e71c76f41a429a4368faf74087446f208cb7dd49401340b457035a11")
             #expect(answer.promptVersion == AIPromptCatalog.patientHistoryOpenAI.id && answer.toolRun == nil)
+            #expect(answer.usedSources.map(\.number) == Array(1...answer.entries.count))
         }
     }
 
@@ -74,6 +75,9 @@ struct PatientQuestionToolsTests {
             #expect(run.callCounts == ["listar_paginas_wiki": 1, "listar_fontes": 1, "buscar_no_prontuario": 1, "ler_fonte": 1])
             #expect(run.readSourceIDs == [answer.entries[1].id] && run.foundSourceIDs == [answer.entries[1].id])
             #expect(run.usage == OpenAITextUsage(inputTokens: 5_900, outputTokens: 150))
+            // "Fontes usadas" lists only what the model read or found, with the question's numbers.
+            #expect(answer.entries.count == 4)
+            #expect(answer.usedSources.map(\.number) == [2] && answer.usedSources.map(\.entry.id) == [answer.entries[1].id])
             #expect(run.summary.hasPrefix("Leitura em etapas: 4 leituras em 3 rodadas · 1 fonte lida"))
             // The run record carries ids and counts only: no search term, no clinical text.
             #expect(!String(describing: run).contains("creatinina") && !String(describing: run).contains("Creatinina"))

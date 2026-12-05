@@ -20,6 +20,7 @@ struct PatientReadTools: Sendable {
     static let defaultReadCharacters = 8_000
     static let maximumReadCharacters = 16_000
     static let maximumSnippets = 40
+    static let registrationOmitted = "[trecho do cadastro omitido]"
 
     let entries: [PatientHistoryEntry]
     /// The text each source sends to the model, as in a single request.
@@ -66,16 +67,22 @@ struct PatientReadTools: Sendable {
     /// A page cites its own [F#] list; the model must cite the question's numbering, so each label
     /// becomes the number of the same source id, in one pass. A source outside the question is named
     /// as unavailable instead of keeping a number that would point to another source.
+    /// As in a single request, registration stays out of a remote question: every paragraph that
+    /// cites patient.yaml is replaced by a marker before anything else.
     static func renumbered(_ page: PatientWikiPage, entries: [PatientHistoryEntry]) -> PatientWikiPage {
         var replacements: [String: String] = [:]
         for citation in page.citations where replacements[citation.label] == nil {
             if let index = entries.firstIndex(where: { $0.id == citation.id }) {
                 replacements[citation.label] = "[F\(index + 1)]"
             } else {
-                replacements[citation.label] = citation.path == "patient.yaml" ? "[cadastro]" : "[fonte não disponível]"
+                replacements[citation.label] = "[fonte não disponível]"
             }
         }
-        let markdown = page.markdown
+        let registration = Set(page.citations.filter { $0.path == "patient.yaml" }.map(\.label))
+        let markdown = page.markdown.components(separatedBy: "\n\n").map { paragraph in
+            PatientWikiMarkdown.citationLabels(in: paragraph).contains(where: registration.contains)
+                ? registrationOmitted : paragraph
+        }.joined(separator: "\n\n")
         var result = markdown
         let expression = try? NSRegularExpression(pattern: PatientWikiMarkdown.citationPattern)
         for match in (expression?.matches(in: markdown, range: NSRange(markdown.startIndex..., in: markdown)) ?? []).reversed() {

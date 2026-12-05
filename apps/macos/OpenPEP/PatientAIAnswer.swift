@@ -16,6 +16,15 @@ struct PatientAIAnswer {
     /// Set when the model read the record with tools instead of receiving it whole.
     var toolRun: PatientQuestionToolRun? = nil
 
+    /// The sources shown as used, with their [F#] number: every source of a single request, or
+    /// only those read or found by search when the model read with tools.
+    var usedSources: [(number: Int, entry: PatientHistoryEntry)] {
+        let used = toolRun.map { Set($0.readSourceIDs + $0.foundSourceIDs) }
+        return entries.enumerated().compactMap { index, entry in
+            (used.map { $0.contains(entry.id) } ?? true) ? (index + 1, entry) : nil
+        }
+    }
+
     var citedSourceNumbers: Set<Int> {
         guard let expression = try? NSRegularExpression(pattern: #"\[F(\d+)\]"#) else { return [] }
         let text = result.text as NSString

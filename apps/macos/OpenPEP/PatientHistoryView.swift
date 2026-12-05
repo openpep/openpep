@@ -188,8 +188,8 @@ struct PatientHistoryView: View {
                                     TextEditor(text: $acceptedText).frame(minHeight: 180).disabled(progress != nil)
                                         .accessibilityLabel("Resposta editável da IA")
                                     DisclosureGroup("Fontes usadas") {
-                                        ForEach(Array(answer.entries.enumerated()), id: \.offset) { index, entry in
-                                            Button("[F\(index + 1)] \(entry.title) · \(entry.displayDate) · \(entry.status)") { aiSourcePreview = entry }
+                                        ForEach(answer.usedSources, id: \.number) { number, entry in
+                                            Button("[F\(number)] \(entry.title) · \(entry.displayDate) · \(entry.status)") { aiSourcePreview = entry }
                                         }
                                     }
                                     if let run = answer.toolRun {
