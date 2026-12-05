@@ -405,6 +405,13 @@ struct VaultBackupService {
             )
         }
         for patient in summary.patients {
+            if let altered = patient.complementaryNotes.first(where: { $0.verified == nil }) {
+                throw backupIssue(
+                    "backup.altered_complementary_note",
+                    altered.id,
+                    "Uma nota complementar possui alteração detectada e não pode integrar um backup verificado."
+                )
+            }
             for encounter in patient.encounters {
                 if case .altered = encounter.finalizationStatus {
                     throw backupIssue(

@@ -18,6 +18,8 @@ struct PatientHistoryEntry: Identifiable, Sendable {
     var mediaType: String? = nil
     var date: Date? { ISO8601DateFormatter().date(from: timestamp) }
     var isDocument: Bool { assetID != nil }
+    /// A professional record that corrects the AI; never a citable source for it.
+    var isComplementary: Bool { id.hasPrefix("cpl_") }
     var isDraft: Bool { !isDocument && status == "Rascunho salvo" }
     var displayDate: String {
         date?.formatted(.dateTime.day().month().year().hour().minute().locale(Locale(identifier: "pt_BR"))) ?? timestamp
@@ -78,6 +80,7 @@ struct PatientHistoryReader: Sendable {
                     issue: "Abra a consulta para revisar a alteração. Conteúdo excluído da busca e da IA."))
             }
         }
+        entries += complementaryEntries(patient)
         let sourcesByPDF = Self.verifiedDocumentPairs(in: patient)
         let pairedSourceIDs = Set(sourcesByPDF.values.map { $0.0.assetID })
         for asset in patient.rawAssets {
@@ -106,6 +109,29 @@ struct PatientHistoryReader: Sendable {
         return PatientHistorySnapshot(patientName: patient.displayName, entries: entries.sorted {
             $0.timestamp == $1.timestamp ? $0.id < $1.id : $0.timestamp > $1.timestamp
         })
+    }
+
+    private func complementaryEntries(_ patient: PatientSummary) -> [PatientHistoryEntry] {
+        let supersededBy = ComplementaryNotes.supersededBy(patient.complementaryNotes)
+        return patient.complementaryNotes.map { status in
+            guard let note = status.verified else {
+                let path = if case let .altered(_, path, _) = status { path } else { status.id }
+                return PatientHistoryEntry(id: status.id, title: "Nota complementar indisponível", timestamp: "",
+                    status: "Alteração detectada", text: "", source: path, assetID: nil,
+                    issue: "A nota complementar diverge do audit log. Conteúdo excluído da busca e da IA.")
+            }
+            let metadata = note.metadata
+            var header = ["Registrada por \(metadata.authorID)"]
+            if let refersTo = metadata.refersTo {
+                header.append("Refere-se a: \(ComplementaryNotes.referenceTitle(refersTo, in: patient)) (\(refersTo))")
+            }
+            if let supersedes = metadata.supersedes { header.append("Substitui a nota \(supersedes)") }
+            return entry(id: metadata.complementaryID, title: "Nota complementar · \(metadata.kind.label)",
+                timestamp: metadata.createdAt,
+                status: supersededBy[metadata.complementaryID].map { "Substituída por \($0)" } ?? "Nota complementar verificada",
+                text: header.joined(separator: "\n") + "\n\n" + note.body,
+                source: "\(ComplementaryNotes.directory)/\(metadata.complementaryID).md")
+        }
     }
 
     private func entry(id: String, title: String, timestamp: String, status: String, text: String, source: String,

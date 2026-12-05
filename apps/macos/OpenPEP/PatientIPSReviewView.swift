@@ -48,11 +48,13 @@ struct PatientWikiReviewView: View {
     @State private var editing: PatientIPSEditTarget?
     @State private var completed = false
     @State private var expandedSections: Set<PatientIPSSection> = [.problems]
+    @State private var showingUnrecordedRetirements = false
+    @Environment(\.authenticateDeviceOwner) private var authenticate
 
     private var reviewer: String { PatientWikiProfessionalIdentity.displayName }
     private var canReview: Bool {
         canWrite && !saving && reviews != nil && !reviewer.isEmpty && sourceContext.writingAllowed
-        && !sourceContext.patient.isArchived && summary.sourceFingerprint == sourceContext.fingerprint
+        && !sourceContext.patient.isArchived && summary.allowsReview(in: sourceContext)
     }
     private var facts: [PatientWikiFact] {
         PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: sourceContext)
@@ -61,6 +63,13 @@ struct PatientWikiReviewView: View {
         PatientIPSReviewState.isPending(fact, reviews: reviews, context: sourceContext)
     }
     private var pendingCount: Int { facts.filter(isPending).count }
+    /// Retirements kept only in review.json: they do not reach a rebuild until recorded as notes.
+    private var unrecordedRetirements: [PatientWikiReview] {
+        reviews.map { ComplementaryNotes.unrecordedRetirements(reviews: $0, statuses: sourceContext.patient.complementaryNotes) } ?? []
+    }
+    private var canWriteNotes: Bool {
+        canWrite && !saving && sourceContext.writingAllowed && !sourceContext.patient.isArchived
+    }
     private var reloadID: String { sourceContext.patient.patientID + sourceContext.fingerprint + PatientAIContext.digest(summary.persistedData) + String(revision) }
 
     var body: some View {
@@ -92,6 +101,13 @@ struct PatientWikiReviewView: View {
                 Text("Configure seu nome profissional nos ajustes do Solo para confirmar informações.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if !unrecordedRetirements.isEmpty {
+                Button("Registrar \(unrecordedRetirements.count) \(unrecordedRetirements.count == 1 ? "retirada antiga" : "retiradas antigas") como notas complementares…") {
+                    issue = nil; showingUnrecordedRetirements = true
+                }.disabled(!canWriteNotes)
+                Text("Retiradas guardadas só na revisão não orientam a reconstrução do IPS.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if summary.omittedFactCount > 0 {
                 Text("Dados não incluídos no IPS: \(summary.omittedFactCount). Confira os documentos.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -103,7 +119,8 @@ struct PatientWikiReviewView: View {
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .task(id: reloadID) { await load() }
-        .onChange(of: editing != nil) { _, value in onEditingChange(value) }
+        // Writing several notes must not start a regeneration midway: both sheets defer it.
+        .onChange(of: editing != nil || showingUnrecordedRetirements) { _, value in onEditingChange(value) }
         .onReceive(NotificationCenter.default.publisher(for: PatientClinicalChange.notification).receive(on: RunLoop.main)) { change in
             if PatientClinicalChange.matches(change, patientURL: sourceContext.patient.url), PatientClinicalChange.isReview(change) {
                 revision += 1
@@ -115,6 +132,31 @@ struct PatientWikiReviewView: View {
                 canSave: canReview, saving: saving, issue: issue,
                 onCancel: { editing = nil },
                 onSave: { draft, note, decision in persist(target: target, draft: draft, note: note, decision: decision) })
+        }
+        .sheet(isPresented: $showingUnrecordedRetirements) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Registrar retiradas antigas").font(.title2.bold())
+                Text("Cada item abaixo vira uma nota complementar de rejeição, imutável, com uma única autenticação. A IA passa a segui-las ao reconstruir o IPS.")
+                    .font(.callout).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(unrecordedRetirements, id: \.fact.id) { review in
+                            Text(ComplementaryNotes.retirementRequest(for: review.fact, context: sourceContext, note: review.note).body)
+                                .font(.callout).textSelection(.enabled)
+                                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+                if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+                HStack {
+                    if saving { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Cancelar") { showingUnrecordedRetirements = false }.keyboardShortcut(.cancelAction).disabled(saving)
+                    Button("Autenticar e registrar", action: recordUnrecordedRetirements).buttonStyle(.borderedProminent)
+                        .disabled(!canWriteNotes || unrecordedRetirements.isEmpty)
+                }
+            }.padding(24).frame(minWidth: 560, idealWidth: 640, minHeight: 420)
         }
         .sheet(isPresented: $showingExport, onDismiss: { revision += 1 }) {
             PatientWikiExportView(summary: summary, context: sourceContext, historyContext: historyContext,
@@ -288,13 +330,53 @@ struct PatientWikiReviewView: View {
         }
     }
 
+    private func recordUnrecordedRetirements() {
+        guard canWriteNotes else { return }
+        let requests = unrecordedRetirements.map {
+            ComplementaryNotes.retirementRequest(for: $0.fact, context: sourceContext, note: $0.note)
+        }
+        saving = true; issue = nil
+        let context = historyContext
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                try await authenticate("Registrar notas complementares no OpenPEP")
+                try await Task.detached { _ = try ComplementaryNoteRecorder.write(requests, context: context) }.value
+                showingUnrecordedRetirements = false
+            } catch {
+                issue = "As notas não foram todas registradas. " + error.localizedDescription
+            }
+        }
+    }
+
     private func persist(target: PatientIPSEditTarget, draft: PatientWikiFactDraft, note: String,
                          decision: PatientWikiReview.Decision) {
         guard canReview else { return }
         saving = true; issue = nil
         let expected = expectedData, author = reviewer
+        // Retiring writes a rejection note; reconsidering a retirement cancels its note.
+        var noteRequest: ComplementaryNoteRecorder.Request?
+        if let fact = target.fact {
+            if decision == .rejected {
+                // An item already retired by a note in force gets no second note.
+                if ComplementaryNotes.retirementNote(for: fact, in: sourceContext.patient.complementaryNotes) == nil {
+                    noteRequest = ComplementaryNotes.retirementRequest(for: fact, context: sourceContext, note: note)
+                }
+            } else if reviews?.decision(for: fact) == .rejected,
+                      let retirement = ComplementaryNotes.retirementNote(for: fact, in: sourceContext.patient.complementaryNotes) {
+                noteRequest = ComplementaryNotes.annulmentRequest(for: retirement, fact: fact)
+            }
+        }
         Task { @MainActor in
+            var noteWritten = false
             do {
+                if let noteRequest {
+                    // The note does not change the evidence the review is checked against.
+                    try await authenticate("Registrar nota complementar no OpenPEP")
+                    let context = historyContext
+                    try await Task.detached { _ = try ComplementaryNoteRecorder.write([noteRequest], context: context) }.value
+                    noteWritten = true
+                }
                 try await Task.detached {
                     let access = historyContext.authorizationURL.startAccessingSecurityScopedResource()
                     defer { if access { historyContext.authorizationURL.stopAccessingSecurityScopedResource() } }
@@ -311,7 +393,10 @@ struct PatientWikiReviewView: View {
                 }.value
                 editing = nil; revision += 1
             } catch {
-                issue = (error as? PatientAIIssue) == .changed
+                issue = noteWritten
+                    ? "A nota complementar foi registrada, mas a decisão não foi salva. Tente de novo; a nota não será repetida. "
+                        + error.localizedDescription
+                    : (error as? PatientAIIssue) == .changed
                     ? "O IPS ou as fontes mudaram enquanto você revisava. Feche esta edição e confira o item atualizado. O que já estava salvo foi preservado."
                     : error.localizedDescription
                 // Refresh the compare-and-swap token after an external review write.

@@ -363,6 +363,74 @@ test(
   },
 );
 
+test("validates every complementary note strictly and binds it to file and patient", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "openpep-complementary-"));
+  try {
+    const source = await materializeEmptyVault(temporary);
+    const patientID = "pt_0198f5c2-0000-7000-8000-000000000001";
+    const noteName = "cpl_0198f5e0-0000-7000-8000-000000000001.md";
+    await materializePatient(source, patientID);
+    const directory = join(source, "patients", patientID, "content", "notes", "complementary");
+    await mkdir(directory, { recursive: true });
+    const golden = await readFile(new URL(
+      `fixtures/clinical-complementary-note-v1/valid/${noteName}`,
+      repositoryRoot,
+    ));
+    await writeFile(join(directory, noteName), golden);
+    const valid = await inspectVaultDirectory(source);
+    assert.deepEqual(valid.valid_patients, [patientID]);
+    assert.ok(valid.items.some((item) =>
+      item.rule === "complementary_note.valid" &&
+      item.path === `patients/${patientID}/content/notes/complementary/${noteName}`
+    ));
+
+    // A regular Finder .DS_Store is ignored, as in the app; any other stray file is an error.
+    await writeFile(join(directory, ".DS_Store"), Buffer.from([0x00, 0x00, 0x00, 0x01]));
+    const withFinderFile = await inspectVaultDirectory(source);
+    assert.deepEqual(withFinderFile.valid_patients, [patientID]);
+    assert.ok(!withFinderFile.items.some((item) => item.path.endsWith("/.DS_Store")));
+    await writeFile(join(directory, "leia-me.txt"), "anotação solta\n");
+    const withStray = await inspectVaultDirectory(source);
+    assert.deepEqual(withStray.unavailable_patients, [patientID]);
+    assert.ok(withStray.items.some((item) =>
+      item.status === "invalid" &&
+      item.path === `patients/${patientID}/content/notes/complementary/leia-me.txt`
+    ));
+    await rm(join(directory, ".DS_Store"));
+    await mkdir(join(directory, ".DS_Store"));
+    await rm(join(directory, "leia-me.txt"));
+    const finderDirectory = await inspectVaultDirectory(source);
+    assert.deepEqual(finderDirectory.unavailable_patients, [patientID]);
+    await rm(join(directory, ".DS_Store"), { recursive: true });
+
+    const cases: readonly [string, string, string][] = [
+      ["cpl_0198f5e0-0000-7000-8000-000000000002.md", golden.toString("utf8"),
+        "complementary_note.filename_mismatch"],
+      [noteName, golden.toString("utf8").replace(patientID, "pt_0198f5c2-0000-7000-8000-000000000099"),
+        "complementary_note.patient_id_mismatch"],
+      [noteName, golden.toString("utf8").replace("kind: correcao", "kind: retirada"),
+        "schema.enum"],
+      [noteName, golden.toString("utf8").replace("kind: correcao\n", "kind: correcao\nreason: extra\n"),
+        "schema.additionalProperties"],
+    ];
+    for (const [name, text, rule] of cases) {
+      await rm(directory, { recursive: true });
+      await mkdir(directory);
+      await writeFile(join(directory, name), text);
+      const invalid = await inspectVaultDirectory(source);
+      assert.deepEqual(invalid.valid_patients, [], rule);
+      assert.deepEqual(invalid.unavailable_patients, [patientID], rule);
+      assert.ok(invalid.items.some((item) =>
+        item.status === "invalid" && item.patient_id === patientID &&
+        item.path === `patients/${patientID}/content/notes/complementary/${name}`
+      ), rule);
+      assert.ok(invalid.items.some((item) => item.rule === rule), rule);
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 async function materializeScopedFixture(parent: string): Promise<string> {
   const source = await materializeEmptyVault(parent);
   const expectation = JSON.parse(await readFile(

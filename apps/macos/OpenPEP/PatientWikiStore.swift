@@ -20,6 +20,8 @@ struct PatientWikiSummaryInput: Equatable, Sendable {
     var proposals: [PatientWikiFact] = []
     var promptVersion: String? = nil
     var omittedFactCount: Int = 0
+    /// Sources without the corrections block; written so a new note does not block IPS review.
+    var evidenceFingerprint: String? = nil
 }
 
 struct PatientWikiSummary: Equatable, Sendable {
@@ -33,6 +35,7 @@ struct PatientWikiSummary: Equatable, Sendable {
     let proposals: [PatientWikiFact]
     let promptVersion: String?
     let omittedFactCount: Int
+    let evidenceFingerprint: String?
     let persistedData: Data
 
     init(
@@ -46,6 +49,7 @@ struct PatientWikiSummary: Equatable, Sendable {
         proposals: [PatientWikiFact],
         promptVersion: String? = nil,
         omittedFactCount: Int = 0,
+        evidenceFingerprint: String? = nil,
         persistedData: Data
     ) {
         self.markdown = markdown
@@ -58,7 +62,16 @@ struct PatientWikiSummary: Equatable, Sendable {
         self.proposals = proposals
         self.promptVersion = promptVersion
         self.omittedFactCount = omittedFactCount
+        self.evidenceFingerprint = evidenceFingerprint
         self.persistedData = persistedData
+    }
+
+    /// IPS review stays valid while the evidence is unchanged; a complementary note or a
+    /// legacy correction asks for regeneration but does not block review. Summaries without
+    /// the evidence fingerprint keep the full comparison.
+    func allowsReview(in context: PatientWikiContext) -> Bool {
+        if let evidenceFingerprint { return evidenceFingerprint == context.evidenceFingerprint }
+        return sourceFingerprint == context.fingerprint
     }
 }
 
@@ -94,6 +107,7 @@ struct PatientWikiStore {
         let proposals: [PatientWikiFact]?
         let promptVersion: String?
         let omittedFactCount: Int?
+        var evidenceFingerprint: String? = nil
 
         enum CodingKeys: String, CodingKey {
             case schema
@@ -105,6 +119,7 @@ struct PatientWikiStore {
             case overview, exclusions, proposals
             case promptVersion = "prompt_version"
             case omittedFactCount = "omitted_fact_count"
+            case evidenceFingerprint = "evidence_fingerprint"
         }
     }
 
@@ -177,7 +192,8 @@ struct PatientWikiStore {
             exclusions: input.exclusions,
             proposals: input.overview == nil ? nil : input.proposals,
             promptVersion: input.promptVersion,
-            omittedFactCount: input.overview == nil ? nil : input.omittedFactCount
+            omittedFactCount: input.overview == nil ? nil : input.omittedFactCount,
+            evidenceFingerprint: input.overview == nil ? nil : input.evidenceFingerprint
         )
         try validate(header, expectedPatientID: patient.patientID)
         let candidateData = try encodeSummary(header: header, markdown: normalizedMarkdown)
@@ -450,6 +466,7 @@ struct PatientWikiStore {
             proposals: header.proposals ?? [],
             promptVersion: header.promptVersion,
             omittedFactCount: header.omittedFactCount ?? 0,
+            evidenceFingerprint: header.evidenceFingerprint,
             persistedData: data
         )
     }
@@ -491,6 +508,10 @@ struct PatientWikiStore {
         }
         guard header.patientID == expectedPatientID, OpenPEPIdentifier.isPatient(header.patientID) else {
             throw wikiIssue("wiki.patient_binding", "/patient_id", "A página pertence a outro paciente.")
+        }
+        guard header.evidenceFingerprint.map(isSHA256) ?? true,
+              header.evidenceFingerprint == nil || structured else {
+            throw wikiIssue("wiki.evidence_fingerprint", "/evidence_fingerprint", "O fingerprint das evidências não é SHA-256.")
         }
         guard isSHA256(header.sourceFingerprint) else {
             throw wikiIssue("wiki.source_fingerprint", "/source_fingerprint", "O fingerprint das fontes não é SHA-256.")

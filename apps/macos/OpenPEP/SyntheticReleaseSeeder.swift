@@ -139,6 +139,32 @@ struct SyntheticReleaseSeeder {
           )
         }
 
+        if !cardiology && index == 0 {
+          // Two example notes, written through the same writer as real ones, before the wiki,
+          // so the seeded IPS already follows them.
+          let notes: [(ComplementaryNoteKind, String, String)] = [
+            (.correcao, encounterIDs[0], """
+              Correção: as cefaleias estão documentadas como episódios ligados a noites curtas, refeições puladas \
+              e longas horas diante do computador. Não há diagnóstico de enxaqueca registrado; não o apresentar como \
+              diagnóstico confirmado.
+              """),
+            (.rejeicao, encounterIDs[2], """
+              Retirada: uso diário de analgésico não consta em nenhuma consulta. Não propor medicamento contínuo \
+              para as cefaleias sem registro do profissional.
+              """),
+          ]
+          for (noteIndex, note) in notes.enumerated() {
+            let noteDate = eventDate.addingTimeInterval(Double(200 + noteIndex))
+            openedPatient = try reopenPatient(withID: patient.patientID, in: created.url)
+            _ = try ClinicalComplementaryNoteWriter(fileManager: fileManager).add(
+              patient: openedPatient,
+              identity: try ComplementaryNoteIdentity.generate(at: noteDate),
+              kind: note.0, refersTo: note.1, supersedes: nil, body: note.2,
+              createdAt: noteDate
+            )
+          }
+        }
+
         openedPatient = try reopenPatient(withID: patient.patientID, in: created.url)
         if cardiology {
           try seedWiki(
@@ -405,7 +431,8 @@ struct SyntheticReleaseSeeder {
         sources: sources,
         overview: overview,
         exclusions: overview == nil ? nil : context.exclusions,
-        promptVersion: overview == nil ? nil : PatientWikiGeneration.prompt.id
+        promptVersion: overview == nil ? nil : PatientWikiGeneration.prompt.id,
+        evidenceFingerprint: overview == nil ? nil : context.evidenceFingerprint
       ),
       expectedData: nil,
       expectedCorrectionsData: nil,
@@ -474,7 +501,8 @@ struct SyntheticReleaseSeeder {
         overview: generation.overviewText,
         exclusions: context.exclusions,
         proposals: facts,
-        promptVersion: PatientWikiGeneration.prompt.id
+        promptVersion: PatientWikiGeneration.prompt.id,
+        evidenceFingerprint: context.evidenceFingerprint
       ),
       expectedData: nil,
       expectedCorrectionsData: nil,
@@ -524,10 +552,11 @@ struct SyntheticReleaseSeeder {
   }
 
   private func wikiContext(for patient: PatientSummary, vaultURL: URL) throws
-    -> (entries: [PatientHistoryEntry], fingerprint: String, exclusions: PatientWikiExclusions)
+    -> (entries: [PatientHistoryEntry], fingerprint: String, exclusions: PatientWikiExclusions,
+        evidenceFingerprint: String)
   {
     let context = try generationContext(for: patient, vaultURL: vaultURL)
-    return (context.entries, context.fingerprint, context.exclusions)
+    return (context.entries, context.fingerprint, context.exclusions, context.evidenceFingerprint)
   }
 
   private func wikiSources(

@@ -116,7 +116,9 @@ struct PatientHistoryView: View {
         }
     }
     private var sources: [PatientHistoryEntry] {
-        (snapshot?.entries ?? []).filter { selected.contains($0.id) && $0.issue == nil && !$0.text.isEmpty }
+        (snapshot?.entries ?? []).filter {
+            selected.contains($0.id) && $0.issue == nil && !$0.text.isEmpty && !$0.isComplementary
+        }
     }
 
     private var historyGroups: [(date: Date, entries: [PatientHistoryEntry])] {
@@ -317,7 +319,8 @@ struct PatientHistoryView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title).font(.title2.weight(.semibold))
-                    Text(entry.displayDate).font(.callout).foregroundStyle(.secondary)
+                    Text(entry.displayDate + (entry.isComplementary ? " · " + entry.status : ""))
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Fechar", systemImage: "xmark") { textPreview = nil }
@@ -595,7 +598,7 @@ struct PatientHistoryView: View {
                     Toggle("Usar como fonte para IA", isOn: Binding(get: { selected.contains(entry.id) }, set: {
                         if $0 { selected.insert(entry.id) } else { selected.remove(entry.id) }
                     }))
-                    .disabled(entry.issue != nil || entry.text.isEmpty || progress != nil)
+                    .disabled(entry.issue != nil || entry.text.isEmpty || progress != nil || entry.isComplementary)
                 }
                 if entry.id.hasPrefix("enc_"), let onExportEncounter {
                     Divider()
@@ -795,7 +798,8 @@ struct PatientHistoryView: View {
 /// Presentation only: source artifacts remain available to provenance verification.
 enum PatientHistoryPresentation {
     static let kinds: [(id: String, title: String)] = [
-        ("all", "Tudo"), ("encounters", "Consultas"), ("transcripts", "Transcrições"), ("documents", "Documentos")
+        ("all", "Tudo"), ("encounters", "Consultas"), ("transcripts", "Transcrições"), ("documents", "Documentos"),
+        ("complementary", "Notas complementares")
     ]
 
     /// A consultation's recording transcript, saved as a text file linked to that consultation.
@@ -804,6 +808,7 @@ enum PatientHistoryPresentation {
     }
 
     static func kind(of entry: PatientHistoryEntry) -> String {
+        if entry.isComplementary { return "complementary" }
         guard entry.isDocument else { return "encounters" }
         return isTranscript(entry) ? "transcripts" : "documents"
     }
@@ -827,7 +832,8 @@ enum PatientHistoryPresentation {
     }
     static func text(_ entry: PatientHistoryEntry) -> String {
         let body: String
-        if !entry.isDocument, let page = try? LinearConsultationPage(body: entry.text) { body = page.consultation }
+        if entry.isComplementary { body = entry.text }
+        else if !entry.isDocument, let page = try? LinearConsultationPage(body: entry.text) { body = page.consultation }
         else if isTranscript(entry), let start = entry.text.range(of: "\n---\n\n") {
             // The transcript file starts with technical metadata; only the speech is shown.
             body = String(entry.text[start.upperBound...])
