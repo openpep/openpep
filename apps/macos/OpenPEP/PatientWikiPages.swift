@@ -183,8 +183,14 @@ struct PatientWikiSourceState: Equatable, Sendable {
 
     static func current(for patient: PatientSummary, pages: [PatientWikiPage],
                         generationSourceIDs: Set<String>, store: PatientWikiStore = PatientWikiStore()) -> Self {
+        current(for: patient, paths: Set(pages.flatMap(\.citations).map(\.path)),
+                generationSourceIDs: generationSourceIDs, store: store)
+    }
+
+    static func current(for patient: PatientSummary, paths: Set<String>,
+                        generationSourceIDs: Set<String>, store: PatientWikiStore = PatientWikiStore()) -> Self {
         var hashes: [String: String] = [:]
-        for path in Set(pages.flatMap(\.citations).map(\.path)) {
+        for path in paths {
             hashes[path] = store.sourceFileDigest(for: patient, path: path)
         }
         var addenda: [String: [String]] = [:]
@@ -251,7 +257,8 @@ enum PatientWikiLint {
         return sorted(findings)
     }
 
-    private static func sorted(_ findings: [PatientWikiLintFinding]) -> [PatientWikiLintFinding] {
+    /// Deduplicated, in page order, so the log and the screen list them the same way.
+    static func sorted(_ findings: [PatientWikiLintFinding]) -> [PatientWikiLintFinding] {
         Array(Set(findings)).sorted { ($0.page, $0.rule.rawValue, $0.detail) < ($1.page, $1.rule.rawValue, $1.detail) }
     }
 }

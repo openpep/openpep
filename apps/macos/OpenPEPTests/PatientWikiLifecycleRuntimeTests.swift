@@ -31,6 +31,13 @@ struct PatientWikiLifecycleRuntimeTests {
         #expect(await requester.calls() == 1)
         #expect(generated?.markdown.contains("Atualização sintética") == true)
         #expect(generated?.generatedAt != fixture.original.generatedAt)
+        // The generation writes every page, with file-hash citations, and one log entry.
+        let loaded = try PatientWikiStore().load(for: fixture.patient)
+        #expect(loaded.pages?.map(\.path) == ["summary.md", "index.md"])
+        let cited = try #require(loaded.summary?.citations.first)
+        #expect(cited.sha256 == PatientWikiStore().sourceFileDigest(for: fixture.patient, path: cited.path))
+        let log = try String(contentsOf: fixture.patient.url.appending(path: "wiki/log.md"), encoding: .utf8)
+        #expect(log.contains("- Modelo: synthetic-model-new") && log.contains("- Conferência: sem avisos"))
     }
 
     @MainActor
@@ -554,21 +561,21 @@ private struct Fixture {
         if outcome == .failure { throw SyntheticWikiTestIssue.generationFailed }
         if outcome == .invalidSources {
             return OpenAITextResult(
-                text: #"{"overview":{"text":"Resposta sintética sem fonte.","sources":[]},"sections":[],"facts":[]}"#,
+                text: #"{"overview":{"text":"Resposta sintética sem fonte.","sources":[]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[]}"#,
                 model: "synthetic-model-invalid",
                 responseID: "resp_synthetic_invalid")
         }
         if outcome == .partialSuccess || outcome == .partialGlobalConflict {
             return OpenAITextResult(
-                text: #"{"overview":{"text":"Resposta parcial sintética.","sources":["F1"]},"sections":[],"facts":[{"kind":"problem","label":"Febre","text":"Fato sintético.","source":"F1","quote":"Trecho inexistente","date":"","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"","value":"","unit":"","method":"","observationStatus":"unknown"}]}"#,
+                text: #"{"overview":{"text":"Resposta parcial sintética.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[{"kind":"problem","label":"Febre","text":"Fato sintético.","source":"F1","quote":"Trecho inexistente","date":"","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"","value":"","unit":"","method":"","observationStatus":"unknown"}]}"#,
                 model: "synthetic-model-partial",
                 responseID: outcome == .partialSuccess ? "resp_synthetic_partial" : "resp_synthetic_partial_conflict")
         }
         let response: String
         if outcome == .successWithWeight {
-            response = #"{"overview":{"text":"Peso sintético registrado.","sources":["F1"]},"sections":[],"facts":[{"kind":"measurement","label":"Peso","text":"Peso sintético documentado.","source":"F1","quote":"Peso 72 kg.","date":"2026-09-01","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"weight","value":"72","unit":"kg","method":"Balança sintética","observationStatus":"unknown"}]}"#
+            response = #"{"overview":{"text":"Peso sintético registrado.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[{"kind":"measurement","label":"Peso","text":"Peso sintético documentado.","source":"F1","quote":"Peso 72 kg.","date":"2026-09-01","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"weight","value":"72","unit":"kg","method":"Balança sintética","observationStatus":"unknown"}]}"#
         } else {
-            response = #"{"overview":{"text":"Atualização sintética","sources":["F1"]},"sections":[],"facts":[]}"#
+            response = #"{"overview":{"text":"Atualização sintética","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[]}"#
         }
         return OpenAITextResult(
             text: response,

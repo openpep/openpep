@@ -37,14 +37,41 @@ struct PatientWikiGenerationTests {
         #expect(!context.input.contains("2026-03-01"))
     }
 
-    @Test("structured generation renders only cited sections and a separate overview")
+    @Test("multi-page generation keeps the overview in summary.md and resolves citations to file hashes")
     func generation() throws {
-        let result = try PatientWikiGeneration.decode(valid, sourceCount: 2)
+        let result = try PatientWikiGeneration.decode(try validJSON(), sourceCount: 2)
         #expect(result.overviewText == "Contexto sintético documentado.")
-        #expect(result.markdown.contains("Contexto sintético documentado. [F1]"))
-        #expect(result.markdown.contains("## Medicamentos e tratamentos"))
-        #expect(!result.markdown.contains("## Exames"))
-        #expect(result.markdown.contains("Uso relatado na fonte. [F2]"))
+        #expect(result.pages.map(\.path) == ["index.md", "summary.md", "medicamentos/uso-relatado.md"])
+        let context = try PatientWikiContext.make(patient: patient(name: "Sintético"), entries: [
+            entry("enc_0198f700-0000-7000-8000-000000000001", "content/notes/final/visit.md", "2026-01-01T12:00:00Z")
+        ], corrections: "")
+        let sent = context.entries.enumerated().map { index, entry in
+            PatientWikiCitation(label: "F\(index + 1)", id: entry.id, path: entry.source,
+                                sha256: String(repeating: "\(index + 1)", count: 64))
+        }
+        let publication = result.publication(context: context, sent: sent, proposals: [], omittedFactCount: 0,
+                                             model: "synthetic-model", generatedAt: "2026-09-05T12:00:00Z")
+        #expect(publication.summary.markdown == """
+            # Resumo breve
+
+            Contexto sintético documentado. [F1]
+
+            # Resumo
+
+            ## Medicamentos
+
+            Uso relatado na fonte. [F2] Ver [Uso relatado](medicamentos/uso-relatado.md).
+            """)
+        #expect(publication.summary.citations == sent)
+        #expect(publication.summary.overview == "Contexto sintético documentado.")
+        #expect(publication.summary.promptVersion == AIPromptCatalog.patientWiki.id)
+        #expect(publication.pages.map(\.path) == ["index.md", "medicamentos/uso-relatado.md"])
+        let page = publication.pages[1]
+        #expect(page.markdown == "# Uso relatado\n\nTexto sintético [F2] e outro.\n\n[Índice](../index.md)")
+        #expect(page.citations == [sent[1]])
+        #expect(publication.log.pages == ["summary.md", "index.md", "medicamentos/uso-relatado.md"])
+        #expect(publication.log.sent == sent)
+        #expect(publication.log.findings == [.init(rule: .invalidCitation, page: "medicamentos/uso-relatado.md", detail: "F99")])
     }
 
     @Test("overview accepts 20 words with whitespace and accents, then rejects the 21st")
@@ -68,33 +95,69 @@ struct PatientWikiGenerationTests {
         }
     }
 
-    @Test("unknown, duplicate, empty and forged citations cannot be published")
-    func invalidGenerations() {
-        for text in [
-            valid.replacingOccurrences(of: "F2", with: "F3"),
-            valid.replacingOccurrences(of: "[\"F2\"]", with: "[\"F2\",\"F2\"]"),
-            valid.replacingOccurrences(of: "[\"F2\"]", with: "[]"),
-            valid.replacingOccurrences(of: "Uso relatado na fonte.", with: "Fato falso [F99]"),
-            valid.replacingOccurrences(of: "medications", with: "new_diagnosis"),
-            valid.replacingOccurrences(of: "Contexto sintético documentado.", with: String(repeating: "x", count: 501)),
-            "não é JSON"
-        ] {
-            #expect(throws: OpenAITextIssue.invalidResponse) {
-                try PatientWikiGeneration.decode(text, sourceCount: 2)
-            }
+    @Test("structural problems reject the response; a bad page citation does not")
+    func invalidGenerations() throws {
+        func pages(_ change: (inout [[String: Any]]) -> Void) -> [[String: Any]] {
+            var value = validPages
+            change(&value)
+            return value
         }
+        let invalid: [(PatientWikiGenerationDiagnostic.Code, String)] = [
+            (.unknownSource, try validJSON(overviewSources: ["F3"])),
+            (.duplicateSource, try validJSON(overviewSources: ["F1", "F1"])),
+            (.emptySources, try validJSON(overviewSources: [])),
+            (.paragraphTooLong, try validJSON(overview: String(repeating: "x", count: 501))),
+            (.paragraphMarkup, try validJSON(overview: "Resumo [F1]")),
+            (.missingRequiredPage, try validJSON(pages: pages { $0.remove(at: 0); $0.append(page("problemas/x.md")) })),
+            (.missingRequiredPage, try validJSON(pages: pages { $0.remove(at: 1); $0.append(page("problemas/x.md")) })),
+            (.invalidPagePath, try validJSON(pages: pages { $0.append(page("../fora.md")) })),
+            (.invalidPagePath, try validJSON(pages: pages { $0.append(page("Problemas/x.md")) })),
+            (.invalidPagePath, try validJSON(pages: pages { $0.append(page("problemas/ação.md")) })),
+            (.invalidPagePath, try validJSON(pages: pages { $0.append(page("log.md")) })),
+            (.duplicatePage, try validJSON(pages: pages { $0.append(page("summary.md")) })),
+            (.invalidPageTitle, try validJSON(pages: pages { $0[2]["title"] = " " })),
+            (.emptyPage, try validJSON(pages: pages { $0[2]["markdown"] = "\n " })),
+            (.pageTooLong, try validJSON(pages: pages { $0[2]["markdown"] = String(repeating: "x", count: 20_001) })),
+            (.pageControlCharacters, try validJSON(pages: pages { $0[2]["markdown"] = "# X\u{0007}" })),
+            (.invalidPageCount, try validJSON(pages: Array(validPages.prefix(1)))),
+            (.invalidPageCount, try validJSON(pages: validPages + (1...38).map { page("problemas/p\($0).md") })),
+            (.malformedJSON, "não é JSON"),
+        ]
+        for (expected, text) in invalid {
+            var diagnostic: PatientWikiGenerationDiagnostic?
+            #expect(throws: OpenAITextIssue.invalidResponse) {
+                try PatientWikiGeneration.decode(text, sourceCount: 2, diagnostic: { diagnostic = $0 })
+            }
+            #expect(diagnostic?.code == expected, "\(expected)")
+        }
+        // 40 pages, CRLF and a label outside the sources are accepted; the label is a lint finding.
+        let accepted = try PatientWikiGeneration.decode(try validJSON(pages: pages {
+            $0[2]["markdown"] = "# X\r\nTexto [F7]."
+            $0 += (1...37).map { page("problemas/p\($0).md") }
+        }), sourceCount: 2)
+        #expect(accepted.pages.count == 40)
+        #expect(accepted.pages[2].markdown == "# X\nTexto [F7].")
     }
 
-    private let valid = #"{"facts":[],"overview":{"text":"Contexto sintético documentado.","sources":["F1"]},"sections":[{"topic":"medications","paragraphs":[{"text":"Uso relatado na fonte.","sources":["F2"]}]}]}"#
+    private let validPages: [[String: Any]] = [
+        ["path": "index.md", "title": "Índice", "sources": [] as [String],
+         "markdown": "# Índice\n\n- [Resumo](summary.md)\n- [Uso relatado](medicamentos/uso-relatado.md)"],
+        ["path": "summary.md", "title": "Resumo", "sources": ["F2"],
+         "markdown": "# Resumo\n\n## Medicamentos\n\nUso relatado na fonte. [F2] Ver [Uso relatado](medicamentos/uso-relatado.md)."],
+        ["path": "medicamentos/uso-relatado.md", "title": "Uso relatado", "sources": ["F2", "F99"],
+         "markdown": "# Uso relatado\n\nTexto sintético [F2] e outro [F99].\n\n[Índice](../index.md)"],
+    ]
 
-    private func validJSON(overview: String) throws -> String {
+    private func page(_ path: String) -> [String: Any] {
+        ["path": path, "title": "Página", "markdown": "# Página\n\nTexto [F1].", "sources": ["F1"]]
+    }
+
+    private func validJSON(overview: String = "Contexto sintético documentado.", overviewSources: [String] = ["F1"],
+                           pages: [[String: Any]]? = nil) throws -> String {
         let object: [String: Any] = [
-            "facts": [],
-            "overview": ["text": overview, "sources": ["F1"]],
-            "sections": [[
-                "topic": "medications",
-                "paragraphs": [["text": "Uso relatado na fonte.", "sources": ["F2"]]]
-            ]]
+            "facts": [] as [Any],
+            "overview": ["text": overview, "sources": overviewSources],
+            "pages": pages ?? validPages,
         ]
         let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
