@@ -11,7 +11,7 @@ struct AIPromptCatalogTests {
     @Test("catalog identities and ordered layers are explicit")
     func catalogStructure() {
         let prompts = AIPromptCatalog.all
-        #expect(prompts.count == 14)
+        #expect(prompts.count == 15)
         #expect(Set(prompts.map(\.id)).count == prompts.count)
         #expect(prompts.allSatisfy { !$0.id.isEmpty && !$0.layers.isEmpty })
         #expect(prompts.allSatisfy { prompt in
@@ -29,6 +29,10 @@ struct AIPromptCatalogTests {
         #expect(AIPromptCatalog.patientWiki.instructions.contains("dd/mm/aaaa"))
         // The ingest prompt keeps the full prompt's editorial and fact contracts and stays a wiki prompt.
         #expect(AIPromptCatalog.patientWikiIngest.purpose == .patientWiki)
+        // Reading a large record with tools is still a patient question, with its own revision.
+        #expect(AIPromptCatalog.patientQuestionTools.id == "openpep/patient-question-tools-pt-BR@1")
+        #expect(AIPromptCatalog.patientQuestionTools.purpose == .patientHistoryQuestion)
+        #expect(AIPromptCatalog.patientQuestionTools.instructions.contains("listar_paginas_wiki"))
         // The concept synthesis has its own purpose: a patient wiki never accepts it as its prompt.
         #expect(AIPromptCatalog.vaultConceptSynthesis.id == "openpep/vault-concept-pt-BR@1")
         #expect(AIPromptCatalog.vaultConceptSynthesis.purpose == .vaultConcept)
@@ -90,6 +94,7 @@ struct AIPromptCatalogTests {
             "openpep/final-consultation-summary-apple-pt-BR@1": "7b6ccd2d67a72244845d56dd0cc7e0dd1ff4af4732dd7d160f8ad2629910678e",
             "openpep/patient-history-question-apple-pt-BR@2": "51d0f67b0f8a414adb1b5f2f0ae76d95ea75bd2566c1706fedafdc71967c7038",
             "openpep/patient-history-question-openai-pt-BR@7": "6b336a4012d8a57e14c1aeb153fd5ee1795546b17ad0fc37c34b6e3fa8cdd98e",
+            "openpep/patient-question-tools-pt-BR@1": "dfda56158617994b57f97d3a5a9b74f770d8e98a197bac28230440eb00ef1b70",
             "openpep/diagnosis-suggestion-pt-BR@2": "f43bbd308fa3322079e5fe9dc4b847cc74d63effba4a991a07828511ddd040da",
             "openpep/patient-records-search-pt-BR@1": "edd96e425a5bad229ed2b267c0a4a280f3b0c2b9444ac9ce16a8bdfe21a3ef6b",
             "openpep/assistant-web-answer-pt-BR@1": "63a28615ae31a357067df0347a8ac76236f96ff5faa2285b72b1dab99cc20372",

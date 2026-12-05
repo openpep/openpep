@@ -192,9 +192,15 @@ struct PatientHistoryView: View {
                                             Button("[F\(index + 1)] \(entry.title) · \(entry.displayDate) · \(entry.status)") { aiSourcePreview = entry }
                                         }
                                     }
+                                    if let run = answer.toolRun {
+                                        Text(run.summary).font(.caption).foregroundStyle(.secondary)
+                                    }
                                     Button("Descartar proposta") { cloudAnswer = nil; acceptedText = "" }
                                         .disabled(progress != nil)
-                                    if context.insertionEncounter != nil, onAccept != nil {
+                                    if answer.toolRun != nil, context.insertionEncounter != nil, onAccept != nil {
+                                        Text("Resposta lida em etapas: copie o texto se quiser usá-lo; a inserção no rascunho ainda não está disponível para ela.")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    } else if context.insertionEncounter != nil, onAccept != nil {
                                         Button("Aceitar e inserir no rascunho") { acceptAnswer() }
                                             .disabled(progress != nil || acceptedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                                     }
@@ -718,7 +724,10 @@ struct PatientHistoryView: View {
         summaryTask = Task { @MainActor in
             defer { summaryTask = nil; progress = nil }
             do {
-                let response = try await PatientQuestionService().answer(question: question, context: context, selected: selected)
+                let response = try await PatientQuestionService().answer(question: question, context: context, selected: selected,
+                    readsLargeRecords: true, onReading: { reads in
+                        progress = "Lendo o prontuário… \(reads) \(reads == 1 ? "leitura" : "leituras")"
+                    })
                 cloudAnswer = response
                 acceptedText = response.result.text
                 askedQuestion = question
@@ -729,7 +738,7 @@ struct PatientHistoryView: View {
     }
 
     private func acceptAnswer() {
-        guard let cloudAnswer, let onAccept, summaryTask == nil else { return }
+        guard let cloudAnswer, cloudAnswer.toolRun == nil, let onAccept, summaryTask == nil else { return }
         do {
             try onAccept(cloudAnswer, acceptedText)
             self.cloudAnswer = nil
