@@ -50,56 +50,88 @@ struct PatientWikiExport {
         return files
     }
 
-    /// Deterministic mapping of a reviewed snapshot; no model call or code inference.
+    /// IPS 2.0.1 sections by LOINC, in document order. The first three are required.
+    static let ipsSections: [(key: String, loinc: String, title: String)] = [
+        ("problems", "11450-4", "Problemas em acompanhamento"),
+        ("allergies", "48765-2", "Alergias e intolerâncias"),
+        ("medications", "10160-0", "Medicamentos"),
+        ("past", "11348-0", "Problemas anteriores"),
+        ("vitals", "8716-3", "Sinais vitais"),
+        ("results", "30954-2", "Exames e rastreamentos"),
+        ("procedures", "47519-4", "Procedimentos e cirurgias"),
+        ("immunizations", "11369-6", "Imunizações"),
+        ("social", "29762-2", "História social e estilo de vida")
+    ]
+    static let requiredIPSSections: Set<String> = ["11450-4", "48765-2", "10160-0"]
+
+    /// What a publication includes: the latest review accepted the fact, its evidence still
+    /// matches the sources, and no complementary note in force retired it.
+    static func publishableFacts(context: PatientWikiContext, reviews: PatientWikiReviews) -> [PatientWikiFact] {
+        reviews.accepted(in: context).filter {
+            ComplementaryNotes.retirementNote(for: $0, in: context.patient.complementaryNotes) == nil
+        }
+    }
+
     static func ips(context: PatientWikiContext, reviews: PatientWikiReviews, author: String,
-                    selectedIDs: Set<String>? = nil, date: Date = Date(),
-                    omittedFactCount: Int = 0) throws -> Data {
+                    date: Date = Date()) throws -> Data {
+        try ipsDocument(context: context, reviews: reviews, author: author,
+                        timestamp: ISO8601DateFormatter().string(from: date), version: 1,
+                        previousCompositionIdentifier: nil).data
+    }
+
+    /// Deterministic mapping of the accepted facts: the same input yields the same bytes. Identifiers
+    /// derive from the patient, the version and the fact; no model call or code inference happens here,
+    /// and each coding is exactly the one stored on the accepted review.
+    static func ipsDocument(context: PatientWikiContext, reviews: PatientWikiReviews, author: String,
+                            timestamp: String, version: Int,
+                            previousCompositionIdentifier: String?) throws -> PatientIPSDocument {
         guard reviews.patientID == context.patient.patientID,
               !author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, author.count <= 300,
               !author.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
-              (0...100).contains(omittedFactCount) else {
+              (1...PatientIPSArtifact.maximumVersions).contains(version),
+              (version == 1) == (previousCompositionIdentifier == nil),
+              ISO8601DateFormatter().date(from: timestamp) != nil else {
             throw PatientAIIssue.changed
         }
-        let eligible = reviews.accepted(in: context)
-        guard selectedIDs?.isSubset(of: Set(eligible.map(\.id))) != false else { throw PatientAIIssue.changed }
-        let facts = eligible.filter { selectedIDs?.contains($0.id) ?? true }
+        let facts = publishableFacts(context: context, reviews: reviews)
         guard PatientWikiFact.conflictingIDs(in: facts).isEmpty else {
             throw VaultValidationIssue(rule: "wiki.unresolved_conflict", path: "wiki/review.json",
-                message: "Há dados divergentes para o mesmo assunto. Revise a seleção do IPS antes de exportar.")
+                message: "Há dados divergentes aceitos para o mesmo assunto. Retire uma das versões na revisão do IPS antes de publicar.")
         }
-        let now = ISO8601DateFormatter().string(from: date)
-        let patientURL = "urn:uuid:" + UUID().uuidString.lowercased()
-        let authorURL = "urn:uuid:" + UUID().uuidString.lowercased()
-        let compositionURL = "urn:uuid:" + UUID().uuidString.lowercased()
+        let patientID = context.patient.patientID
+        let versionName = PatientIPSArtifact.fileName(version)
+        let patientURL = "urn:uuid:" + stableUUID(patientID, "patient")
+        let authorURL = "urn:uuid:" + stableUUID(patientID, "practitioner", author)
+        let compositionURL = "urn:uuid:" + stableUUID(patientID, "composition", versionName)
         var resources: [[String: Any]] = []
         func ref(_ url: String) -> [String: String] { ["reference": url] }
-        func add(_ resource: [String: Any], url: String = "urn:uuid:" + UUID().uuidString.lowercased()) -> String {
+        func add(_ resource: [String: Any], url: String) {
             var resource = resource
             resource["id"] = String(url.dropFirst("urn:uuid:".count))
             resource["language"] = "pt-BR"
             resources.append(["fullUrl": url, "resource": resource])
-            return url
         }
-        guard let patient = context.patient.record, patient.patientID == context.patient.patientID,
+        guard let patient = context.patient.record, patient.patientID == patientID,
               let patientName = patient.fullName?.trimmingCharacters(in: .whitespacesAndNewlines), !patientName.isEmpty else {
             throw VaultValidationIssue(rule: "wiki.patient_name_required", path: "patient.yaml",
-                message: "O nome do paciente não está disponível. Confira o cadastro antes de exportar o IPS.")
+                message: "O nome do paciente não está disponível. Confira o cadastro antes de publicar o IPS.")
         }
         var patientResource: [String: Any] = ["resourceType": "Patient",
-            "meta": profile("Patient-uv-ips"), "identifier": [["system": "urn:openpep:patient-id", "value": context.patient.patientID]],
+            "meta": profile("Patient-uv-ips"), "identifier": [["system": "urn:openpep:patient-id", "value": patientID]],
             "name": [["text": patientName]], "text": narrative(patientName)]
         if let birth = patient.birthDate { patientResource["birthDate"] = birth }
         else { patientResource["_birthDate"] = ["extension": absent] }
-        _ = add(patientResource, url: patientURL)
-        _ = add(["resourceType": "Practitioner", "meta": profile("Practitioner-uv-ips"), "name": [["text": author]], "text": narrative(author)], url: authorURL)
+        add(patientResource, url: patientURL)
+        add(["resourceType": "Practitioner", "meta": profile("Practitioner-uv-ips"), "name": [["text": author]], "text": narrative(author)], url: authorURL)
 
         var refsBySection: [String: [[String: String]]] = [:]
         var textBySection: [String: [String]] = [:]
-        var evidenceReferences: [[String: String]] = []
+        var items: [PatientIPSDocumentItem] = []
         for fact in facts {
             try fact.validate()
+            guard let review = reviews.records.last(where: { $0.fact.id == fact.id }) else { throw PatientAIIssue.changed }
             let draft = fact.draft
-            let text = factDescription(fact, note: reviews.latestReview(for: fact)?.note)
+            let text = factDescription(fact, note: review.note)
             let section: String
             var resource: [String: Any] = ["subject": ref(patientURL), "text": narrative(text)]
             switch draft.kind {
@@ -152,10 +184,12 @@ struct PatientWikiExport {
                 resource["status"] = draft.observationStatus
                 resource["category"] = [code(draft.measurement == "weight" ? "vital-signs" : "laboratory",
                     system: "http://terminology.hl7.org/CodeSystem/observation-category")]
-                // Let receivers choose a terminology display in their language; preserve the reviewed label as text.
-                resource["code"] = ["coding": [["system": "http://loinc.org", "code": fact.loinc!]], "text": draft.label]
+                // No LOINC release is pinned in the app, so the coding carries no version.
+                resource["code"] = ["coding": [["system": "http://loinc.org", "code": fact.loinc!, "display": fact.loincDisplay!]],
+                                    "text": draft.label]
                 resource["effectiveDateTime"] = draft.date
-                resource["valueQuantity"] = ["value": fact.value!, "unit": draft.unit,
+                // The reviewed decimal text, not a binary floating-point rendering.
+                resource["valueQuantity"] = ["value": NSDecimalNumber(string: draft.value), "unit": draft.unit,
                     "system": "http://unitsofmeasure.org", "code": draft.unit]
                 resource["performer"] = [["extension": absent, "display": "Executor não informado"]]
                 if !draft.method.isEmpty { resource["method"] = ["text": draft.method] }
@@ -168,7 +202,10 @@ struct PatientWikiExport {
                 let domain = draft.ips?.socialDomain ?? "other"
                 if domain == "tobacco" || domain == "alcohol" {
                     resource["meta"] = profile(domain == "tobacco" ? "Observation-tobaccouse-uv-ips" : "Observation-alcoholuse-uv-ips")
-                    resource["code"] = code(domain == "tobacco" ? "72166-2" : "74013-4", system: "http://loinc.org")
+                    resource["code"] = ["coding": [["system": "http://loinc.org",
+                        "code": domain == "tobacco" ? "72166-2" : "74013-4",
+                        "display": domain == "tobacco" ? "Tobacco smoking status" : "Alcoholic drinks per day"]],
+                        "text": draft.label]
                 } else {
                     resource["code"] = ["text": PatientIPSSocialDomain(rawValue: domain)?.title ?? draft.label]
                 }
@@ -176,106 +213,87 @@ struct PatientWikiExport {
                 if draft.date.isEmpty { resource["_effectiveDateTime"] = ["extension": absent] }
                 else { resource["effectiveDateTime"] = draft.date }
             case .procedure, .result, .screening, .immunization:
-                // Narrative and source evidence preserve performed/unknown/planned states.
-                // A structured event mapping needs its own profile validation increment.
+                // Narrative preserves performed/unknown/planned states; a structured event
+                // mapping needs its own profile increment. The coding stays in validations.ndjson.
                 section = draft.kind == .procedure ? "procedures" : draft.kind == .immunization ? "immunizations" : "results"
             }
-            if let note = reviews.latestReview(for: fact)?.note, !note.isEmpty {
+            if let note = review.note, !note.isEmpty {
                 var notes = resource["note"] as? [[String: String]] ?? []
                 notes.append(["text": "Observação do médico: " + note])
                 resource["note"] = notes
             }
             // R4 requires a coded allergy clinicalStatus and has no unknown value.
-            // Preserve such an assertion in narrative and evidence without inventing an active allergy.
+            // Preserve such an assertion in the section narrative without inventing an active allergy.
             let narrativeOnly = [.procedure, .result, .screening, .immunization].contains(draft.kind) || (draft.kind == .allergy && draft.clinicalStatus == "unknown")
-            let resourceURL: String? = narrativeOnly ? nil : add(resource)
-            if let resourceURL { refsBySection[section, default: []].append(ref(resourceURL)) }
+            var resourceURL: String?
+            if !narrativeOnly {
+                let url = "urn:uuid:" + stableUUID(patientID, "item", fact.id)
+                add(resource, url: url)
+                refsBySection[section, default: []].append(ref(url))
+                resourceURL = url
+            }
             textBySection[section, default: []].append(text)
-            let documentURL = add(["resourceType": "DocumentReference", "status": "current",
-                "subject": ref(patientURL), "text": narrative("Trecho da fonte " + fact.source.id),
-                "description": "Fonte \(fact.source.id); SHA-256 do texto extraído: \(fact.source.sha256)",
-                "content": [["attachment": ["contentType": "text/plain", "title": "Evidência da extração",
-                    "data": Data(draft.quote.utf8).base64EncodedString()]]]])
-            evidenceReferences.append(ref(documentURL))
-            guard let review = reviews.records.last(where: { $0.fact.id == fact.id }) else { throw PatientAIIssue.changed }
-            var entities: [[String: Any]] = [["role": "source", "what": ref(documentURL)]]
-            if let terminology = fact.terminology {
-                entities.append(["role": "source", "what": [
-                    "identifier": ["system": "urn:ietf:rfc:3986", "value": terminology.version],
-                    "display": "Catálogo SNOMED CT IPS usado na associação local (snapshot 2024-07-01)"]])
-            }
-            _ = add(["resourceType": "Provenance", "target": [ref(resourceURL ?? compositionURL)], "recorded": review.reviewedAt,
-                     "text": narrative("Extração revisada por " + review.reviewer + ": " + text),
-                     "agent": [["who": ["display": review.reviewer], "role": [["text": "Revisão da extração"]]]],
-                     "entity": entities])
+            let loinc = ipsSections.first { $0.key == section }!.loinc
+            items.append(PatientIPSDocumentItem(fact: fact, review: review, section: loinc, resource: resourceURL))
         }
-        let sectionDefinitions = [
-            ("problems", "11450-4", "Problemas em acompanhamento"),
-            ("allergies", "48765-2", "Alergias e intolerâncias"),
-            ("medications", "10160-0", "Medicamentos"),
-            ("past", "11348-0", "Problemas anteriores"),
-            ("vitals", "8716-3", "Sinais vitais"),
-            ("results", "30954-2", "Exames e rastreamentos"),
-            ("procedures", "47519-4", "Procedimentos e cirurgias"),
-            ("immunizations", "11369-6", "Imunizações"),
-            ("social", "29762-2", "História social e estilo de vida")
-        ]
         var sections: [[String: Any]] = []
-        for (key, loinc, title) in sectionDefinitions {
+        for (key, loinc, title) in ipsSections {
             let entries = refsBySection[key] ?? []
-            if entries.isEmpty && textBySection[key] == nil && !["problems", "allergies", "medications"].contains(key) { continue }
-            let withheld = eligible.contains { fact in
-                let d = fact.draft
-                let factSection = d.kind == .problem ? (d.clinicalStatus == "resolved" ? "past" : "problems")
-                    : d.kind == .allergy ? "allergies" : d.kind == .medication ? "medications"
-                    : d.kind == .socialHistory ? "social" : d.kind == .procedure ? "procedures" : d.kind == .immunization ? "immunizations"
-                    : d.measurement == "weight" ? "vitals" : "results"
-                return factSection == key && !(selectedIDs?.contains(fact.id) ?? true)
-            }
-            var sectionText = textBySection[key]?.joined(separator: "\n\n") ?? "Informação não disponível no recorte revisado; não representa ausência clínica."
-            if withheld { sectionText += "\nHá itens aceitos que não foram incluídos na seleção deste documento." }
+            if entries.isEmpty && textBySection[key] == nil && !requiredIPSSections.contains(loinc) { continue }
+            var sectionText = textBySection[key]?.joined(separator: "\n\n") ?? "Informação não disponível no IPS validado; não representa ausência clínica."
             if key == "allergies" && facts.contains(where: { $0.draft.kind == .allergy && $0.draft.clinicalStatus == "unknown" }) {
-                sectionText += "\nAlergia com estado clínico não informado foi preservada somente na narrativa e evidência."
+                sectionText += "\nAlergia com estado clínico não informado foi preservada somente na narrativa."
             }
             var section: [String: Any] = ["title": title, "code": code(loinc, system: "http://loinc.org"), "text": narrative(sectionText)]
-            if entries.isEmpty && textBySection[key] == nil { section["emptyReason"] = code(withheld ? "withheld" : "unavailable", system: "http://terminology.hl7.org/CodeSystem/list-empty-reason") }
+            if entries.isEmpty && textBySection[key] == nil { section["emptyReason"] = code("unavailable", system: "http://terminology.hl7.org/CodeSystem/list-empty-reason") }
             else if !entries.isEmpty { section["entry"] = entries }
             sections.append(section)
         }
-        if !evidenceReferences.isEmpty {
-            sections.append(["title": "Evidências da revisão", "code": ["text": "Evidências da revisão"],
-                "text": narrative("Trechos das fontes que sustentam as extrações selecionadas."), "entry": evidenceReferences])
-        }
-        let omission = omittedFactCount > 0
-            ? " Dados não incluídos no IPS: \(omittedFactCount). As fontes permanecem separadas deste recorte."
-            : ""
-        let composition: [String: Any] = ["resourceType": "Composition", "meta": profile("Composition-uv-ips"),
+        var composition: [String: Any] = ["resourceType": "Composition", "meta": profile("Composition-uv-ips"),
+            "identifier": ["system": "urn:ietf:rfc:3986", "value": compositionURL],
             "status": "final", "type": code("60591-5", system: "http://loinc.org"),
-            "subject": ref(patientURL), "author": [ref(authorURL)], "date": now,
+            "subject": ref(patientURL), "author": [ref(authorURL)], "date": timestamp,
             "title": "Resumo Internacional do Paciente", "confidentiality": "N", "section": sections,
-            "text": narrative("Resumo do recorte revisado: \(facts.count) de \(eligible.count) extrações aceitas incluídas.\(omission) Dados ausentes não representam ausência clínica. "
+            "text": narrative("IPS validado pelo profissional com \(facts.count) \(facts.count == 1 ? "item aceito" : "itens aceitos"). Dados ausentes não representam ausência clínica. "
                               + "Datas dos fatos preservadas; revisão de extração não confirma diagnóstico suspeito."),
-            "attester": [["mode": "professional", "time": now, "party": ref(authorURL)]]]
-        _ = add(composition, url: compositionURL)
-        let compositionEntry = resources.removeLast()
-        resources.insert(compositionEntry, at: 0)
+            "attester": [["mode": "professional", "time": timestamp, "party": ref(authorURL)]]]
+        if let previousCompositionIdentifier {
+            composition["relatesTo"] = [["code": "replaces",
+                "targetIdentifier": ["system": "urn:ietf:rfc:3986", "value": previousCompositionIdentifier]]]
+        }
+        add(composition, url: compositionURL)
+        resources.insert(resources.removeLast(), at: 0)
+        let bundleID = stableUUID(patientID, "bundle", versionName)
         let bundle: [String: Any] = ["resourceType": "Bundle", "type": "document", "language": "pt-BR",
-            "meta": profile("Bundle-uv-ips"), "id": UUID().uuidString.lowercased(),
-            "identifier": ["system": "urn:ietf:rfc:3986", "value": "urn:uuid:" + UUID().uuidString.lowercased()],
-            "timestamp": now, "entry": resources]
+            "meta": profile("Bundle-uv-ips"), "id": bundleID,
+            "identifier": ["system": "urn:ietf:rfc:3986", "value": "urn:uuid:" + bundleID],
+            "timestamp": timestamp, "entry": resources]
         try validateDocument(bundle)
-        return try JSONSerialization.data(withJSONObject: bundle, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        let data = try JSONSerialization.data(withJSONObject: bundle, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return PatientIPSDocument(data: data, items: items, compositionIdentifier: compositionURL)
     }
 
-    /// Local structural checks; profile/terminology conformance is tested separately with HL7's validator.
+    /// Local structural checks only. No HL7 validator runs in this repository, so neither profile
+    /// nor terminology conformance is verified here or claimed.
     static func validateDocument(_ bundle: [String: Any]) throws {
         guard bundle["resourceType"] as? String == "Bundle", bundle["type"] as? String == "document",
               let entries = bundle["entry"] as? [[String: Any]],
-              (entries.first?["resource"] as? [String: Any])?["resourceType"] as? String == "Composition" else {
+              let composition = entries.first?["resource"] as? [String: Any],
+              composition["resourceType"] as? String == "Composition" else {
             throw OpenAITextIssue.invalidResponse
         }
         let urls = entries.compactMap { $0["fullUrl"] as? String }
         guard urls.count == entries.count, Set(urls).count == urls.count else { throw OpenAITextIssue.invalidResponse }
+        // The lean document carries no evidence: sources and validations stay outside the Bundle.
+        let types = entries.compactMap { ($0["resource"] as? [String: Any])?["resourceType"] as? String }
+        guard types.count == entries.count, !types.contains("Provenance"), !types.contains("DocumentReference") else {
+            throw OpenAITextIssue.invalidResponse
+        }
+        let sectionCodes = (composition["section"] as? [[String: Any]] ?? []).compactMap {
+            (($0["code"] as? [String: Any])?["coding"] as? [[String: Any]])?.first?["code"] as? String
+        }
+        guard requiredIPSSections.isSubset(of: Set(sectionCodes)),
+              Set(sectionCodes).isSubset(of: Set(ipsSections.map(\.loinc))) else { throw OpenAITextIssue.invalidResponse }
         func visit(_ value: Any) throws {
             if let object = value as? [String: Any] {
                 if let reference = object["reference"] as? String, !urls.contains(reference) { throw OpenAITextIssue.invalidResponse }
@@ -298,14 +316,31 @@ struct PatientWikiExport {
             + (note.flatMap { $0.isEmpty ? nil : "\nObservação do médico: " + $0 } ?? "")
     }
 
+    /// The coding stored on the accepted review, with the terminology version it was bound against
+    /// (the bundled IPS subset URI for SNOMED CT), and the professional's label as text.
     private static func clinicalCode(_ fact: PatientWikiFact) -> [String: Any] {
         var result: [String: Any] = ["text": fact.draft.label]
         if let coding = fact.terminology {
-            // The subset identifier is retained in Provenance; it is not an international
-            // edition available to IPS value-set bindings. Coding.version is optional.
-            result["coding"] = [["system": coding.system, "code": coding.code, "display": coding.display]]
+            result["coding"] = [["system": coding.system, "version": coding.version,
+                                 "code": coding.code, "display": coding.display]]
         }
         return result
+    }
+
+    /// A name-based UUID (RFC 9562 version 8) from SHA-256, so identical input gives identical identifiers.
+    static func stableUUID(_ parts: String...) -> String {
+        let digest = PatientAIContext.digest(Data((["openpep-ips@1"] + parts).joined(separator: "\n").utf8))
+        var bytes = stride(from: 0, to: 32, by: 2).map { offset -> UInt8 in
+            let start = digest.index(digest.startIndex, offsetBy: offset)
+            return UInt8(digest[start..<digest.index(start, offsetBy: 2)], radix: 16)!
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        let hex = bytes.map { String(format: "%02x", $0) }.joined()
+        let groups = [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { range in
+            String(hex[hex.index(hex.startIndex, offsetBy: range.lowerBound)..<hex.index(hex.startIndex, offsetBy: range.upperBound)])
+        }
+        return groups.joined(separator: "-")
     }
 
     static func write(_ files: [String: Data], to destination: URL, validate: () throws -> Void) throws {

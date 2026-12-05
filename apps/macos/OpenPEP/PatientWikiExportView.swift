@@ -231,9 +231,7 @@ struct PatientWikiExportView: View {
             let files: [String: Data]
             if ips {
                 let ipsData = try PatientWikiExport.ips(
-                    context: context, reviews: approved.reviews,
-                    author: reviewer, selectedIDs: selectedIDs,
-                    omittedFactCount: summary.omittedFactCount)
+                    context: context, reviews: approved.reviews, author: reviewer)
                 var readme = "FHIR R4 4.0.1 / IPS 2.0.1. Recorte revisado de problemas, medicamentos, procedimentos, alergias, exames, imunizações e estilo de vida.\n"
                 if summary.omittedFactCount > 0 {
                     readme += "Dados não incluídos no IPS: \(summary.omittedFactCount). As fontes permanecem separadas deste recorte.\n"

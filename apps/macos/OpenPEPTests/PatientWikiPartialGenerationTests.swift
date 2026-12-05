@@ -70,10 +70,10 @@ struct PatientWikiPartialGenerationTests {
             PatientWikiReview(fact: fact, decision: .accepted,
                 reviewer: "Profissional Sintético", reviewedAt: "2026-09-13T12:01:00Z")
         ])
-        let ips = try PatientWikiExport.ips(context: context, reviews: reviews,
-            author: "Profissional Sintético", omittedFactCount: 1)
+        // The published Bundle depends only on accepted facts; the omission stays in the review.
+        let ips = try PatientWikiExport.ips(context: context, reviews: reviews, author: "Profissional Sintético")
         let ipsText = String(decoding: ips, as: UTF8.self)
-        #expect(ipsText.contains("Dados não incluídos no IPS: 1"))
+        #expect(!ipsText.contains("Dados não incluídos"))
         #expect(ipsText.contains("72"))
         #expect(!ipsText.contains("não nega febre"))
 
