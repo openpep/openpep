@@ -7,7 +7,8 @@
 ///
 /// Datas viram deslocamentos do dia em que a demo é semeada: `{{dia:-N}}` (dd/mm/aaaa) e `{{iso:-N}}`
 /// (aaaa-mm-dd) são N dias antes; `{{nascimento}}` e `{{nascimento-iso}}`, a data de nascimento.
-/// Só ficam os fatos aceitos pelo binder estrito e respostas cujas páginas passam na conferência.
+/// Só ficam respostas cujas páginas passam na conferência e fatos aceitos pelo binder estrito;
+/// entre versões divergentes do mesmo assunto, só a primeira, como antes de publicar o IPS.
 /// O seeder resolve as datas e usa o mesmo decode, binder, resolução de citações e conferência da geração real.
 enum SyntheticPatientWikiResponses {
   static let model = "gpt-6.2-sol-healthcare"

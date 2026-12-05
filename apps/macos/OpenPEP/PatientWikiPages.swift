@@ -38,8 +38,8 @@ enum PatientWikiPagePath {
     static let index = "index.md"
     static let summary = "summary.md"
     static let log = "log.md"
-    /// Files a generation owns at the top of wiki/. Every other top-level file (review.json,
-    /// overview.json, corrections.md) is carried over byte for byte; folders belong to the pages.
+    /// Files a generation always owns; it also replaces the pages the previous summary.md listed.
+    /// Everything else (review.json, overview.json, corrections.md, unknown files) is carried over.
     static let generated: Set<String> = [index, summary, log]
     /// Pages in one generation, index.md and summary.md included.
     static let maximumCount = 40
