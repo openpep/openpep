@@ -235,6 +235,121 @@ struct ComplementaryNoteTests {
         }
     }
 
+    @Test("history lists notes with status, apart from consultations and out of the [Fn] sources")
+    func historyListsNotesOutsideAIEvidence() throws {
+        try withVault { vault, initial in
+            _ = try ClinicalDraftCreator().create(in: initial, identity: draftIdentity, startedAt: fixedDate)
+            var patient = try #require(try VaultReader().open(vault.url).patients.first)
+            _ = try ClinicalFinalizer().finalize(
+                patient: patient, encounter: patient.encounters[0],
+                identity: FinalizationIdentity(eventID: "evt_0198f5d4-0000-7000-8000-000000000001"),
+                finalizedAt: fixedDate.addingTimeInterval(300)
+            )
+            patient = try #require(try VaultReader().open(vault.url).patients.first)
+            let writer = ClinicalComplementaryNoteWriter()
+            let rejection = try writer.add(patient: patient, identity: identity(1), kind: .rejeicao,
+                refersTo: draftIdentity.encounterID, supersedes: nil,
+                body: "Retirada: hipertensão arterial sintética não consta como diagnóstico.",
+                createdAt: fixedDate.addingTimeInterval(400))
+            patient = try #require(try VaultReader().open(vault.url).patients.first)
+            let annulment = try writer.add(patient: patient, identity: identity(2), kind: .informacao, refersTo: nil,
+                supersedes: rejection.metadata.complementaryID, body: "Retirada anulada.",
+                createdAt: fixedDate.addingTimeInterval(500))
+            let damaged = try writer.add(patient: patient, identity: identity(3), kind: .correcao, refersTo: nil,
+                supersedes: nil, body: "Correção sintética.", createdAt: fixedDate.addingTimeInterval(600))
+            try Data("Nota adulterada.\n".utf8).write(to: damaged.url, options: [.atomic])
+
+            patient = try #require(try VaultReader().open(vault.url).patients.first)
+            let history = try PatientHistoryReader().load(patient: patient).entries
+            let byID = Dictionary(uniqueKeysWithValues: history.map { ($0.id, $0) })
+            let rejected = try #require(byID[rejection.metadata.complementaryID])
+            #expect(rejected.title == "Nota complementar · Rejeição")
+            #expect(rejected.status == "Substituída por \(annulment.metadata.complementaryID)")
+            #expect(rejected.source == "content/notes/complementary/\(rejection.metadata.complementaryID).md")
+            #expect(rejected.text.contains("Refere-se a: consulta de 2026-08-31 (\(draftIdentity.encounterID))"))
+            #expect(rejected.text.hasSuffix(rejection.body))
+            #expect(byID[annulment.metadata.complementaryID]?.status == "Nota complementar verificada")
+            #expect(byID[annulment.metadata.complementaryID]?.text.contains("Substitui a nota \(rejection.metadata.complementaryID)") == true)
+            let altered = try #require(byID[damaged.metadata.complementaryID])
+            #expect(altered.issue != nil && altered.text.isEmpty)
+
+            let notes = history.filter(\.isComplementary)
+            #expect(notes.count == 3)
+            #expect(notes.allSatisfy { PatientHistoryPresentation.kind(of: $0) == "complementary" })
+            #expect(history.filter { PatientHistoryPresentation.kind(of: $0) == "encounters" }.map(\.id)
+                    == [draftIdentity.encounterID])
+
+            let context = try PatientAIContext.make(patient: patient, entries: history, corrections: "")
+            #expect(context.entries.map(\.id) == [draftIdentity.encounterID])
+            #expect(context.excludedCount == 0)
+            let wiki = try PatientWikiContext.make(patient: patient, entries: history, corrections: "")
+            #expect(wiki.entries.filter(\.isComplementary).isEmpty)
+            #expect(wiki.exclusions == PatientWikiExclusions())
+            // Notes are not wiki sources, so a summary can never cite one.
+            let store = PatientWikiStore()
+            #expect(!store.isWikiSourceID(rejection.metadata.complementaryID))
+            #expect(!store.isSafeSourcePath(rejected.source))
+
+            // Search finds a note through its patient.
+            let search = ClinicalSearchIndex(patients: [patient])
+            #expect(search.search("retirada anulada").map(\.target) == [.patient])
+        }
+    }
+
+    @Test("patient export and verified backup carry notes, and refuse an altered one")
+    func exportAndBackupCarryNotes() throws {
+        try withVault { vault, patient in
+            let note = try ClinicalComplementaryNoteWriter().add(patient: patient, identity: identity(1), kind: .correcao,
+                refersTo: nil, supersedes: nil, body: "Correção sintética exportável.", createdAt: fixedDate)
+            let parent = vault.url.deletingLastPathComponent()
+            let exported = try ClinicalExportService().export(scope: .patient(patientID: patient.patientID),
+                from: vault.url, to: parent.appending(path: "exportacao"))
+            let copied = exported.directoryURL.appending(path: "notas-complementares/\(note.metadata.complementaryID).md")
+            #expect(try Data(contentsOf: copied) == note.persistedData)
+            let index = try String(contentsOf: exported.directoryURL.appending(path: "index.html"), encoding: .utf8)
+            #expect(index.contains("Correção sintética exportável."))
+
+            let backup = try VaultBackupService().create(from: vault.url, to: parent.appending(path: "backup"))
+            let restored = try VaultBackupService().restore(from: backup.packageURL, to: parent.appending(path: "restaurado"))
+            let restoredPatient = try #require(try VaultReader().open(restored.vaultURL).patients.first)
+            #expect(restoredPatient.complementaryNotes.compactMap(\.verified).map(\.persistedData) == [note.persistedData])
+
+            try Data("Nota adulterada.\n".utf8).write(to: note.url, options: [.atomic])
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try ClinicalExportService().export(scope: .patient(patientID: patient.patientID),
+                    from: vault.url, to: parent.appending(path: "exportacao-2"))
+            }
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try VaultBackupService().create(from: vault.url, to: parent.appending(path: "backup-2"))
+            }
+        }
+    }
+
+    @Test("removing an empty draft keeps the patient's notes intact")
+    func trashKeepsNotes() throws {
+        try withVault { vault, initial in
+            let note = try ClinicalComplementaryNoteWriter().add(patient: initial, identity: identity(1), kind: .informacao,
+                refersTo: nil, supersedes: nil, body: "Informação sintética.", createdAt: fixedDate)
+            _ = try ClinicalDraftCreator().create(
+                in: try #require(try VaultReader().open(vault.url).patients.first),
+                identity: draftIdentity, startedAt: fixedDate)
+            let opened = try VaultReader().open(vault.url)
+            let patient = try #require(opened.patients.first)
+            let encounter = try #require(patient.encounters.first)
+            let empty = try ClinicalDraftSaver().save(encounter: encounter, patientID: patient.patientID, body: "",
+                                                      updatedAt: fixedDate.addingTimeInterval(30))
+            #expect(empty.body.isEmpty)
+            let reopened = try VaultReader().open(vault.url)
+            let current = try #require(reopened.patients.first)
+            let moved = try DraftTrashService().discard(in: reopened, patient: current, encounter: current.encounters[0],
+                expectedData: Data(contentsOf: current.encounters[0].url), at: fixedDate.addingTimeInterval(60))
+            #expect(!moved)
+            let after = try #require(try VaultReader().open(vault.url).patients.first)
+            #expect(after.encounters.isEmpty)
+            #expect(after.complementaryNotes == [.verified(note)])
+        }
+    }
+
     private var fixedDate: Date { Date(timeIntervalSince1970: 1_788_177_600) }
 
     private var draftIdentity: ClinicalDraftCreationIdentity {
