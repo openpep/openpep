@@ -128,9 +128,23 @@ struct PatientWikiExport {
         var refsBySection: [String: [[String: String]]] = [:]
         var textBySection: [String: [String]] = [:]
         var items: [PatientIPSDocumentItem] = []
+        var groups: [(key: String, facts: [PatientWikiFact])] = []
         for fact in facts {
-            try fact.validate()
-            guard let review = reviews.records.last(where: { $0.fact.id == fact.id }) else { throw PatientAIIssue.changed }
+            let key = ipsEntryKey(fact)
+            if let index = groups.firstIndex(where: { $0.key == key }) { groups[index].facts.append(fact) }
+            else { groups.append((key, [fact])) }
+        }
+        for group in groups {
+            var groupReviews: [PatientWikiReview] = []
+            for member in group.facts {
+                try member.validate()
+                guard let review = reviews.records.last(where: { $0.fact.id == member.id }) else { throw PatientAIIssue.changed }
+                groupReviews.append(review)
+            }
+            // The most recent dated fact supplies the values shown; on a tie, the later one.
+            let chosen = group.facts.indices.max { (group.facts[$0].draft.date, $0) < (group.facts[$1].draft.date, $1) }!
+            let fact = group.facts[chosen]
+            let review = groupReviews[chosen]
             let draft = fact.draft
             // A blank line only ever separates items in a section narrative.
             let text = factDescription(fact, note: review.note)
@@ -220,7 +234,7 @@ struct PatientWikiExport {
                 // mapping needs its own profile increment. The coding stays in validations.ndjson.
                 section = draft.kind == .procedure ? "procedures" : draft.kind == .immunization ? "immunizations" : "results"
             }
-            if let note = review.note, !note.isEmpty {
+            for note in groupReviews.compactMap(\.note) where !note.isEmpty {
                 var notes = resource["note"] as? [[String: String]] ?? []
                 notes.append(["text": "Observação do médico: " + note])
                 resource["note"] = notes
@@ -237,7 +251,10 @@ struct PatientWikiExport {
             }
             textBySection[section, default: []].append(text)
             let loinc = ipsSections.first { $0.key == section }!.loinc
-            items.append(PatientIPSDocumentItem(fact: fact, review: review, section: loinc, resource: resourceURL))
+            // Every accepted fact keeps its own validation record and evidence, bound to the one entry.
+            for (member, memberReview) in zip(group.facts, groupReviews) {
+                items.append(PatientIPSDocumentItem(fact: member, review: memberReview, section: loinc, resource: resourceURL))
+            }
         }
         var sections: [[String: Any]] = []
         for (key, loinc, title) in ipsSections {
@@ -274,6 +291,15 @@ struct PatientWikiExport {
         try validateDocument(bundle)
         let data = try JSONSerialization.data(withJSONObject: bundle, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return PatientIPSDocument(data: data, items: items, compositionIdentifier: compositionURL)
+    }
+
+    /// Accepted facts of one subject become one IPS entry: the same kind and normalized label.
+    /// Observations and events (measurements, social history, results, screenings, procedures,
+    /// immunizations) stay separate when their dates differ.
+    static func ipsEntryKey(_ fact: PatientWikiFact) -> String {
+        let draft = fact.draft
+        let subject = draft.kind.rawValue + "|" + PatientSearch.normalize(draft.label)
+        return [.problem, .allergy, .medication].contains(draft.kind) ? subject : subject + "|" + draft.date
     }
 
     /// Local structural checks only. No HL7 validator runs in this repository, so neither profile
