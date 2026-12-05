@@ -63,7 +63,7 @@ struct PatientWikiContext: Sendable {
         let drafts = Set(patient.encounters.filter { $0.finalizationStatus == .draft }.map { $0.metadata.encounterID })
         let provisional = Set(patient.rawAssets.filter { $0.encounterID.map(drafts.contains) == true }.map(\.assetID))
         var exclusions = PatientWikiExclusions()
-        for entry in all where !selected.contains(entry.id) {
+        for entry in all where !selected.contains(entry.id) && !entry.isComplementary {
             if entry.assetID.map(provenance.contains) == true { exclusions.aiProvenance += 1 }
             else if entry.source.hasPrefix("content/notes/drafts/") || entry.assetID.map(provisional.contains) == true {
                 exclusions.drafts += 1

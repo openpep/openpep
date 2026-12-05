@@ -157,11 +157,25 @@ struct ClinicalExportService {
             )
         }
 
+        var complementaryNotes: [ComplementaryNoteSummary] = []
+        if selectedEncounterID == nil {
+            for status in patient.complementaryNotes {
+                guard let note = status.verified else {
+                    throw exportIssue(
+                        "clinical_export.altered_complementary_note",
+                        status.id,
+                        "Uma nota complementar possui alteração detectada e não pode ser exportada."
+                    )
+                }
+                complementaryNotes.append(note)
+            }
+        }
         return ExportPlan(
             scope: scope,
             patient: patient,
             encounters: encounters.sorted { $0.metadata.startedAt < $1.metadata.startedAt },
-            documents: documents.sorted { $0.importedAt < $1.importedAt }
+            documents: documents.sorted { $0.importedAt < $1.importedAt },
+            complementaryNotes: complementaryNotes
         )
     }
 
@@ -201,6 +215,9 @@ struct ClinicalExportService {
             }
             for document in plan.documents {
                 try writeDocument(document, under: stagingURL)
+            }
+            for note in plan.complementaryNotes {
+                try writeComplementaryNote(note, under: stagingURL)
             }
             try write(
                 Data(htmlIndex(for: plan).utf8),
@@ -365,6 +382,21 @@ struct ClinicalExportService {
         }
     }
 
+    private func writeComplementaryNote(_ note: ComplementaryNoteSummary, under root: URL) throws {
+        try requireSafeRegularFile(note.url)
+        let data = try Data(contentsOf: note.url, options: [.mappedIfSafe])
+        guard data == note.persistedData, digest(data) == note.sha256 else {
+            throw exportIssue(
+                "clinical_export.complementary_hash_mismatch",
+                note.metadata.complementaryID,
+                "Uma nota complementar mudou durante a exportação."
+            )
+        }
+        let directory = root.appending(path: "notas-complementares", directoryHint: .isDirectory)
+        try createDirectoryIfNeeded(directory)
+        try write(data, to: directory.appending(path: "\(note.metadata.complementaryID).md", directoryHint: .notDirectory))
+    }
+
     private func writeDocument(_ document: RawAssetSummary, under root: URL) throws {
         try requireSafeRegularFile(document.originalURL)
         let data = try Data(contentsOf: document.originalURL, options: [.mappedIfSafe])
@@ -431,6 +463,22 @@ struct ClinicalExportService {
                 """
             }.joined(separator: "\n")
             sections.append("<ul>\(items)</ul>")
+        }
+
+        if !plan.complementaryNotes.isEmpty {
+            let superseded = ComplementaryNotes.supersededBy(plan.patient.complementaryNotes)
+            sections.append("<h2>Notas complementares</h2>")
+            sections.append(plan.complementaryNotes.map { note in
+                let id = note.metadata.complementaryID
+                let state = superseded[id].map { " Substituída por <code>\(htmlEscape($0))</code>." } ?? ""
+                return """
+                <article>
+                  <h3>\(htmlEscape(note.metadata.kind.label)) de \(htmlEscape(note.metadata.createdAt))</h3>
+                  <p><a href="notas-complementares/\(id).md"><code>\(htmlEscape(id))</code></a>.\(state)</p>
+                  <pre>\(htmlEscape(note.body))</pre>
+                </article>
+                """
+            }.joined(separator: "\n"))
         }
 
         sections.append("""
@@ -626,6 +674,8 @@ private struct ExportPlan: Equatable {
     let patient: PatientSummary
     let encounters: [EncounterSummary]
     let documents: [RawAssetSummary]
+    /// Patient-level records, carried only by a patient export.
+    let complementaryNotes: [ComplementaryNoteSummary]
 }
 
 private func digest(_ data: Data) -> String {

@@ -33,6 +33,8 @@ struct PatientAIContext: Sendable {
         let provisionalAssets = Set(patient.rawAssets.filter { $0.encounterID.map(draftIDs.contains) == true }.map(\.assetID))
         let provenanceAssets = Set(patient.encounters.flatMap { $0.draft.metadata.sourceIDs })
         let entries = all.filter {
+            // Complementary notes reach the model only as corrections, never as [Fn] evidence.
+            !$0.isComplementary &&
             ($0.assetID.map { !provenanceAssets.contains($0) } ?? true) &&
             (includeDrafts || !($0.assetID.map(provisionalAssets.contains) ?? false)) &&
             $0.issue == nil && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -52,7 +54,7 @@ struct PatientAIContext: Sendable {
           + patient.rawAssets.map { ["asset-binding", $0.assetID, $0.encounterID ?? ""] }
           + patient.encounters.map { ["encounter-provenance", $0.metadata.encounterID] + $0.draft.metadata.sourceIDs })
         return PatientAIContext(patient: patient, writingAllowed: writingAllowed, entries: entries,
-            excludedCount: all.count - entries.count,
+            excludedCount: all.count - entries.count - all.filter(\.isComplementary).count,
             fingerprint: digest(fingerprintData), input: input)
     }
 
