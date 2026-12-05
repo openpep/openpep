@@ -204,6 +204,35 @@ test("accepts inert recordings content and rejects recordings as a regular file"
   }
 });
 
+test("tolerates the vault-level wiki without reading it and rejects wiki as a regular file", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "openpep-root-wiki-"));
+  try {
+    const source = await materializeEmptyVault(temporary);
+    const wiki = join(source, "wiki");
+    await mkdir(join(wiki, "conceitos", "problemas"), { recursive: true });
+    await writeFile(join(wiki, "conceitos", "index.md"), "# Conceitos sintéticos\n");
+    await writeFile(join(wiki, "conceitos", "problemas", "snomed-0.md"), "not validated\n");
+    await writeFile(join(wiki, "log.md"), "# Registro sintético\n");
+
+    const valid = await inspectVaultDirectory(source);
+    assert.equal(valid.ok, true);
+    assert.equal(valid.writing_allowed, true);
+    assert.deepEqual(valid.unmanaged_paths, []);
+    assert.ok(!valid.items.some((item) => item.path.startsWith("wiki")));
+
+    await rm(wiki, { recursive: true });
+    await writeFile(wiki, "synthetic invalid root entry\n");
+    const blocked = await inspectVaultDirectory(source);
+    assert.equal(blocked.readable, false);
+    assert.equal(blocked.writing_allowed, false);
+    assert.ok(blocked.items.some((item) =>
+      item.path === "wiki" && item.rule === "filesystem.directory"
+    ));
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test(
   "rejects recovery as a symbolic link",
   { skip: process.platform === "win32" },
