@@ -22,7 +22,7 @@ Um prontuário ambulatorial brasileiro de código aberto, com transcrição, int
 - **Prontuário legível:** notas em Markdown, metadados YAML, anexos locais e visão IPS com fontes e revisão profissional. PDFs, imagens e textos podem ser importados para o paciente.
 - **Agenda e Google Meet:** agenda local e criação de salas do Meet após conectar uma conta Google. Na alfa, a conexão requer importar um JSON OAuth de aplicativo Desktop; as instruções estão nas configurações. A chamada abre no navegador.
 - **Receitas e documentos:** composição e geração local de PDFs, integração com o SNCR para numeração e assinatura com certificado disponível no Mac. Homologação é o padrão do SNCR; produção exige escolha explícita e autorização própria.
-- **Controle dos registros:** rascunhos com salvamento automático, finalização com autenticação do Mac, correções por adendo, exportação, backup e restauração em uma nova pasta.
+- **Controle dos registros:** rascunhos com salvamento automático, finalização com autenticação do Mac, correção da nota final por adendo e da wiki e do IPS por nota complementar, exportação, backup e restauração em uma nova pasta.
 
 ## O prontuário é uma pasta
 
@@ -36,13 +36,13 @@ prontuario/
   patients/pt_<id>/
     patient.yaml                      cadastro
     content/encounters/*.md           consultas
-    content/notes/{drafts,final,addenda}/*.md   notas em Markdown com cabeçalho YAML
+    content/notes/{drafts,final,addenda,complementary}/*.md   notas em Markdown com cabeçalho YAML
     raw/AAAA/MM/asset_<id>.*          PDFs, imagens e textos, com ficha .meta.md (SHA-256 e origem)
     wiki/                             resumo e fatos revisados, derivados das fontes
-    .openpep/audit.ndjson             SHA-256 de cada nota final
+    .openpep/audit.ndjson             SHA-256 de cada nota final, adendo e nota complementar
 ```
 
-As notas, os adendos, os documentos importados e as revisões humanas são a fonte. Índices, o resumo da wiki e o IPS são derivados e podem ser reconstruídos a partir dela. A nota final não é editada: correções entram como adendo.
+As notas, os adendos, as notas complementares, os documentos importados e as revisões humanas são a fonte. Índices, o resumo da wiki e o IPS são derivados e podem ser reconstruídos a partir dela. A nota final não é editada: correções entram como adendo. Erros da wiki e do IPS são corrigidos por nota complementar, registrada no audit log, que a IA segue em cada reconstrução.
 
 Por isso, **qualquer agente de IA com acesso à pasta lê o prontuário diretamente**, como lê qualquer projeto de código. Não precisa de API, integração ou acesso a um banco de dados. Isso facilita resumir, buscar, migrar e auditar, e abre caminho para que a IA prepare documentos na consulta. Também muda o modelo de segurança. Hoje:
 
