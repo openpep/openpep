@@ -58,6 +58,29 @@ import Testing
         #expect(FirstRunSetup.cloudKeys.allSatisfy { !settings.bool(forKey: $0) })
         #expect(settings.string(forKey: AITextSettings.consultationSummaryProviderKey) == "apple")
     }
+    @Test func backgroundWikiIsASeparateSwitchOffForExistingSetups() async throws {
+        let (name, settings) = defaults(); defer { settings.removePersistentDomain(forName: name) }
+        #expect(!FirstRunSetup.cloudKeys.contains(AITextSettings.backgroundWikiKey))
+        // An existing setup (or a key change without the checkbox) keeps it off.
+        try await FirstRunSetup.activateOpenAI(key: "sk-synthetic-onboarding-key-123", defaults: settings,
+            store: store { _, _ in errSecSuccess }, test: { _, _ in })
+        #expect(settings.bool(forKey: AITextSettings.enabledKey))
+        #expect(!AITextSettings.backgroundWikiEnabled(settings))
+        // The checkbox the doctor saw is what is stored.
+        try await FirstRunSetup.activateOpenAI(key: "sk-synthetic-onboarding-key-123", backgroundWiki: true,
+            defaults: settings, store: store { _, _ in errSecSuccess }, test: { _, _ in })
+        #expect(AITextSettings.backgroundWikiEnabled(settings))
+        try await FirstRunSetup.activateOpenAI(key: "sk-synthetic-onboarding-key-123", backgroundWiki: false,
+            defaults: settings, store: store { _, _ in errSecSuccess }, test: { _, _ in })
+        #expect(!AITextSettings.backgroundWikiEnabled(settings))
+        // It never runs with text processing off, and local mode turns it off.
+        settings.set(true, forKey: AITextSettings.backgroundWikiKey)
+        settings.set(false, forKey: AITextSettings.enabledKey)
+        #expect(!AITextSettings.backgroundWikiEnabled(settings))
+        settings.set(true, forKey: AITextSettings.enabledKey)
+        FirstRunSetup.useLocal(defaults: settings)
+        #expect(!settings.bool(forKey: AITextSettings.backgroundWikiKey))
+    }
     @Test func existingSetupIsReportedOnlyWhenAKeyIsStored() {
         let (name, settings) = defaults(); defer { settings.removePersistentDomain(forName: name) }
         func store(_ status: OSStatus) -> IntegrationCredentialStore {

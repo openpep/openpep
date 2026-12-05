@@ -14,7 +14,9 @@ enum FirstRunSetup {
         AITextSettings.assistantRecordsSearchKey, AITextSettings.assistantWebSearchKey, AITextSettings.assistantLiveConsultationKey,
         AITextSettings.consultationSummaryEnabledKey, AITextSettings.liveTranscriptionEnabledKey]
 
-    static func activateOpenAI(key input: String, defaults: UserDefaults = .standard,
+    /// `backgroundWiki` is the checkbox the doctor saw next to the activation; nil leaves the stored
+    /// choice as it is. It stays outside `cloudKeys`, so activating never turns it on by itself.
+    static func activateOpenAI(key input: String, backgroundWiki: Bool? = nil, defaults: UserDefaults = .standard,
         store: IntegrationCredentialStore = .init(),
         test: (String, String) async throws -> Void = { key, model in
             _ = try await OpenAITextService().respond(input: "Responda apenas: conexão funcionando.",
@@ -26,6 +28,7 @@ enum FirstRunSetup {
         try Task.checkCancellation()
         try store.save(Data(key.utf8), account: OpenAIKeyInput.account)
         for setting in cloudKeys { defaults.set(true, forKey: setting) }
+        if let backgroundWiki { defaults.set(backgroundWiki, forKey: AITextSettings.backgroundWikiKey) }
         if defaults.string(forKey: AITextSettings.modelKey) == nil { defaults.set(model, forKey: AITextSettings.modelKey) }
         if defaults.string(forKey: AITextSettings.consultationSummaryModelKey) == nil {
             defaults.set(model, forKey: AITextSettings.consultationSummaryModelKey)
@@ -76,7 +79,7 @@ enum FirstRunSetup {
     static let decisionKeys = [AITextSettings.decisionCodingKey, AITextSettings.decisionJevKey]
 
     static func useLocal(defaults: UserDefaults = .standard) {
-        for setting in cloudKeys + decisionKeys { defaults.set(false, forKey: setting) }
+        for setting in cloudKeys + decisionKeys + [AITextSettings.backgroundWikiKey] { defaults.set(false, forKey: setting) }
         defaults.set(ConsultationTranscriptionMode.appleLive.rawValue, forKey: ConsultationCaptureSettings.transcriptionModeKey)
         defaults.set(ProgressiveSummaryProvider.apple.rawValue, forKey: AITextSettings.consultationSummaryProviderKey)
     }
@@ -185,6 +188,8 @@ struct FirstRunSetupView: View {
     @State private var jevKey = ""
     @State private var jevStored = false
     @State private var decisionMessage: String?
+    /// Shown next to the activation: checked for a first activation, the stored choice when the key changes.
+    @State private var backgroundWiki = true
 
     var body: some View {
         ScrollView {
@@ -226,7 +231,7 @@ struct FirstRunSetupView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Versão alfa pré-operacional", systemImage: "exclamationmark.triangle").font(.headline)
                 Text("Não use com pacientes reais. O OpenPEP não tem liberação clínica, certificação SBIS ou registro sanitário, e as garantias de segurança ainda estão em discussão.")
-                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki. A transcrição envia o áudio da consulta, e a voz do assistente, o áudio de cada comando. Use apenas os dados de demonstração.")
+                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki; com a atualização em segundo plano, salvar um registro também envia. A transcrição envia o áudio da consulta, e a voz do assistente, o áudio de cada comando. Use apenas os dados de demonstração.")
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,6 +275,9 @@ struct FirstRunSetupView: View {
                     .textContentType(.password).disabled(task != nil)
                 Text("Ao ativar, você autoriza o envio de áudio durante a transcrição e de texto para os recursos de IA, incluindo atualização automática da wiki. A API tem cobrança própria. Tudo pode ser ajustado depois em Configurações.")
                     .font(.callout).foregroundStyle(.secondary)
+                Toggle("Atualizar a wiki em segundo plano", isOn: $backgroundWiki).disabled(task != nil)
+                Text("Ao salvar uma nota final, um adendo, uma nota complementar ou um documento importado, o histórico do paciente é enviado à OpenAI para atualizar a wiki, mesmo sem a wiki aberta na tela.")
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Testar chave e ativar IA") { activate() }
                         .buttonStyle(.borderedProminent).disabled(key.isEmpty || task != nil)
@@ -403,6 +411,7 @@ struct FirstRunSetupView: View {
 
     private func load() {
         existingModel = FirstRunSetup.existingOpenAIModel()
+        if existingModel != nil { backgroundWiki = UserDefaults.standard.bool(forKey: AITextSettings.backgroundWikiKey) }
         jevStored = FirstRunSetup.jevKeyStored()
         let profile = DoctorProfileStore.load()
         fullName = profile.fullName; registration = profile.registration; specialty = profile.specialty
@@ -414,7 +423,7 @@ struct FirstRunSetupView: View {
         task = Task { @MainActor in
             defer { task = nil }
             do {
-                try await FirstRunSetup.activateOpenAI(key: key)
+                try await FirstRunSetup.activateOpenAI(key: key, backgroundWiki: backgroundWiki)
                 key = ""; reconfigures = false
                 existingModel = FirstRunSetup.existingOpenAIModel()
                 openAIMessage = "Conexão funcionando. IA ativada."

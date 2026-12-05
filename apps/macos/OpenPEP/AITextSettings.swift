@@ -26,6 +26,13 @@ enum AITextSettings {
         defaults.object(forKey: assistantLiveConsultationKey) as? Bool ?? true
     }
     static let autoWikiKey = "openpep.ai.openai.auto-wiki"
+    /// Updates the wiki after a final note, addendum, complementary note or imported document is
+    /// saved, without the wiki screen open. A separate consent: off unless the doctor turns it on,
+    /// and it never runs with text processing off.
+    static let backgroundWikiKey = "openpep.ai.openai.background-wiki"
+    static func backgroundWikiEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledKey) && defaults.bool(forKey: backgroundWikiKey)
+    }
     static let modelKey = "openpep.ai.openai.text-model"
     static let defaultModel = "gpt-6.2-sol-healthcare"
     static let consultationSummaryEnabledKey = "openpep.ai.openai.consultation-summary-enabled"
