@@ -446,7 +446,9 @@ struct PatientIPSFactEditor: View {
                                 Text(entry.title + " · " + entry.displayDate).font(.caption).foregroundStyle(.secondary)
                             }
                             if let terminology = target.fact?.terminology {
-                                Text("Termo associado: " + terminology.display).font(.caption).foregroundStyle(.secondary)
+                                Text("Termo associado: " + terminology.display
+                                     + (terminology.probability.map { " · escolhido por modelo de decisão, probabilidade \(Int(($0 * 100).rounded()))%" } ?? ""))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }

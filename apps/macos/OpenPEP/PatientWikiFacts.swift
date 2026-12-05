@@ -90,8 +90,16 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
     var id: String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        // A decision coding varies between runs and providers; it must not change which assertion
+        // a review refers to. Exact codings stay in the identity, so existing IDs do not change.
+        var identity = self
+        identity.terminology = identityTerminology
         // All members are bounded values with a total Codable representation.
-        return PatientAIContext.digest((try? encoder.encode(self)) ?? Data())
+        return PatientAIContext.digest((try? encoder.encode(identity)) ?? Data())
+    }
+
+    var identityTerminology: PatientIPSCoding? {
+        terminology?.mapping.hasPrefix("decision/") == true ? nil : terminology
     }
 
     var value: Double? { Double(draft.value) }
@@ -139,7 +147,9 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
         return normalized
     }
 
+    /// `codings` are decision-model codings by label, used only where the exact match finds nothing.
     static func bind(_ drafts: [PatientWikiFactDraft], to context: PatientWikiContext,
+                     codings: [String: PatientIPSCoding] = [:],
                      diagnostic: ((PatientWikiFactBindingDiagnostic) -> Void)? = nil) throws -> [Self] {
         guard drafts.count <= 100 else {
             diagnostic?(.init(code: .tooManyFacts, factIndex: nil))
@@ -228,7 +238,14 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
                     }
                 }
             }
-            if draft.ips != nil { fact.terminology = PatientIPSTerminology.bundled?.match(label: draft.label, kind: draft.kind) }
+            if draft.ips != nil {
+                fact.terminology = PatientIPSTerminology.bundled?.match(label: draft.label, kind: draft.kind)
+                    ?? codings[draft.label]
+                if let coding = fact.terminology {
+                    do { try PatientIPSTerminology.validate(coding, label: draft.label, kind: draft.kind) }
+                    catch { fact.terminology = nil }
+                }
+            }
             facts.append(fact)
         }
         var seenIDs = Set<String>()
@@ -245,6 +262,7 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
     static func bindPartially(
         _ drafts: [PatientWikiFactDraft],
         to context: PatientWikiContext,
+        codings: [String: PatientIPSCoding] = [:],
         diagnostic: ((PatientWikiFactBindingDiagnostic) -> Void)? = nil
     ) throws -> PatientWikiFactBindingResult {
         guard drafts.count <= 100 else {
@@ -258,7 +276,7 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
         for (factIndex, draft) in drafts.enumerated() {
             var localDiagnostic: PatientWikiFactBindingDiagnostic?
             do {
-                let bound = try bind([draft], to: context,
+                let bound = try bind([draft], to: context, codings: codings,
                     diagnostic: { localDiagnostic = $0 })
                 guard let fact = bound.first else {
                     omittedCount += 1

@@ -417,6 +417,24 @@ struct PatientWikiView: View {
                             ?? Self.safeErrorCode(error))
                     throw error
                 }
+                // Optional: labels the exact matcher cannot code go to the decision model. A failure
+                // leaves them textual and never blocks the wiki.
+                var codings: [String: PatientIPSCoding] = [:]
+                let uncoded = generation.facts.filter {
+                    $0.ips != nil && PatientIPSTerminology.bundled?.match(label: $0.label, kind: $0.kind) == nil
+                }.map { SNOMEDDecisionCoder.Item(label: $0.label, kind: $0.kind) }
+                if !uncoded.isEmpty, AITextSettings.decisionProvider() != nil {
+                    do {
+                        codings = try await AITextSettings.configuredSNOMEDCodings(uncoded)
+                        Self.logAttempt(attemptID, phase: "coding", started: attemptStarted,
+                            diagnostic: "coded.\(codings.count).of.\(uncoded.count)")
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        Self.logAttempt(attemptID, phase: "coding", started: attemptStarted,
+                            diagnostic: "skipped." + Self.safeErrorCode(error))
+                    }
+                }
                 let current = try await Task.detached {
                     try PatientWikiContext.load(context: context, corrections: correctionText)
                 }.value
@@ -427,7 +445,7 @@ struct PatientWikiView: View {
                 let proposals: [PatientWikiFact]
                 do {
                     let binding = try PatientWikiFact.bindPartially(generation.facts, to: captured,
-                        diagnostic: { factDiagnostic = $0 })
+                        codings: codings, diagnostic: { factDiagnostic = $0 })
                     proposals = binding.facts
                     omittedFactCount = binding.omittedCount
                     Self.logAttempt(attemptID, phase: "bind", started: attemptStarted,
@@ -541,7 +559,11 @@ struct PatientWikiView: View {
             case .transcriptionDisabled: "transcription_disabled"
             case .missingKey: "missing_key"
             case .changed: "settings_changed"
+            case .decisionDisabled: "decision_disabled"
+            case .missingJevKey: "missing_jev_key"
             }
+        case let issue as DecisionIssue:
+            "decision." + String(describing: issue)
         case let issue as PatientAIIssue:
             switch issue {
             case .patientUnavailable: "patient_unavailable"
