@@ -170,12 +170,26 @@ struct ClinicalExportService {
                 complementaryNotes.append(note)
             }
         }
+        var ips: PatientIPSPublication?
+        if selectedEncounterID == nil {
+            switch patient.ips {
+            case .none: ips = nil
+            case let .published(publication): ips = publication
+            case .altered:
+                throw exportIssue(
+                    "clinical_export.altered_ips",
+                    patientID,
+                    "O IPS publicado possui alteração detectada e não pode ser exportado."
+                )
+            }
+        }
         return ExportPlan(
             scope: scope,
             patient: patient,
             encounters: encounters.sorted { $0.metadata.startedAt < $1.metadata.startedAt },
             documents: documents.sorted { $0.importedAt < $1.importedAt },
-            complementaryNotes: complementaryNotes
+            complementaryNotes: complementaryNotes,
+            ips: ips
         )
     }
 
@@ -218,6 +232,9 @@ struct ClinicalExportService {
             }
             for note in plan.complementaryNotes {
                 try writeComplementaryNote(note, under: stagingURL)
+            }
+            if let ips = plan.ips {
+                try writeIPS(ips, patient: plan.patient, under: stagingURL)
             }
             try write(
                 Data(htmlIndex(for: plan).utf8),
@@ -397,6 +414,28 @@ struct ClinicalExportService {
         try write(data, to: directory.appending(path: "\(note.metadata.complementaryID).md", directoryHint: .notDirectory))
     }
 
+    /// Every published version and the validations log, checked against the log right before copying.
+    private func writeIPS(_ ips: PatientIPSPublication, patient: PatientSummary, under root: URL) throws {
+        guard PatientIPSInspector(fileManager: fileManager).status(patientURL: patient.url) == .published(ips) else {
+            throw exportIssue(
+                "clinical_export.ips_changed",
+                patient.patientID,
+                "O IPS publicado mudou durante a exportação."
+            )
+        }
+        let versions = root.appending(path: "ips/versions", directoryHint: .isDirectory)
+        try createDirectoryIfNeeded(versions)
+        for number in 1...ips.version {
+            let name = PatientIPSArtifact.fileName(number)
+            let source = patient.url.appending(path: "\(PatientIPSArtifact.versionsDirectory)/\(name)")
+            try requireSafeRegularFile(source)
+            try write(Data(contentsOf: source), to: versions.appending(path: name, directoryHint: .notDirectory))
+        }
+        let log = patient.url.appending(path: PatientIPSArtifact.validationsPath)
+        try requireSafeRegularFile(log)
+        try write(Data(contentsOf: log), to: root.appending(path: "ips/validations.ndjson", directoryHint: .notDirectory))
+    }
+
     private func writeDocument(_ document: RawAssetSummary, under root: URL) throws {
         try requireSafeRegularFile(document.originalURL)
         let data = try Data(contentsOf: document.originalURL, options: [.mappedIfSafe])
@@ -479,6 +518,15 @@ struct ClinicalExportService {
                 </article>
                 """
             }.joined(separator: "\n"))
+        }
+
+        if let ips = plan.ips {
+            sections.append("""
+            <h2>IPS publicado</h2>
+            <p>Versão \(ips.version), publicada em \(htmlEscape(ips.publishedAt)) por \(htmlEscape(ips.publishedBy)). \
+            As versões ficam em <a href="ips/versions/\(PatientIPSArtifact.fileName(ips.version))"><code>ips/versions</code></a> \
+            e as validações em <code>ips/validations.ndjson</code>.</p>
+            """)
         }
 
         sections.append("""
@@ -676,6 +724,7 @@ private struct ExportPlan: Equatable {
     let documents: [RawAssetSummary]
     /// Patient-level records, carried only by a patient export.
     let complementaryNotes: [ComplementaryNoteSummary]
+    let ips: PatientIPSPublication?
 }
 
 private func digest(_ data: Data) -> String {

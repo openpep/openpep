@@ -256,6 +256,84 @@ struct PatientIPSArtifactTests {
         }
     }
 
+    @Test("publishing from disk, exporting the stored version as is, and refusing a destination in the vault")
+    func publishesAndExportsFromDisk() throws {
+        try withPublishingVault { vault, history, setup in
+            let store = PatientWikiStore()
+            try store.saveReviews(setup.reviews([0, 1]).records, for: setup.context.patient, expectedData: nil,
+                                  validateSources: {})
+            let parent = vault.url.deletingLastPathComponent()
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try PatientIPSActions.exportLatest(historyContext: history, to: parent)
+            }
+            let publication = try PatientIPSActions.publish(historyContext: history, author: author,
+                                                            at: fixedDate.addingTimeInterval(600))
+            #expect(publication.version == 1 && publication.items.count == 2)
+            let exported = try PatientIPSActions.exportLatest(historyContext: history, to: parent)
+            #expect(try Data(contentsOf: exported.appending(path: "ips.json")) == publication.data)
+            let readme = try String(contentsOf: exported.appending(path: "LEIA-ME.txt"), encoding: .utf8)
+            #expect(readme.contains("não foi verificada por validador oficial"))
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try PatientIPSActions.exportLatest(historyContext: history, to: vault.url.appending(path: "patients"))
+            }
+            // Nothing changed since: a second publication would be identical in content.
+            let context = try PatientWikiContext.load(context: history, corrections: "")
+            #expect(!PatientIPSArtifact.hasUnpublishedChanges(publication, context: context,
+                                                              reviews: try store.loadReviews(for: context.patient).0))
+        }
+    }
+
+    @Test("patient export, verified backup and restore carry ips/; an altered IPS blocks both; trash keeps it")
+    func exportBackupAndTrashCarryIPS() throws {
+        try withPublishingVault { vault, _, setup in
+            let publication = try PatientIPSPublisher().publish(context: setup.context, reviews: setup.reviews([0]),
+                summary: setup.summary, author: author, publishedAt: fixedDate)
+            let patientID = setup.context.patient.patientID
+            let parent = vault.url.deletingLastPathComponent()
+            let exported = try ClinicalExportService().export(scope: .patient(patientID: patientID),
+                from: vault.url, to: parent.appending(path: "exportacao"))
+            #expect(try Data(contentsOf: exported.directoryURL.appending(path: "ips/versions/v0001.json")) == publication.data)
+            #expect(try Data(contentsOf: exported.directoryURL.appending(path: "ips/validations.ndjson"))
+                    == Data(contentsOf: setup.patientURL.appending(path: "ips/validations.ndjson")))
+            let index = try String(contentsOf: exported.directoryURL.appending(path: "index.html"), encoding: .utf8)
+            #expect(index.contains("IPS publicado") && index.contains("Versão 1"))
+
+            let backup = try VaultBackupService().create(from: vault.url, to: parent.appending(path: "backup"))
+            let restored = try VaultBackupService().restore(from: backup.packageURL, to: parent.appending(path: "restaurado"))
+            let restoredPatient = try #require(try VaultReader().open(restored.vaultURL).patients.first)
+            #expect(restoredPatient.ips.publication?.data == publication.data)
+            #expect(restoredPatient.ips.publication?.version == 1)
+
+            // Removing an empty draft leaves the published IPS as it was.
+            let opened = try VaultReader().open(vault.url)
+            let draft = try ClinicalDraftCreator().create(in: try #require(opened.patients.first),
+                identity: ClinicalDraftCreationIdentity(encounterID: "enc_0198f5d1-0000-7000-8000-000000000002",
+                    noteID: "note_0198f5d3-0000-7000-8000-000000000002", syntheticActorID: "usr_0198f4a0-0000-7000-8000-000000000002"),
+                startedAt: fixedDate.addingTimeInterval(900))
+            let reopened = try VaultReader().open(vault.url)
+            let current = try #require(reopened.patients.first)
+            let encounter = try #require(current.encounters.first { $0.metadata.encounterID == draft.metadata.encounterID })
+            _ = try DraftTrashService().discard(in: reopened, patient: current, encounter: encounter,
+                expectedData: Data(contentsOf: encounter.url), at: fixedDate.addingTimeInterval(960))
+            #expect(try #require(try VaultReader().open(vault.url).patients.first).ips == .published(publication))
+
+            try Data("{}".utf8).write(to: publication.url)
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try ClinicalExportService().export(scope: .patient(patientID: patientID),
+                    from: vault.url, to: parent.appending(path: "exportacao-2"))
+            }
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try VaultBackupService().create(from: vault.url, to: parent.appending(path: "backup-2"))
+            }
+            // One consultation's export does not carry patient-level records.
+            #expect(throws: Never.self) {
+                _ = try ClinicalExportService().export(scope: .encounter(patientID: patientID,
+                    encounterID: "enc_0198f5d1-0000-7000-8000-000000000001"),
+                    from: vault.url, to: parent.appending(path: "exportacao-consulta"))
+            }
+        }
+    }
+
     // MARK: - Fixture
 
     struct Setup {
