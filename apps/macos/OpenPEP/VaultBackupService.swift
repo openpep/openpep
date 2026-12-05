@@ -412,6 +412,13 @@ struct VaultBackupService {
                     "Uma nota complementar possui alteração detectada e não pode integrar um backup verificado."
                 )
             }
+            if case .altered = patient.ips {
+                throw backupIssue(
+                    "backup.altered_ips",
+                    patient.patientID,
+                    "O IPS publicado possui alteração detectada e não pode integrar um backup verificado."
+                )
+            }
             for encounter in patient.encounters {
                 if case .altered = encounter.finalizationStatus {
                     throw backupIssue(

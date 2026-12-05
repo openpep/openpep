@@ -197,7 +197,7 @@ struct PatientIPSInspector {
 
     func status(patientURL: URL) -> PatientIPSArtifactStatus {
         do {
-            return try inspect(patientURL: patientURL)
+            return try inspect(patientURL: patientURL).last.map(PatientIPSArtifactStatus.published) ?? .none
         } catch let issue as VaultValidationIssue {
             return .altered(issue.message)
         } catch {
@@ -205,9 +205,14 @@ struct PatientIPSInspector {
         }
     }
 
-    private func inspect(patientURL: URL) throws -> PatientIPSArtifactStatus {
+    /// Every verified version, oldest first; empty when there is none or the IPS is altered.
+    func publications(patientURL: URL) -> [PatientIPSPublication] {
+        (try? inspect(patientURL: patientURL)) ?? []
+    }
+
+    private func inspect(patientURL: URL) throws -> [PatientIPSPublication] {
         let ipsURL = patientURL.appending(path: PatientIPSArtifact.directory, directoryHint: .isDirectory)
-        guard fileManager.entryExists(ipsURL) else { return .none }
+        guard fileManager.entryExists(ipsURL) else { return [] }
         try requireDirectory(ipsURL)
         let names = Set(try managedDirectoryEntries(in: ipsURL, fileManager: fileManager).map(\.lastPathComponent))
         guard names.isSubset(of: ["versions", "validations.ndjson"]) else {
@@ -290,7 +295,7 @@ struct PatientIPSInspector {
         guard files == Set(publications.map { $0.url.lastPathComponent }) else {
             throw ipsIssue("ips.unrecorded_version", PatientIPSArtifact.versionsDirectory, "Há uma versão do IPS sem registro de publicação.")
         }
-        return publications.last.map(PatientIPSArtifactStatus.published) ?? .none
+        return publications
     }
 
     private struct BundleHeader {
@@ -517,6 +522,76 @@ struct PatientIPSPublisher {
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
             throw ipsIssue("filesystem.regular_file", url.lastPathComponent, "Era esperado um arquivo regular sem link simbólico.")
         }
+    }
+}
+
+/// The two IPS actions of the app, run against freshly loaded files. The caller authenticated
+/// the device owner before `publish`.
+enum PatientIPSActions {
+    static func publish(historyContext: PatientHistoryContext, author: String,
+                        at date: Date = Date()) throws -> PatientIPSPublication {
+        let granted = historyContext.authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { historyContext.authorizationURL.stopAccessingSecurityScopedResource() } }
+        let store = PatientWikiStore()
+        func load() throws -> (PatientWikiContext, PatientWikiSnapshot) {
+            let vault = try VaultReader().open(historyContext.vaultURL)
+            guard let patient = vault.patients.first(where: { $0.patientID == historyContext.patientID }) else {
+                throw PatientAIIssue.patientUnavailable
+            }
+            let saved = try store.load(for: patient)
+            let context = try PatientWikiContext.load(context: historyContext, corrections: saved.corrections?.markdown ?? "")
+            return (context, saved)
+        }
+        let (context, saved) = try load()
+        let (reviews, bytes) = try store.loadReviews(for: context.patient)
+        return try PatientIPSPublisher().publish(context: context, reviews: reviews, summary: saved.summary,
+                                                 author: author, publishedAt: date) {
+            let (latest, _) = try load()
+            guard latest.fingerprint == context.fingerprint,
+                  try store.loadReviews(for: latest.patient).1 == bytes else { throw PatientAIIssue.changed }
+        }
+    }
+
+    /// Copies the latest stored version as is; nothing is rebuilt.
+    static func exportLatest(historyContext: PatientHistoryContext, to parent: URL) throws -> URL {
+        let granted = historyContext.authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { historyContext.authorizationURL.stopAccessingSecurityScopedResource() } }
+        let vault = try VaultReader().open(historyContext.vaultURL)
+        guard let patient = vault.patients.first(where: { $0.patientID == historyContext.patientID }) else {
+            throw PatientAIIssue.patientUnavailable
+        }
+        switch patient.ips {
+        case let .published(latest): return try export(latest, patient: patient, vaultURL: historyContext.vaultURL, to: parent)
+        case .none: throw ipsIssue("ips.not_published", patient.patientID, "Ainda não há IPS publicado para exportar.")
+        case .altered: throw ipsIssue("ips.altered", patient.patientID, "O IPS publicado possui alteração detectada e não pode ser exportado.")
+        }
+    }
+
+    /// Copies one stored version as is, after checking it still matches the log.
+    static func export(_ publication: PatientIPSPublication, patient: PatientSummary, vaultURL: URL,
+                       to parent: URL) throws -> URL {
+        let vaultPath = vaultURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let parentPath = parent.resolvingSymlinksInPath().standardizedFileURL.path
+        guard parentPath != vaultPath, !parentPath.hasPrefix(vaultPath + "/") else {
+            throw ipsIssue("ips.export_destination", parent.path, "Escolha uma pasta fora do cofre clínico para exportar.")
+        }
+        let readme = """
+            IPS versão \(publication.version), publicado em \(publication.publishedAt) por \(publication.publishedBy).
+            Documento FHIR R4 (Bundle do tipo document) montado segundo o IPS 2.0.1, copiado sem alteração do prontuário.
+            A conformidade com os perfis HL7 não foi verificada por validador oficial.
+            Dados ausentes não são negativos clínicos. Textos sem códigos permanecem textuais.
+            Não constitui integração validada com RNDS ou outro receptor.
+            Assinatura digital ICP-Brasil não está disponível nesta versão.
+
+            """
+        let destination = parent.appending(path: "OpenPEP-IPS-v\(publication.version)-" + UUID().uuidString.lowercased())
+        try PatientWikiExport.write(["ips.json": publication.data, "LEIA-ME.txt": Data(readme.utf8)], to: destination) {
+            guard let current = try? Data(contentsOf: publication.url), current == publication.data,
+                  case .published = PatientIPSInspector().status(patientURL: patient.url) else {
+                throw PatientAIIssue.changed
+            }
+        }
+        return destination
     }
 }
 
