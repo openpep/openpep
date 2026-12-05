@@ -193,7 +193,7 @@ struct PatientWikiGeneration: Decodable, Sendable {
 
     static func decode(_ text: String, sourceCount: Int,
                        diagnostic: ((PatientWikiGenerationDiagnostic) -> Void)? = nil) throws -> Self {
-        guard text.utf8.count <= 1_048_576 else {
+        guard text.utf8.count <= OpenAITextService.Limits.patientWiki.responseBytes else {
             try reject(.init(code: .responseTooLarge), diagnostic: diagnostic)
         }
 
