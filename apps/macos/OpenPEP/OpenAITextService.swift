@@ -24,6 +24,7 @@ enum OpenAITextResponseFormat: Sendable {
     case assistantIntent
     case diagnosisSuggestions
     case recordsAnswer
+    case snomedSearchTerms
 }
 
 enum OpenAITextIssue: Error, LocalizedError, Equatable, Sendable {
@@ -342,6 +343,8 @@ struct OpenAITextService: Sendable {
                 format = .diagnosisSuggestions
             case .recordsAnswer:
                 format = .recordsAnswer
+            case .snomedSearchTerms:
+                format = .snomedSearchTerms
             }
         }
     }
@@ -363,6 +366,13 @@ struct OpenAITextService: Sendable {
                              "sources": .array(items: .string(enumValues: nil), maxItems: 50)
                          ], required: ["patient", "text", "sources"])), maxItems: 300)],
             required: ["summary", "rows"]))
+
+        static let snomedSearchTerms = JSONSchemaFormat(name: "snomed_search_terms", schema: ObjectSchema(
+            properties: ["items": .array(items: .object(ObjectSchema(properties: [
+                "index": .string(enumValues: nil),
+                "terms": .array(items: .string(enumValues: nil), maxItems: 3)
+            ], required: ["index", "terms"])), maxItems: 400)],
+            required: ["items"]))
 
         static let diagnosisSuggestions = JSONSchemaFormat(name: "diagnosis_suggestions", schema: ObjectSchema(
             properties: ["diagnoses": .array(items: .object(ObjectSchema(
