@@ -162,7 +162,7 @@ struct ClinicalFinalizer {
                 finalizedAt: finalizedAt
             )
         }
-        PatientClinicalChange.post(for: patient)
+        PatientClinicalChange.post(for: patient, sourceWrite: true)
         return finalized
     }
 
@@ -429,7 +429,7 @@ struct ClinicalAddendumWriter {
         if let coordinationError { throw coordinationError }
         guard let result else { throw finalIssue("filesystem.coordination", patient.url.path, "A escrita coordenada não foi concluída.") }
         let saved = try result.get()
-        PatientClinicalChange.post(for: patient)
+        PatientClinicalChange.post(for: patient, sourceWrite: true)
         return saved
     }
 
@@ -604,7 +604,7 @@ struct ClinicalComplementaryNoteWriter {
         if let coordinationError { throw coordinationError }
         guard let result else { throw finalIssue("filesystem.coordination", patient.url.path, "A escrita coordenada não foi concluída.") }
         let saved = try result.get()
-        PatientClinicalChange.post(for: patient)
+        PatientClinicalChange.post(for: patient, sourceWrite: true)
         return saved
     }
 
