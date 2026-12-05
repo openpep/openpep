@@ -756,6 +756,8 @@ async function inspectComplementaryNotes(
     .sort((left, right) => left.name.localeCompare(right.name));
   for (const entry of entries) {
     const path = `${relativeDirectory}/${entry.name}`;
+    // Same rule as the app: a regular Finder .DS_Store is ignored; any other stray is an error.
+    if (entry.name === ".DS_Store" && entry.isFile()) continue;
     if (!entry.isFile()) {
       items.push(item(
         "artifact",
