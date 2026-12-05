@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openpep.org/schemas/v1/clinical-complementary-note.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "OpenPEP clinical complementary note",
+  "type": "object",
+  "required": [
+    "schema",
+    "complementary_id",
+    "patient_id",
+    "author_id",
+    "created_at",
+    "kind",
+    "x_actor_assurance"
+  ],
+  "properties": {
+    "schema": { "const": "openpep/clinical-complementary-note@1" },
+    "complementary_id": {
+      "type": "string",
+      "pattern": "^cpl_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "patient_id": {
+      "type": "string",
+      "pattern": "^pt_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "author_id": {
+      "type": "string",
+      "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "kind": { "enum": ["correcao", "rejeicao", "informacao"] },
+    "refers_to": {
+      "type": "string",
+      "pattern": "^(?:enc|note|asset|add)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^cpl_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "x_actor_assurance": { "const": "local_device_owner_authentication" }
+  },
+  "additionalProperties": false
+}
