@@ -33,6 +33,8 @@ prontuario/
   vault.yaml                          identidade e versão do prontuário
   appointments/AAAA/MM/*.yaml         agenda
   recordings/                         áudios das consultas
+  wiki/conceitos/<tipo>/*.md          conceitos com os pacientes que os têm na wiki, calculados pelo app
+  wiki/log.md                         registro de cada reconstrução dos conceitos
   patients/pt_<id>/
     patient.yaml                      cadastro
     content/encounters/*.md           consultas
