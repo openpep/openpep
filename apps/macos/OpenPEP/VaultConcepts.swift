@@ -111,13 +111,43 @@ struct VaultConceptCoding: Codable, Equatable, Sendable {
     let display: String
 }
 
-/// Front matter of a concept page. The backlinks are computed by code, never by a model.
+/// Front matter of a concept page. The backlinks are computed by code, never by a model; the
+/// optional synthesis is model text the professional asked for, kept apart with what it read.
 struct VaultConceptHeader: Codable, Equatable, Sendable {
     var schema = VaultConceptBuilder.pageSchema
     let kind: VaultConceptKind
     let title: String
     let coding: VaultConceptCoding?
     let backlinks: [VaultConceptBacklink]
+    var synthesis: VaultConceptSynthesis? = nil
+}
+
+/// A patient page read by a synthesis: its label in the text, where it is and the SHA-256 of its file.
+struct VaultConceptSynthesisSource: Codable, Equatable, Sendable {
+    let label: String
+    let patientID: String
+    let page: String
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case label, page, sha256
+        case patientID = "patient_id"
+    }
+}
+
+/// Model text about a concept across the linked patients, written only when the professional asks.
+struct VaultConceptSynthesis: Codable, Equatable, Sendable {
+    let text: String
+    let model: String
+    let promptVersion: String
+    let generatedAt: String
+    let sources: [VaultConceptSynthesisSource]
+
+    enum CodingKeys: String, CodingKey {
+        case text, model, sources
+        case promptVersion = "prompt_version"
+        case generatedAt = "generated_at"
+    }
 }
 
 struct VaultConceptIndexEntry: Codable, Equatable, Sendable {
@@ -149,8 +179,10 @@ enum VaultConceptBuilder {
         }
     }
 
-    /// Files relative to wiki/conceitos/. Empty when no patient has a multi-page wiki.
-    static func build(_ patients: [VaultConceptPatient]) -> [String: Data] {
+    /// Files relative to wiki/conceitos/. Empty when no patient has a multi-page wiki. A synthesis
+    /// already on a concept page is carried over while the concept exists.
+    static func build(_ patients: [VaultConceptPatient],
+                      syntheses: [String: VaultConceptSynthesis] = [:]) -> [String: Data] {
         guard !patients.isEmpty else { return [:] }
         var grouped: [VaultConceptKey: [(patient: VaultConceptPatient, fact: PatientWikiFact)]] = [:]
         for patient in patients {
@@ -163,7 +195,8 @@ enum VaultConceptBuilder {
         var entries: [VaultConceptIndexEntry] = []
         let names = names(patients)
         for (key, members) in grouped {
-            let header = header(for: key, members: members)
+            var header = header(for: key, members: members)
+            header.synthesis = syntheses[key.path]
             files[key.path] = encode(header, markdown: markdown(header, names: names))
             entries.append(VaultConceptIndexEntry(kind: key.kind, path: key.path, title: header.title,
                                                   patients: header.backlinks.count))
@@ -236,7 +269,40 @@ enum VaultConceptBuilder {
                 + link.labels.map(linkText).joined(separator: "; ")
                 + " · última data: \(link.latestDate.map(displayDate) ?? "não informada")")
         }
+        if let synthesis = header.synthesis {
+            lines += ["", "## Síntese da IA", "",
+                      "Escrita pela IA a pedido do profissional, a partir das páginas dos pacientes listadas abaixo; "
+                        + "o aplicativo não a revisa. A lista de pacientes acima é calculada pelo código.", "",
+                      "- Modelo: \(clean(synthesis.model)) · prompt \(clean(synthesis.promptVersion))"
+                        + " · \(clean(synthesis.generatedAt))", ""]
+            lines += sanitizedSynthesis(synthesis.text).components(separatedBy: "\n")
+            lines += ["", "Páginas lidas:"]
+            lines += synthesis.sources.map { source in
+                let name = names[source.patientID] ?? source.patientID
+                return "- \(source.label) · [\(linkText(name))](../../../patients/\(source.patientID)/wiki/\(source.page))"
+                    + " · sha256 \(source.sha256)"
+            }
+        }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The synthesis as plain paragraphs and lists: no headings, so it never reads as a section the
+    /// app wrote; no control characters; at most one blank line in a row.
+    static func sanitizedSynthesis(_ text: String) -> String {
+        var lines: [String] = []
+        let normalized = text.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        for raw in normalized.components(separatedBy: "\n") {
+            var line = String(String.UnicodeScalarView(raw.unicodeScalars.filter {
+                !CharacterSet.controlCharacters.contains($0) || $0 == "\t"
+            })).trimmingCharacters(in: .whitespaces)
+            while line.hasPrefix("#") { line.removeFirst() }
+            line = line.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty && (lines.last?.isEmpty ?? true) { continue }
+            lines.append(line)
+        }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        return lines.joined(separator: "\n")
     }
 
     /// From wiki/conceitos/<kind>/<page>.md to patients/<id>/wiki/<page>.

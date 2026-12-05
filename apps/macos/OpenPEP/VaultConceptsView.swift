@@ -41,11 +41,17 @@ struct VaultConceptListView: View {
 }
 
 /// One concept page: its code and the patients whose wikis mention it, each one opening the
-/// matching page of that patient's wiki.
+/// matching page of that patient's wiki, and the AI synthesis kept apart when there is one.
 struct VaultConceptPageView: View {
     let page: VaultConceptPage
     /// Display names by patient id, from the open vault.
     let names: [String: String]
+    /// Why the synthesis no longer matches the patient pages; empty when it does.
+    var outdated: [String] = []
+    var canWriteSynthesis = false
+    var writingSynthesis = false
+    var synthesisIssue: String? = nil
+    var onWriteSynthesis: () -> Void = {}
     let onOpenPatient: (_ patientID: String, _ page: String) -> Void
 
     private var backlinks: [VaultConceptBacklink] {
@@ -79,7 +85,52 @@ struct VaultConceptPageView: View {
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
+            synthesisView
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var synthesisView: some View {
+        Divider().padding(.vertical, 4)
+        Text("Síntese da IA").font(.headline)
+        if let synthesis = page.header.synthesis {
+            Text("Escrita pela IA a pedido do profissional · \(PatientWikiView.displayDate(synthesis.generatedAt)) · "
+                 + "\(synthesis.model). O aplicativo não a revisa.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !outdated.isEmpty {
+                Label("Desatualizada: " + outdated.joined(separator: "; ") + ".", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(PatientWikiPagesView.blocks(synthesis.text).enumerated()), id: \.offset) { _, block in
+                    switch block {
+                    case let .heading(_, text), let .paragraph(text):
+                        Text(PatientWikiInlineText.parsed(text))
+                    case let .item(text):
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("•").foregroundStyle(.secondary)
+                            Text(PatientWikiInlineText.parsed(text))
+                        }
+                    }
+                }
+            }
+            .textSelection(.enabled)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+            Text("Páginas lidas: " + synthesis.sources.map { "\($0.label) \(names[$0.patientID] ?? $0.patientID)" }
+                .joined(separator: "; "))
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Text("Opcional: a IA escreve o que é comum entre esses pacientes e o que fica em aberto, citando as páginas.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        HStack {
+            Button(page.header.synthesis == nil ? "Escrever síntese" : "Reescrever síntese", systemImage: "sparkles",
+                   action: onWriteSynthesis)
+                .disabled(!canWriteSynthesis || writingSynthesis)
+            if writingSynthesis { ProgressView("Escrevendo síntese…").controlSize(.small) }
+        }
+        if let synthesisIssue { Text(synthesisIssue).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
     }
 }
