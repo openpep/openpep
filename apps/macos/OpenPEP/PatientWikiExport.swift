@@ -12,7 +12,8 @@ struct PatientWikiExport {
         guard summary.sourceFingerprint == context.fingerprint else { throw PatientAIIssue.changed }
         var files: [String: Data] = [:]
         var sources: [[String: String]] = []
-        var markdown = summary.markdown
+        // The export carries summary.md alone: links to the other wiki pages keep only their text.
+        var markdown = PatientWikiMarkdown.plainLinks(summary.markdown)
         for (index, source) in summary.sources.enumerated() {
             guard let entry = context.entries.first(where: {
                 $0.id == source.id && $0.source == source.path && PatientAIContext.digest(Data($0.text.utf8)) == source.sha256

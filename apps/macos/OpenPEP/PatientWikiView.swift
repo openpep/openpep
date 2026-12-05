@@ -35,6 +35,7 @@ struct PatientWikiView: View {
     @State private var noteIssue: String?
     @Environment(\.authenticateDeviceOwner) private var authenticate
     @State private var showingCoverage = false
+    @State private var lint: [PatientWikiLintFinding]?
     @State private var editingIPS = false
 
     private static let wikiLogger = Logger(subsystem: "org.openpep.OpenPEP", category: "PatientWiki")
@@ -104,9 +105,17 @@ struct PatientWikiView: View {
                         onEditingChange: { editingIPS = $0 })
                 }
                 if let summary = saved?.summary {
-                    DisclosureGroup("Narrativa e fontes") {
-                        PatientWikiSummaryView(summary: summary, sourceEntries: sourceEntries(for: summary),
-                            onOpenSource: { sourcePreview = $0 })
+                    if let pages = saved?.pages {
+                        DisclosureGroup("Wiki e fontes") {
+                            PatientWikiPagesView(pages: pages, sourceEntries: sourceEntries(for: summary),
+                                findings: lint, onOpenSource: { sourcePreview = $0 })
+                        }
+                    } else {
+                        if let pagesIssue = saved?.pagesIssue { Text(pagesIssue).foregroundStyle(.secondary) }
+                        DisclosureGroup("Narrativa e fontes") {
+                            PatientWikiSummaryView(summary: summary, sourceEntries: sourceEntries(for: summary),
+                                onOpenSource: { sourcePreview = $0 })
+                        }
                     }
                 }
                 if saved?.summary?.exclusions != nil {
@@ -328,20 +337,28 @@ struct PatientWikiView: View {
         defer { loading = false }
         do {
             let patient = patient, context = context
-            let (result, current) = try await Task.detached {
+            let (result, current, findings) = try await Task.detached {
                 let granted = context.authorizationURL.startAccessingSecurityScopedResource()
                 defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
                 let saved = try PatientWikiStore().load(for: patient)
                 let sources = try PatientWikiContext.load(context: context, corrections: saved.corrections?.markdown ?? "")
-                return (saved, sources)
+                // The checks run again on every load: sources can change after the generation.
+                var findings: [PatientWikiLintFinding]?
+                if let pages = saved.pages, let summary = saved.summary {
+                    findings = PatientWikiLint.run(pages, state: .current(for: sources.patient, pages: pages,
+                        generationSourceIDs: Set(summary.sources.map(\.id))))
+                }
+                return (saved, sources, findings)
             }.value
             try Task.checkCancellation()
             if saved?.summary?.persistedData != result.summary?.persistedData
                 || saved?.corrections?.persistedData != result.corrections?.persistedData
-                || saved?.summaryIssue != result.summaryIssue || saved?.correctionsIssue != result.correctionsIssue {
+                || saved?.summaryIssue != result.summaryIssue || saved?.correctionsIssue != result.correctionsIssue
+                || saved?.pages != result.pages || saved?.pagesIssue != result.pagesIssue {
                 saved = result
             }
             corrections = result.corrections?.markdown ?? ""
+            if lint != findings { lint = findings }
             if sources?.fingerprint != current.fingerprint || sources?.writingAllowed != current.writingAllowed
                 || sources?.patient.isArchived != current.patient.isArchived { sources = current }
             verifiedFingerprint = current.fingerprint
