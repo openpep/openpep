@@ -2,7 +2,6 @@
 
 import AppKit
 import Combine
-import OSLog
 import SwiftUI
 
 struct PatientWikiView: View {
@@ -24,7 +23,6 @@ struct PatientWikiView: View {
     @State private var sources: PatientWikiContext?
     @State private var corrections = ""
     @State private var issue: String?
-    @State private var task: Task<Void, Never>?
     @State private var loading = false
     @State private var refreshID = UUID()
     @State private var invalidated = false
@@ -37,8 +35,12 @@ struct PatientWikiView: View {
     @State private var showingCoverage = false
     @State private var lint: [PatientWikiLintFinding]?
     @State private var editingIPS = false
+    @Environment(\.patientWikiJobs) private var injectedJobs
 
-    private static let wikiLogger = Logger(subsystem: "org.openpep.OpenPEP", category: "PatientWiki")
+    private var jobs: PatientWikiJobs { injectedJobs ?? .shared }
+    private var job: PatientWikiJobs.Status { jobs.status(for: patient.url) }
+    private var busy: Bool { job.phase != .idle }
+    private var jobLabel: String { job.phase == .queued ? "Na fila para atualizar…" : "Gerando IPS…" }
 
     init(
         patient: PatientSummary,
@@ -77,6 +79,9 @@ struct PatientWikiView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if isEmbedded { compactGenerationControls } else { generationControls }
                 if let issue { Text(issue).foregroundStyle(.secondary).textSelection(.enabled) }
+                if let message = job.message, message != issue {
+                    Text(message).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 if let error = saved?.summaryIssue { Text(error).foregroundStyle(.secondary) }
                 if let error = saved?.correctionsIssue { Text(error).foregroundStyle(.secondary) }
                 if let summary = saved?.summary {
@@ -101,7 +106,7 @@ struct PatientWikiView: View {
                 if let summary = saved?.summary, let sources {
                     PatientWikiReviewView(summary: summary, sourceContext: sources,
                         historyContext: context, canWrite: canWrite && !invalidated && sources.writingAllowed
-                            && !sources.patient.isArchived && task == nil,
+                            && !sources.patient.isArchived && job.phase != .running,
                         onEditingChange: { editingIPS = $0 })
                 }
                 if let summary = saved?.summary {
@@ -149,10 +154,12 @@ struct PatientWikiView: View {
             // Recheck external changes without disabling an unchanged editor.
             refreshID = UUID()
         }
-        .onChange(of: task == nil) { _, idle in
-            if idle && invalidated { refreshID = UUID() }
+        // Only a change seen during the job reloads; a failed job is not retried by its own end.
+        .onChange(of: busy) { _, running in
+            if !running && invalidated { refreshID = UUID() }
         }
-        .onDisappear { task?.cancel() }
+        .onChange(of: editingIPS) { _, editing in jobs.hold(patient.url, editing) }
+        .onDisappear { jobs.hold(patient.url, false) }
         .sheet(item: $noteDraft) { draft in
             ComplementaryNoteEditor(draft: draft, saving: savingNote, issue: noteIssue,
                 onCancel: { noteDraft = nil }, onSave: recordNote)
@@ -180,7 +187,7 @@ struct PatientWikiView: View {
 
     private var canGenerateIPS: Bool {
         canWrite && !invalidated && sources?.writingAllowed == true && sources?.patient.isArchived == false && allowsText
-            && task == nil && !loading && sources?.entries.isEmpty == false
+            && !busy && !loading && sources?.entries.isEmpty == false
             && saved?.summaryIssue == nil && saved?.correctionsIssue == nil
     }
 
@@ -193,15 +200,18 @@ struct PatientWikiView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if task != nil {
-                    ProgressView("Gerando IPS…").controlSize(.small)
-                    Button("Cancelar") { task?.cancel() }
+                if busy {
+                    ProgressView(jobLabel).controlSize(.small)
+                    Button("Cancelar") { jobs.cancel(patient.url) }
                 } else if loading {
                     ProgressView("Conferindo fontes locais…").controlSize(.small)
                 }
-                if invalidated && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
-                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise", action: generate)
+                if invalidated && !loading && !busy { Button("Verificar fontes", action: retryLoad) }
+                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise") { generate(.update) }
                     .disabled(!canGenerateIPS)
+                if saved?.summary != nil {
+                    Button("Reconstruir") { generate(.rebuild) }.disabled(!canGenerateIPS)
+                }
             }
             if !allowsText { Text("Ative a IA de texto em Configurações para gerar.").font(.caption).foregroundStyle(.secondary) }
         }
@@ -210,13 +220,16 @@ struct PatientWikiView: View {
     private var generationControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise", action: generate)
+                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise") { generate(.update) }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canGenerateIPS)
-                if task != nil { ProgressView("Gerando IPS…").controlSize(.small) }
+                if saved?.summary != nil {
+                    Button("Reconstruir") { generate(.rebuild) }.disabled(!canGenerateIPS)
+                }
+                if busy { ProgressView(jobLabel).controlSize(.small) }
                 else if loading { ProgressView("Conferindo fontes locais…").controlSize(.small) }
-                if task != nil { Button("Cancelar") { task?.cancel() } }
-                if invalidated && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
+                if busy { Button("Cancelar") { jobs.cancel(patient.url) } }
+                if invalidated && !loading && !busy { Button("Verificar fontes", action: retryLoad) }
             }
             if !allowsText { Text("Ative a IA de texto em Configurações para gerar.").font(.caption).foregroundStyle(.secondary) }
             else if !autoWiki && (invalidated || needsGeneration) {
@@ -226,7 +239,7 @@ struct PatientWikiView: View {
     }
 
     private var canWriteNotes: Bool {
-        canWrite && !savingNote && task == nil && sources?.writingAllowed == true && sources?.patient.isArchived == false
+        canWrite && !savingNote && !busy && sources?.writingAllowed == true && sources?.patient.isArchived == false
     }
 
     @ViewBuilder private var complementaryNotesSection: some View {
@@ -330,7 +343,7 @@ struct PatientWikiView: View {
 
     @MainActor
     private func load() async {
-        guard task == nil else { return }
+        guard !busy else { return }
         let previousFingerprint = verifiedFingerprint
         let updatesAfterChange = invalidated
         loading = sources == nil || invalidated
@@ -366,7 +379,7 @@ struct PatientWikiView: View {
             if (automaticallyUpdates || (updatesAfterChange && previousFingerprint != nil && previousFingerprint != current.fingerprint)) && allowsText && autoWiki && canWrite && !editingIPS
                 && current.writingAllowed && !current.patient.isArchived && needsGeneration
                 && result.summaryIssue == nil && result.correctionsIssue == nil && !current.entries.isEmpty {
-                generate()
+                generate(.automatic)
             }
         } catch is CancellationError { }
         catch {
@@ -375,237 +388,11 @@ struct PatientWikiView: View {
         }
     }
 
-    private func generate() {
-        guard task == nil, canWrite, allowsText,
+    /// The job belongs to the app: leaving this screen does not cancel it.
+    private func generate(_ mode: PatientWikiUpdateMode) {
+        guard !busy, canWrite, allowsText,
               sources?.writingAllowed == true, sources?.patient.isArchived == false else { return }
-        let expectedSummary = saved?.summary?.persistedData
-        let expectedCorrections = saved?.corrections?.persistedData
-        let correctionText = corrections
-        let attemptID = UUID().uuidString.lowercased()
-        let attemptStarted = DispatchTime.now().uptimeNanoseconds
         issue = nil
-        task = Task { @MainActor in
-            var generationDiagnostic: PatientWikiGenerationDiagnostic?
-            var factDiagnostic: PatientWikiFactBindingDiagnostic?
-            var attemptSourceCount = 0
-            var attemptInputBytes = 0
-            var attemptResponseBytes = 0
-            var omittedFactCount = 0
-            var lintCount = 0
-            defer { task = nil }
-            do {
-                let context = context
-                let captured = try await Task.detached {
-                    try PatientWikiContext.load(context: context, corrections: correctionText)
-                }.value
-                guard !captured.entries.isEmpty else { throw PatientAIIssue.noSources }
-                attemptSourceCount = captured.entries.count
-                attemptInputBytes = captured.input.utf8.count
-                Self.logAttempt(attemptID, phase: "start", started: attemptStarted,
-                    sourceCount: attemptSourceCount, inputBytes: attemptInputBytes)
-                try Task.checkCancellation()
-                let result = try await requestText(input: captured.input,
-                    instructions: PatientWikiGeneration.instructions, responseFormat: .patientWiki)
-                attemptResponseBytes = result.text.utf8.count
-                Self.logAttempt(attemptID, phase: "providerReceived", started: attemptStarted,
-                    sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                    responseBytes: attemptResponseBytes)
-                let generation: PatientWikiGeneration
-                do {
-                    generation = try PatientWikiGeneration.decode(result.text,
-                        sourceCount: captured.entries.count,
-                        diagnostic: { generationDiagnostic = $0 })
-                    Self.logAttempt(attemptID, phase: "decode", started: attemptStarted,
-                        sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                        responseBytes: attemptResponseBytes)
-                } catch {
-                    Self.logAttempt(attemptID, phase: "decode", started: attemptStarted,
-                        sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                        responseBytes: attemptResponseBytes,
-                        diagnostic: generationDiagnostic.map { "wiki.\($0.code.rawValue)" }
-                            ?? Self.safeErrorCode(error))
-                    throw error
-                }
-                // Optional: labels the exact matcher cannot code go to the decision model. A failure
-                // leaves them textual and never blocks the wiki.
-                var codings: [String: PatientIPSCoding] = [:]
-                let uncoded = generation.facts.filter {
-                    $0.ips != nil && PatientIPSTerminology.bundled?.match(label: $0.label, kind: $0.kind) == nil
-                }.map { SNOMEDDecisionCoder.Item(label: $0.label, kind: $0.kind) }
-                if !uncoded.isEmpty, AITextSettings.decisionProvider() != nil {
-                    do {
-                        codings = try await AITextSettings.configuredSNOMEDCodings(uncoded)
-                        Self.logAttempt(attemptID, phase: "coding", started: attemptStarted,
-                            diagnostic: "coded.\(codings.count).of.\(uncoded.count)")
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        Self.logAttempt(attemptID, phase: "coding", started: attemptStarted,
-                            diagnostic: "skipped." + Self.safeErrorCode(error))
-                    }
-                }
-                let current = try await Task.detached {
-                    try PatientWikiContext.load(context: context, corrections: correctionText)
-                }.value
-                try Task.checkCancellation()
-                guard current.writingAllowed, current.fingerprint == captured.fingerprint else { throw PatientAIIssue.changed }
-                let granted = context.authorizationURL.startAccessingSecurityScopedResource()
-                defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
-                let proposals: [PatientWikiFact]
-                do {
-                    let binding = try PatientWikiFact.bindPartially(generation.facts, to: captured,
-                        codings: codings, diagnostic: { factDiagnostic = $0 })
-                    proposals = binding.facts
-                    omittedFactCount = binding.omittedCount
-                    Self.logAttempt(attemptID, phase: "bind", started: attemptStarted,
-                        sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                        responseBytes: attemptResponseBytes,
-                        diagnostic: omittedFactCount == 0
-                            ? "none"
-                            : "facts_omitted.\(factDiagnostic?.code.rawValue ?? "unknown")")
-                    // An omitted fact is a successful partial result. A later
-                    // global publication error must use its own reason.
-                    factDiagnostic = nil
-                } catch {
-                    Self.logAttempt(attemptID, phase: "bind", started: attemptStarted,
-                        sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                        responseBytes: attemptResponseBytes,
-                        diagnostic: factDiagnostic.map { "fact.\($0.code.rawValue)" }
-                            ?? Self.safeErrorCode(error))
-                    throw error
-                }
-                // Citations point to the file hash of each source sent, checked again at publication.
-                let sent = try current.sentCitations()
-                let publication = generation.publication(context: captured, sent: sent, proposals: proposals,
-                    omittedFactCount: omittedFactCount, model: result.model,
-                    generatedAt: ISO8601DateFormatter().string(from: Date()),
-                    state: PatientWikiSourceState.current(for: current.patient, paths: Set(sent.map(\.path)),
-                        generationSourceIDs: Set(sent.map(\.id))))
-                lintCount = publication.log.findings.count
-                _ = try PatientWikiStore().publishWiki(for: current.patient, publication: publication,
-                    expectedSummaryData: expectedSummary, expectedCorrectionsData: expectedCorrections,
-                    validateSources: {
-                        let latest = try PatientWikiContext.load(context: context, corrections: correctionText)
-                        guard latest.writingAllowed, latest.fingerprint == captured.fingerprint,
-                              try latest.sentCitations() == sent else { throw PatientAIIssue.changed }
-                        try Task.checkCancellation()
-                    })
-                saved = try PatientWikiStore().load(for: current.patient)
-                sources = current
-                Self.logAttempt(attemptID, phase: "published", started: attemptStarted,
-                    sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                    responseBytes: attemptResponseBytes)
-                if proposals.isEmpty && omittedFactCount > 0 {
-                    issue = "A IA respondeu, mas nenhum item passou pela validação das fontes. Dados não incluídos no IPS: \(omittedFactCount). A narrativa foi salva; o IPS ainda precisa de revisão."
-                } else if proposals.isEmpty {
-                    issue = "A narrativa foi atualizada, mas a IA não retornou itens para os cards do IPS. Confira as fontes antes de concluir a revisão."
-                } else {
-                    issue = omittedFactCount > 0
-                        ? "IPS atualizado. Dados não incluídos no IPS: \(omittedFactCount). Confira as fontes."
-                        : "IPS atualizado."
-                }
-                if lintCount > 0 {
-                    issue = (issue ?? "") + " A conferência da wiki encontrou \(lintCount) \(lintCount == 1 ? "aviso" : "avisos")."
-                }
-            } catch is CancellationError {
-                Self.logAttempt(attemptID, phase: "cancel", started: attemptStarted,
-                    sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                    responseBytes: attemptResponseBytes, diagnostic: "cancelled")
-                issue = "Geração cancelada. O resumo anterior foi mantido."
-            }
-            catch {
-                Self.logAttempt(attemptID, phase: "failed", started: attemptStarted,
-                    sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
-                    responseBytes: attemptResponseBytes,
-                    diagnostic: generationDiagnostic.map { "wiki.\($0.code.rawValue)" }
-                        ?? factDiagnostic.map { "fact.\($0.code.rawValue)" }
-                        ?? Self.safeErrorCode(error))
-                issue = generationDiagnostic?.message ?? factDiagnostic?.message ?? error.localizedDescription
-            }
-        }
-    }
-
-    private static func logAttempt(_ attemptID: String, phase: String, started: UInt64,
-                                   sourceCount: Int = 0, inputBytes: Int = 0,
-                                   responseBytes: Int = 0, diagnostic: String = "none") {
-        let fields = "attempt=\(attemptID) phase=\(phase) elapsedMs=\(elapsedMilliseconds(since: started)) "
-            + "sourceCount=\(sourceCount) inputBytes=\(inputBytes) responseBytes=\(responseBytes) "
-            + "diagnostic=\(diagnostic)"
-        if phase == "failed" {
-            wikiLogger.error("\(fields, privacy: .public)")
-        } else {
-            wikiLogger.notice("\(fields, privacy: .public)")
-        }
-    }
-
-    private static func elapsedMilliseconds(since started: UInt64) -> Int {
-        Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
-    }
-
-    private static func safeErrorCode(_ error: Error) -> String {
-        switch error {
-        case let issue as OpenAITextIssue:
-            switch issue {
-            case .emptyInput: "empty_input"
-            case .inputTooLong: "input_too_long"
-            case .invalidInstructions: "invalid_instructions"
-            case .invalidModel: "invalid_model"
-            case .invalidAPIKey: "invalid_api_key"
-            case .credentialsRejected: "credentials_rejected"
-            case .usageLimitReached: "usage_limit"
-            case .requestRejected: "request_rejected"
-            case .networkUnavailable: "network_unavailable"
-            case .responseTooLarge: "response_too_large"
-            case .invalidResponse: "invalid_response"
-            case .incompleteResponse: "incomplete_response"
-            case .refusedResponse: "refused_response"
-            case .emptyResponse: "empty_response"
-            }
-        case let issue as AITextSettingsIssue:
-            switch issue {
-            case .disabled: "text_disabled"
-            case .summaryDisabled: "summary_disabled"
-            case .transcriptionDisabled: "transcription_disabled"
-            case .missingKey: "missing_key"
-            case .changed: "settings_changed"
-            case .decisionDisabled: "decision_disabled"
-            case .missingJevKey: "missing_jev_key"
-            }
-        case let issue as DecisionIssue:
-            "decision." + String(describing: issue)
-        case let issue as PatientAIIssue:
-            switch issue {
-            case .patientUnavailable: "patient_unavailable"
-            case .tooLong: "input_too_long"
-            case .changed: "context_changed"
-            case .noSources: "no_sources"
-            }
-        case let issue as PatientWikiGenerationIssue:
-            switch issue {
-            case .overviewTooLong: "overview_too_long"
-            }
-        case is IntegrationCredentialIssue: "credential_store"
-        case is CancellationError: "cancelled"
-        case let issue as VaultValidationIssue:
-            switch issue.rule {
-            case "wiki.revision_conflict": "revision_conflict"
-            case "wiki.rollback_failed": "rollback_failed"
-            default: "vault_validation"
-            }
-        default: "unknown_error"
-        }
-    }
-
-    @MainActor
-    private func requestText(
-        input: String,
-        instructions: String,
-        responseFormat: OpenAITextResponseFormat?
-    ) async throws -> OpenAITextResult {
-        if let textRequester {
-            return try await textRequester(input, instructions, responseFormat)
-        }
-        return try await AITextSettings.configuredRequest(
-            input: input, instructions: instructions, responseFormat: responseFormat)
+        jobs.enqueue(context, patientURL: patient.url, mode: mode, requester: textRequester)
     }
 }

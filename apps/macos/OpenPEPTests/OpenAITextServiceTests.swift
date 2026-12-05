@@ -95,6 +95,7 @@ struct OpenAITextServiceTests {
             #expect(request.timeoutInterval == timeout, "\(String(describing: format))")
         }
         #expect(OpenAITextService.Limits.for(.patientWiki).responseCharacters == 400_000)
+        #expect(OpenAITextService.Limits.for(.patientWikiIngest) == .patientWiki)
         #expect(OpenAITextService.Limits.for(.progressiveSummary) == .standard)
     }
 
@@ -118,6 +119,21 @@ struct OpenAITextServiceTests {
         #expect(Set(item["required"] as? [String] ?? []) == Set(fields.keys))
         #expect(fields["quote"] != nil && fields["source"] != nil && fields["observationStatus"] != nil)
     }
+    @Test("the ingest request has its own strict schema with the wiki's fields")
+    func ingestSchema() async throws {
+        let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.completedResponse)
+        _ = try await OpenAITextService(transport: transport).respond(input: "Sintético", instructions: "Sintético",
+            model: "gpt-5.6-sol", apiKey: "sk-synthetic", responseFormat: .patientWikiIngest)
+        let request = try #require(await transport.requests().first)
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["max_output_tokens"] as? Int == 32_768 && request.timeoutInterval == 180)
+        let format = try #require((json["text"] as? [String: Any])?["format"] as? [String: Any])
+        #expect(format["name"] as? String == "patient_wiki_ingest" && format["strict"] as? Bool == true)
+        let schema = try #require(format["schema"] as? [String: Any])
+        #expect(Set(schema["required"] as? [String] ?? []) == Set(["overview", "pages", "facts"]))
+    }
+
     @Test("sends the bounded no-storage request and reads completed output text")
     func sendsRequestAndReadsCompletedText() async throws {
         let transport = OpenAIRecordingTransport(
@@ -160,6 +176,25 @@ struct OpenAITextServiceTests {
         #expect(json["max_output_tokens"] as? Int == 8_192)
         #expect(json["tools"] == nil)
         #expect(json["reasoning"] == nil)
+    }
+
+    @Test("reads the reported token usage and ignores a malformed one without losing the answer")
+    func readsUsage() async throws {
+        let reported = OpenAIRecordingTransport(statusCode: 200, data: Data(#"""
+            {"id":"resp_usage","model":"gpt-6.2-sol","status":"completed",
+             "output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}],
+             "usage":{"input_tokens":1200,"output_tokens":340,"total_tokens":1540}}
+            """#.utf8))
+        let result = try await OpenAITextService(transport: reported).respond(input: "Sintético",
+            instructions: "Sintético", model: "gpt-6.2-sol", apiKey: "sk-synthetic")
+        #expect(result.usage == OpenAITextUsage(inputTokens: 1_200, outputTokens: 340))
+        for body in [#"{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}],"usage":"x"}"#,
+                     #"{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}]}"#] {
+            let transport = OpenAIRecordingTransport(statusCode: 200, data: Data(body.utf8))
+            let plain = try await OpenAITextService(transport: transport).respond(input: "Sintético",
+                instructions: "Sintético", model: "m", apiKey: "sk-synthetic")
+            #expect(plain.text == "Ok" && plain.usage == nil)
+        }
     }
 
     @Test("sends the low reasoning effort only to the clinical model family")

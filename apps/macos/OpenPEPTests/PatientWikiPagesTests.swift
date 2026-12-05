@@ -254,6 +254,31 @@ struct PatientWikiPagesTests {
         }
     }
 
+    @Test("log entries name their kind and carry token counts only when the provider reported them")
+    func logKindAndTokens() {
+        let rebuild = logEntry().markdown
+        #expect(rebuild.contains("- Tipo: rebuild\n"))
+        #expect(!rebuild.contains("Tokens") && !rebuild.contains("não reenviadas") && !rebuild.contains("mantidas"))
+        var ingest = logEntry()
+        ingest.kind = .ingest
+        ingest.correctionsDigest = textHash
+        ingest.wikiUsage = OpenAITextUsage(inputTokens: 1_234, outputTokens: 567)
+        ingest.codingUsage = .init(bridge: OpenAITextUsage(inputTokens: 40, outputTokens: 12), decisionInputTokens: 90)
+        ingest.previousSourceCount = 3
+        ingest.keptPages = ["problemas/enxaqueca.md"]
+        let text = ingest.markdown
+        for expected in ["- Tipo: ingest\n", "- Digest das correções: \(textHash)",
+                         "- Tokens da wiki: entrada 1234 · saída 567",
+                         "- Tokens da codificação SNOMED: ponte entrada 40 · saída 12; decisão entrada 90",
+                         "- Fontes já citadas, não reenviadas: 3",
+                         "- Páginas mantidas sem alteração (1):\n  - problemas/enxaqueca.md"] {
+            #expect(text.contains(expected), "\(expected)")
+        }
+        var reasoned = logEntry()
+        reasoned.reason = "pedida"
+        #expect(reasoned.markdown.contains("- Tipo: rebuild · motivo: pedida\n"))
+    }
+
     @Test("a stale summary or corrections file refuses the generation and keeps the wiki")
     func compareAndSwap() throws {
         try withPatient { _, patient in

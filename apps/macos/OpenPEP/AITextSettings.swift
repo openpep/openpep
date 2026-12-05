@@ -26,6 +26,13 @@ enum AITextSettings {
         defaults.object(forKey: assistantLiveConsultationKey) as? Bool ?? true
     }
     static let autoWikiKey = "openpep.ai.openai.auto-wiki"
+    /// Updates the wiki after a final note, addendum, complementary note or imported document is
+    /// saved, without the wiki screen open. A separate consent: off unless the doctor turns it on,
+    /// and it never runs with text processing off.
+    static let backgroundWikiKey = "openpep.ai.openai.background-wiki"
+    static func backgroundWikiEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledKey) && defaults.bool(forKey: backgroundWikiKey)
+    }
     static let modelKey = "openpep.ai.openai.text-model"
     static let defaultModel = "gpt-6.2-sol-healthcare"
     static let consultationSummaryEnabledKey = "openpep.ai.openai.consultation-summary-enabled"
@@ -145,10 +152,27 @@ enum AITextSettings {
     /// Codes the labels with the configured decision model, or returns nothing when it is off.
     @MainActor
     static func configuredSNOMEDCodings(_ items: [SNOMEDDecisionCoder.Item]) async throws -> [String: PatientIPSCoding] {
-        guard decisionProvider() != nil, let terms = PatientIPSTerminology.bundled else { return [:] }
-        return try await SNOMEDDecisionCoder(terminology: terms).code(items,
-            bridge: { items in try await SNOMEDDecisionCoder.englishTerms(for: items) },
-            decide: { state, questions in try await configuredDecision(state: state, questions: questions) })
+        try await configuredSNOMEDCodingsWithUsage(items).codings
+    }
+
+    /// The same coding, with the tokens the bridge and the decision calls reported.
+    @MainActor
+    static func configuredSNOMEDCodingsWithUsage(_ items: [SNOMEDDecisionCoder.Item]) async throws
+        -> SNOMEDDecisionCoder.Outcome {
+        guard decisionProvider() != nil, let terms = PatientIPSTerminology.bundled else { return .init() }
+        let meter = SNOMEDDecisionCoder.UsageMeter()
+        let codings = try await SNOMEDDecisionCoder(terminology: terms).code(items,
+            bridge: { items in
+                let (terms, usage) = try await SNOMEDDecisionCoder.englishTermsWithUsage(for: items)
+                await meter.addBridge(usage)
+                return terms
+            },
+            decide: { state, questions in
+                let result = try await configuredDecision(state: state, questions: questions)
+                await meter.addDecision(result.inputTokens)
+                return result
+            })
+        return .init(codings: codings, usage: await meter.usage)
     }
 
     @MainActor

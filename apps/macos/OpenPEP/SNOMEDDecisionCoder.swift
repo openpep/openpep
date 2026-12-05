@@ -97,8 +97,39 @@ struct SNOMEDDecisionCoder: Sendable {
 
     @MainActor
     static func englishTerms(for items: [Item]) async throws -> [String: [String]] {
+        try await englishTermsWithUsage(for: items).terms
+    }
+
+    @MainActor
+    static func englishTermsWithUsage(for items: [Item]) async throws
+        -> (terms: [String: [String]], usage: OpenAITextUsage?) {
         let result = try await AITextSettings.configuredRequest(input: bridgeInput(items),
             instructions: AIPromptCatalog.snomedSearchTerms.instructions, responseFormat: .snomedSearchTerms)
-        return try decodeBridge(result.text, items: items)
+        return (try decodeBridge(result.text, items: items), result.usage)
+    }
+
+    /// Tokens of one coding: the bridge (text model) and the decision calls, when reported.
+    struct Usage: Equatable, Sendable {
+        var bridge: OpenAITextUsage? = nil
+        var decisionInputTokens: Int? = nil
+    }
+
+    struct Outcome: Sendable {
+        var codings: [String: PatientIPSCoding] = [:]
+        var usage = Usage()
+    }
+
+    actor UsageMeter {
+        private(set) var usage = Usage()
+
+        func addBridge(_ value: OpenAITextUsage?) {
+            guard let value else { return }
+            usage.bridge = usage.bridge.map { $0 + value } ?? value
+        }
+
+        func addDecision(_ tokens: Int?) {
+            guard let tokens else { return }
+            usage.decisionInputTokens = (usage.decisionInputTokens ?? 0) + tokens
+        }
     }
 }

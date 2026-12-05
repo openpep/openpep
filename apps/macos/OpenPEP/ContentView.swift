@@ -490,7 +490,12 @@ struct ContentView: View {
         .focusedSceneValue(\.openPEPSettings) {
             requestNavigation(to: .settings)
         }
+        .onChange(of: authorizationURL) { _, url in
+            PatientWikiJobs.shared.setVault(summary?.url, authorization: url)
+        }
         .onChange(of: summary, initial: true) { oldSummary, newSummary in
+            // Background wiki updates follow the open vault; closing or switching it cancels them.
+            PatientWikiJobs.shared.setVault(newSummary?.url, authorization: authorizationURL)
             if oldSummary?.url != newSummary?.url || oldSummary?.manifest.vaultID != newSummary?.manifest.vaultID {
                 assistant.resetAll()
                 assistantPatientFilter = nil
