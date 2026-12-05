@@ -94,7 +94,9 @@ struct SyntheticReleaseSeederTests {
         #expect(summary.overview?.isEmpty == false)
         let finalLabels = summary.sources.enumerated()
           .filter { $0.element.path.hasPrefix("content/notes/final/") }.map { "[F\($0.offset + 1)]" }
-        #expect(finalLabels.count == 3 && finalLabels.allSatisfy(summary.markdown.contains))
+        // Every finalized consultation is cited somewhere in the wiki pages.
+        let wikiText = (wiki.pages ?? []).map(\.markdown).joined(separator: "\n")
+        #expect(finalLabels.count == 3 && finalLabels.allSatisfy(wikiText.contains), "\(scenario.name)")
         let encounterIDs = Set(patient.encounters.map(\.metadata.encounterID))
         #expect(encounterIDs.isSubset(of: Set(summary.sources.map(\.id))))
         let response = SyntheticPatientWikiResponses.responses[index]
@@ -214,6 +216,52 @@ struct SyntheticReleaseSeederTests {
       #expect(encounterExport.encounterCount == 1)
       #expect(encounterExport.documentCount == 1)
     }
+  }
+
+  @Test("the frozen multi-page wiki seeds with resolved dates and clean checks on any day", arguments: [0, 41])
+  func frozenWikiSeedsCleanly(daysLater: Int) throws {
+    try withTemporaryDirectory { parent in
+      let seededAt = Date(timeIntervalSince1970: 1_788_195_600 + Double(daysLater) * 86_400)
+      let seeded = try SyntheticReleaseSeeder().seed(in: parent, at: seededAt)
+      for scenario in SyntheticPatientScenarios.patients {
+        let patient = try #require(seeded.patients.first { $0.displayName == scenario.name })
+        let wiki = try PatientWikiStore().load(for: patient)
+        let summary = try #require(wiki.summary)
+        let pages = try #require(wiki.pages, "\(scenario.name)")
+        #expect(wiki.pagesIssue == nil)
+        #expect(pages.count >= 3, "\(scenario.name): índice, resumo e ao menos uma página de assunto")
+        #expect(pages.contains { $0.path == "index.md" } && pages.contains { $0.path.contains("/") })
+        // Links, citations and source files pass the same checks the screen runs.
+        let state = PatientWikiSourceState.current(for: patient, pages: pages,
+                                                   generationSourceIDs: Set(summary.sources.map(\.id)))
+        #expect(PatientWikiLint.run(pages, state: state).isEmpty, "\(scenario.name)")
+        #expect(pages.flatMap(\.citations).allSatisfy {
+          PatientWikiStore().sourceFileDigest(for: patient, path: $0.path) == $0.sha256
+        })
+        // Dates were resolved for this seeding day.
+        let text = pages.map(\.markdown).joined() + (summary.overview ?? "")
+          + summary.proposals.map { $0.draft.text + $0.draft.date + $0.draft.quote }.joined()
+        #expect(!text.contains("{{") && !text.contains("@F"), "\(scenario.name)")
+        let log = try String(contentsOf: patient.url.appending(path: "wiki/log.md"), encoding: .utf8)
+        #expect(log.contains("- Conferência: sem avisos") && log.contains("- Modelo: \(SyntheticPatientWikiResponses.model)"))
+        let reading = try PatientWikiReadingSnapshot.load(context: PatientHistoryContext(
+          patientID: patient.patientID, patientName: patient.displayName,
+          vaultURL: seeded.url, authorizationURL: seeded.url))
+        #expect(reading.freshness == .current && !reading.wikiParagraphs.isEmpty)
+      }
+    }
+  }
+
+  @Test("frozen dates round-trip through offsets from the seeding day")
+  func frozenDateOffsets() throws {
+    let seededAt = Date(timeIntervalSince1970: 1_788_195_600)  // 2026-08-31 UTC
+    let text = "Consulta em 24/08/2026 [F2]; data 2026-06-02; nascida em 05/12/1992 (1992-12-05); dose 1/2 comprimido."
+    let offset = try SyntheticPatientWikiResponses.offsettingDates(text, seededAt: seededAt, birthDate: "1992-12-05")
+    #expect(offset == "Consulta em {{dia:-7}} [F2]; data {{iso:-90}}; nascida em {{nascimento}} ({{nascimento-iso}}); dose 1/2 comprimido.")
+    #expect(try SyntheticPatientWikiResponses.resolvingDates(offset, seededAt: seededAt, birthDate: "1992-12-05") == text)
+    let later = try SyntheticPatientWikiResponses.resolvingDates(offset, seededAt: seededAt.addingTimeInterval(41 * 86_400),
+                                                                 birthDate: "1992-10-12")
+    #expect(later == "Consulta em 04/10/2026 [F2]; data 2026-07-13; nascida em 12/10/1992 (1992-10-12); dose 1/2 comprimido.")
   }
 
   private func hasOverlap(_ appointments: [AppointmentSummary]) -> Bool {

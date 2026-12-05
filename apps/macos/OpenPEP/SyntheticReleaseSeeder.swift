@@ -6,13 +6,16 @@ import Foundation
 struct SyntheticReleaseSeeder {
   private let fileManager: FileManager
   private let cardiology: Bool
+  /// Off only to regenerate the frozen wiki: the sources are seeded without a wiki to replay.
+  private let seedsWiki: Bool
   private var scenarios: [SyntheticPatientScenario] {
     cardiology ? SyntheticCardiologyScenarios.patients : SyntheticPatientScenarios.patients
   }
 
-  init(fileManager: FileManager = .default, cardiology: Bool = false) {
+  init(fileManager: FileManager = .default, cardiology: Bool = false, seedsWiki: Bool = true) {
     self.fileManager = fileManager
     self.cardiology = cardiology
+    self.seedsWiki = seedsWiki
   }
 
   func seed(in parent: URL, at date: Date) throws -> VaultSummary {
@@ -175,11 +178,12 @@ struct SyntheticReleaseSeeder {
             encounterIDs: encounterIDs,
             generatedAt: eventDate
           )
-        } else {
+        } else if seedsWiki {
           try seedGeneratedWiki(
             for: openedPatient,
             vaultURL: created.url,
             response: SyntheticPatientWikiResponses.responses[index],
+            seededAt: date,
             generatedAt: eventDate
           )
         }
@@ -471,10 +475,13 @@ struct SyntheticReleaseSeeder {
     for patient: PatientSummary,
     vaultURL: URL,
     response: String,
+    seededAt: Date,
     generatedAt: Date
   ) throws {
     let context = try generationContext(for: patient, vaultURL: vaultURL)
-    let generation = try PatientWikiGeneration.decode(response, sourceCount: context.entries.count)
+    let dated = try SyntheticPatientWikiResponses.resolvingDates(
+      response, seededAt: seededAt, birthDate: patient.record?.birthDate ?? "")
+    let generation = try PatientWikiGeneration.decode(dated, sourceCount: context.entries.count)
     let drafts = try generation.facts.map { try resolvingEncounterDate($0, entries: context.entries) }
     let facts = try PatientWikiFact.bind(drafts, to: context)
     let store = PatientWikiStore(fileManager: fileManager)
