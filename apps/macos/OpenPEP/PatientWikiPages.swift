@@ -104,6 +104,13 @@ enum PatientWikiMarkdown {
         }.filter { seen.insert($0).inserted }
     }
 
+    /// Keeps only the text of each Markdown link, for readers that show summary.md without its pages.
+    static func plainLinks(_ markdown: String) -> String {
+        guard let expression = try? NSRegularExpression(pattern: linkPattern) else { return markdown }
+        return expression.stringByReplacingMatches(in: markdown, range: NSRange(markdown.startIndex..., in: markdown),
+                                                   withTemplate: "$1")
+    }
+
     /// Removes the given [F#] markers and the space before each one.
     static func removingCitations(_ labels: Set<String>, from markdown: String) -> String {
         guard !labels.isEmpty else { return markdown }
