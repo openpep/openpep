@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openpep.org/schemas/v1/ips-validation.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "OpenPEP IPS validation log line",
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "uuidUrn": {
+      "type": "string",
+      "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "text": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[^\\u0000-\\u001f\\u007f]*\\S[^\\u0000-\\u001f\\u007f]*$" },
+    "longText": { "type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^[^\\u0000-\\u001f\\u007f]*\\S[^\\u0000-\\u001f\\u007f]*$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "version": { "type": "string", "pattern": "^v(?!0000)[0-9]{4}\\.json$" }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "schema", "type", "version", "item_key", "section", "decision",
+        "validated_by", "validated_at", "evidence"
+      ],
+      "properties": {
+        "schema": { "const": "openpep/ips-validation@1" },
+        "type": { "const": "item" },
+        "version": { "$ref": "#/$defs/version" },
+        "item_key": { "$ref": "#/$defs/sha256" },
+        "section": {
+          "enum": ["11450-4", "48765-2", "10160-0", "11348-0", "8716-3", "30954-2", "47519-4", "11369-6", "29762-2"]
+        },
+        "resource": { "$ref": "#/$defs/uuidUrn" },
+        "narrative_only": { "const": true },
+        "decision": { "const": "accepted" },
+        "validated_by": { "$ref": "#/$defs/text" },
+        "validated_at": { "$ref": "#/$defs/timestamp" },
+        "evidence": {
+          "type": "object",
+          "required": ["source_id", "path", "file_sha256"],
+          "properties": {
+            "source_id": { "$ref": "#/$defs/text" },
+            "path": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\u0000-\\u001f\\u007f]+$"
+            },
+            "file_sha256": { "$ref": "#/$defs/sha256" }
+          },
+          "additionalProperties": false
+        },
+        "proposed_by": {
+          "type": "object",
+          "required": ["model"],
+          "properties": {
+            "model": { "$ref": "#/$defs/text" },
+            "prompt_version": { "$ref": "#/$defs/text" }
+          },
+          "additionalProperties": false
+        },
+        "terminology": {
+          "type": "object",
+          "required": ["system", "version", "code", "display", "mapping"],
+          "properties": {
+            "system": { "$ref": "#/$defs/longText" },
+            "version": { "$ref": "#/$defs/longText" },
+            "code": { "$ref": "#/$defs/text" },
+            "display": { "$ref": "#/$defs/longText" },
+            "mapping": {
+              "type": "string",
+              "pattern": "^(?:exact-en@1|openpep-pt-labels@1|decision/(?:openAI|jev)/[A-Za-z0-9._-]{1,64}@1)$"
+            },
+            "probability": { "type": "number", "minimum": 0, "maximum": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "oneOf": [
+        { "type": "object", "required": ["resource"], "properties": { "resource": true, "narrative_only": false } },
+        { "type": "object", "required": ["narrative_only"], "properties": { "narrative_only": true, "resource": false } }
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema", "type", "version", "sha256", "log_sha256", "published_at",
+        "published_by", "composition_identifier"
+      ],
+      "properties": {
+        "schema": { "const": "openpep/ips-validation@1" },
+        "type": { "const": "published" },
+        "version": { "$ref": "#/$defs/version" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "previous_sha256": { "$ref": "#/$defs/sha256" },
+        "log_sha256": { "$ref": "#/$defs/sha256" },
+        "published_at": { "$ref": "#/$defs/timestamp" },
+        "published_by": { "$ref": "#/$defs/text" },
+        "composition_identifier": { "$ref": "#/$defs/uuidUrn" }
+      },
+      "additionalProperties": false
+    }
+  ]
+}

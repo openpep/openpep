@@ -431,6 +431,43 @@ test("validates every complementary note strictly and binds it to file and patie
   }
 });
 
+test("accepts ips/ as an optional patient entry only while its versions match the log", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "openpep-ips-vault-"));
+  try {
+    const source = await materializeEmptyVault(temporary);
+    const patientID = "pt_0198f5c2-0000-7000-8000-000000000001";
+    await materializePatient(source, patientID);
+    const ips = join(source, "patients", patientID, "ips");
+    await cp(new URL("fixtures/ips-artifact-v1/valid/ips/", repositoryRoot), ips, { recursive: true });
+    const valid = await inspectVaultDirectory(source);
+    assert.deepEqual(valid.valid_patients, [patientID]);
+    assert.deepEqual(valid.items.filter((item) => item.rule === "ips.version_valid").map((item) => item.path), [
+      `patients/${patientID}/ips/versions/v0001.json`,
+      `patients/${patientID}/ips/versions/v0002.json`,
+    ]);
+
+    const version = join(ips, "versions", "v0001.json");
+    await writeFile(version, (await readFile(version, "utf8")).replace("Hipertensão", "Hipotensão"));
+    const edited = await inspectVaultDirectory(source);
+    assert.deepEqual(edited.unavailable_patients, [patientID]);
+    assert.ok(edited.items.some((item) =>
+      item.status === "invalid" && item.rule === "ips.hash_mismatch" &&
+      item.path === `patients/${patientID}/ips` && item.patient_id === patientID
+    ));
+
+    await rm(ips, { recursive: true });
+    await writeFile(ips, "não é diretório\n");
+    const notDirectory = await inspectVaultDirectory(source);
+    assert.ok(notDirectory.items.some((item) => item.rule === "filesystem.directory" && item.status === "invalid"));
+    await rm(ips);
+    await mkdir(join(source, "patients", patientID, "ips-copia"));
+    const unexpected = await inspectVaultDirectory(source);
+    assert.ok(unexpected.items.some((item) => item.rule === "patient.unexpected_entry"));
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 async function materializeScopedFixture(parent: string): Promise<string> {
   const source = await materializeEmptyVault(parent);
   const expectation = JSON.parse(await readFile(
