@@ -27,6 +27,12 @@ export {
   type ParsedClinicalDraft,
 } from "./clinical-document.js";
 export {
+  bindComplementaryNote,
+  validateComplementaryNoteMarkdown,
+  type ComplementaryNoteDocument,
+  type ParsedComplementaryNote,
+} from "./complementary-note.js";
+export {
   checkpointExpectation,
   validateClinicalLedgerCheckpoint,
   type ClinicalLedgerCheckpoint,

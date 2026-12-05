@@ -17,21 +17,11 @@ struct ComplementaryNoteTests {
                 body: "Paciente nega uso de anticoagulante; a menção anterior era da mãe.", createdAt: fixedDate
             )
             #expect(changes.count == 1)
-            let bytes = try String(contentsOf: note.url, encoding: .utf8)
-            #expect(bytes == """
-                ---
-                schema: openpep/clinical-complementary-note@1
-                complementary_id: \(identity(1).complementaryID)
-                patient_id: \(patient.patientID)
-                author_id: \(identity(1).authorID)
-                created_at: "2026-08-31T12:00:00Z"
-                kind: correcao
-                x_actor_assurance: local_device_owner_authentication
-                ---
-
-                Paciente nega uso de anticoagulante; a menção anterior era da mãe.
-
-                """)
+            // The same bytes are the golden fixture read by protocol-schema and vaultctl.
+            let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .appending(path: "fixtures/clinical-complementary-note-v1/valid/\(identity(1).complementaryID).md")
+            #expect(try Data(contentsOf: note.url) == Data(contentsOf: fixture))
             let audit = try String(contentsOf: auditURL, encoding: .utf8)
             #expect(audit.split(separator: "\n").count == 1)
             #expect(audit.contains("\"event_type\":\"complementary_note_added\""))
