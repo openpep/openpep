@@ -519,6 +519,52 @@ enum AIPromptCatalog {
         ]
     )
 
+    /// Incremental update of an existing @5 wiki: the current pages, the labels already cited and
+    /// only the new sources go in; only the pages that change and the facts of the new sources come
+    /// back. The app merges them and keeps every other page byte for byte. A full rebuild still
+    /// uses `patientWiki`.
+    static let patientWikiIngest = AIPromptDefinition(
+        id: "openpep/patient-wiki-ingest-pt-BR@1", purpose: .patientWiki,
+        profileRevision: builtinProfileRevision,
+        layers: [
+            .init(kind: .task, text: """
+            Atualize a wiki do paciente em português do Brasil com as fontes novas, sem reescrever o que não \
+            mudou. Devolva o JSON solicitado.
+            A entrada traz a wiki atual (cada página com caminho, título e Markdown), as fontes que ela já cita, \
+            com os rótulos de sempre, os fatos já extraídos, as fontes novas com o texto completo e as correções \
+            humanas. As fontes antigas não são reenviadas: o que a wiki diz sobre elas continua valendo.
+            overview: texto simples, sem Markdown, em uma frase curta de no máximo 20 palavras, sem referências \
+            ou marcas inline. É um lembrete do estado clínico atual, já com as fontes novas: não repita nome, \
+            idade ou data cadastral; priorize o problema ou contexto dominante e a pendência principal, \
+            preservando termos como suspeita ou em investigação. sources do overview lista os rótulos que o sustentam.
+            pages: somente as páginas que as fontes novas criam ou mudam, cada uma completa, como deve ficar. \
+            Para mudar uma página existente, devolva-a inteira com o mesmo path e mantenha o texto e as citações \
+            que continuam válidos. Páginas não devolvidas ficam exatamente como estão. Ao criar uma página, \
+            devolva também index.md com o link para ela e uma linha de descrição. Devolva summary.md quando a \
+            narrativa atual mudar, sem repetir o overview. Sem mudanças, pages fica vazio.
+            Uma página nova trata de um assunto: um problema, um medicamento, uma alergia ou um grupo de \
+            resultados, nas pastas problemas/, medicamentos/, alergias/ ou resultados/. Crie outra pasta só \
+            quando nenhuma servir. Não crie página para assunto sem conteúdo documentado.
+            path: pasta/nome.md, um nível apenas, em minúsculas, sem acentos, palavras separadas por hífen. \
+            title: o título da página em texto simples.
+            markdown: comece por # e o título; use ## e listas com -; sem tabelas, imagens, HTML ou código. \
+            Ligue páginas com links Markdown relativos ao arquivo atual, como na wiki recebida, somente para \
+            páginas existentes ou devolvidas, e não use links externos.
+            Cite as fontes no texto com [F1], [F2] etc. logo após cada afirmação clínica, somente com rótulos \
+            existentes na entrada, antigos ou novos; sources da página lista todos os rótulos citados nela. \
+            Escreva datas como dd/mm/aaaa.
+            """),
+            patientWiki.layers[1],
+            patientWikiV1.layers[2],
+            patientWikiV3.layers[3],
+            patientWikiV4.layers[4],
+            .init(kind: .contract, text: """
+            Nesta atualização, facts traz somente extrações das fontes novas: source é sempre o rótulo de uma \
+            fonte nova. Não repita fatos já extraídos.
+            """)
+        ]
+    )
+
     private static let patientWikiV4 = AIPromptDefinition(
         id: "openpep/patient-wiki-pt-BR@4", purpose: .patientWiki,
         profileRevision: builtinProfileRevision,
@@ -978,6 +1024,7 @@ enum AIPromptCatalog {
         patientHistoryApple,
         patientHistoryOpenAI,
         patientWiki,
+        patientWikiIngest,
         patientOverview,
         assistantIntent,
         diagnosisSuggestion,

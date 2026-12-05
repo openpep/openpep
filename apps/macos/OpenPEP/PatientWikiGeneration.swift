@@ -193,7 +193,9 @@ struct PatientWikiGeneration: Decodable, Sendable {
     static let maximumPages = PatientWikiPagePath.maximumCount
     static let maximumPageCharacters = 20_000
 
-    static func decode(_ text: String, sourceCount: Int,
+    /// `partial` reads an ingest answer: only the pages created or replaced, possibly none, and
+    /// index.md and summary.md only when they change.
+    static func decode(_ text: String, sourceCount: Int, partial: Bool = false,
                        diagnostic: ((PatientWikiGenerationDiagnostic) -> Void)? = nil) throws -> Self {
         guard text.utf8.count <= OpenAITextService.Limits.patientWiki.responseBytes else {
             try reject(.init(code: .responseTooLarge), diagnostic: diagnostic)
@@ -214,7 +216,7 @@ struct PatientWikiGeneration: Decodable, Sendable {
             diagnostic?(.init(code: .overviewTooLong, count: overviewWords, maximum: maximumOverviewWords))
             throw PatientWikiGenerationIssue.overviewTooLong(wordCount: overviewWords, maximum: maximumOverviewWords)
         }
-        guard (2...maximumPages).contains(decoded.pages.count) else {
+        guard ((partial ? 0 : 2)...maximumPages).contains(decoded.pages.count) else {
             try reject(.init(code: .invalidPageCount, count: decoded.pages.count, maximum: maximumPages),
                        diagnostic: diagnostic)
         }
@@ -252,7 +254,7 @@ struct PatientWikiGeneration: Decodable, Sendable {
             }
             pages.append(PatientWikiPageDraft(path: draft.path, title: title, markdown: markdown, sources: draft.sources))
         }
-        guard paths.contains(PatientWikiPagePath.index), paths.contains(PatientWikiPagePath.summary) else {
+        guard partial || (paths.contains(PatientWikiPagePath.index) && paths.contains(PatientWikiPagePath.summary)) else {
             try reject(.init(code: .missingRequiredPage), diagnostic: diagnostic)
         }
         return Self(overview: decoded.overview, pages: pages, facts: decoded.facts)
@@ -332,9 +334,11 @@ struct PatientWikiGeneration: Decodable, Sendable {
         let others = resolved.filter { $0.path != PatientWikiPagePath.summary }
             .sorted { ($0.path == PatientWikiPagePath.index ? 0 : 1, $0.path) < ($1.path == PatientWikiPagePath.index ? 0 : 1, $1.path) }
         findings = PatientWikiLint.sorted(findings + PatientWikiLint.run([summary] + others, state: state))
-        let log = PatientWikiLogEntry(generatedAt: generatedAt, model: model, promptVersion: Self.prompt.id,
+        var log = PatientWikiLogEntry(generatedAt: generatedAt, model: model, promptVersion: Self.prompt.id,
             sourceFingerprint: context.fingerprint, evidenceFingerprint: context.evidenceFingerprint, sent: sent,
             pages: [PatientWikiPagePath.summary] + others.map(\.path), findings: findings)
+        // The next ingest compares it with the corrections then in force.
+        log.correctionsDigest = PatientAIContext.digest(Data(context.corrections.utf8))
         return PatientWikiPublication(
             summary: PatientWikiSummaryInput(markdown: summary.markdown, sourceFingerprint: context.fingerprint,
                 model: model, generatedAt: generatedAt,

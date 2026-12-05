@@ -11,7 +11,7 @@ struct AIPromptCatalogTests {
     @Test("catalog identities and ordered layers are explicit")
     func catalogStructure() {
         let prompts = AIPromptCatalog.all
-        #expect(prompts.count == 12)
+        #expect(prompts.count == 13)
         #expect(Set(prompts.map(\.id)).count == prompts.count)
         #expect(prompts.allSatisfy { !$0.id.isEmpty && !$0.layers.isEmpty })
         #expect(prompts.allSatisfy { prompt in
@@ -27,6 +27,10 @@ struct AIPromptCatalogTests {
         #expect(AIPromptCatalog.patientWiki.id == "openpep/patient-wiki-pt-BR@5")
         #expect(AIPromptCatalog.patientWiki.instructions.contains("index.md"))
         #expect(AIPromptCatalog.patientWiki.instructions.contains("dd/mm/aaaa"))
+        // The ingest prompt keeps the full prompt's editorial and fact contracts and stays a wiki prompt.
+        #expect(AIPromptCatalog.patientWikiIngest.purpose == .patientWiki)
+        #expect(AIPromptCatalog.patientWiki.layers.dropFirst().allSatisfy(AIPromptCatalog.patientWikiIngest.layers.contains))
+        #expect(AIPromptCatalog.patientWikiIngest.instructions.contains("fontes novas"))
         #expect(AIPromptCatalog.definition(id: "openpep/patient-wiki-pt-BR@4").map { digest($0.instructions) }
             == "6dc83ea11d70b18fbc5777572eabea49a03dfc22799ea5618417476c84a353cd")
         #expect(AIPromptCatalog.patientOverview.id == "openpep/patient-overview-pt-BR@1")
@@ -87,6 +91,7 @@ struct AIPromptCatalogTests {
             "openpep/patient-records-search-pt-BR@1": "edd96e425a5bad229ed2b267c0a4a280f3b0c2b9444ac9ce16a8bdfe21a3ef6b",
             "openpep/assistant-web-answer-pt-BR@1": "63a28615ae31a357067df0347a8ac76236f96ff5faa2285b72b1dab99cc20372",
             "openpep/patient-wiki-pt-BR@5": "b92a1021bc53552b18b01b3d05f03fc91e19617ba65aafb0ad03ac473336e8d6",
+            "openpep/patient-wiki-ingest-pt-BR@1": "fdd1055c82f223267dc34a8a302871b21c61da05dd2aa1ac645263a84b03c323",
             "openpep/patient-overview-pt-BR@1": "deac21c5e08f1a5f2df1fc062a41ef04ac783e72c4216e0c4c58f3cc1b4f3cfb",
             "openpep/snomed-search-terms-en@1": "62f514ab9c18629d26591b18b7c4fe6729750b71e33b3b4f114a5258a0e4b72a",
         ]
