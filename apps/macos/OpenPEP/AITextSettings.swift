@@ -145,10 +145,27 @@ enum AITextSettings {
     /// Codes the labels with the configured decision model, or returns nothing when it is off.
     @MainActor
     static func configuredSNOMEDCodings(_ items: [SNOMEDDecisionCoder.Item]) async throws -> [String: PatientIPSCoding] {
-        guard decisionProvider() != nil, let terms = PatientIPSTerminology.bundled else { return [:] }
-        return try await SNOMEDDecisionCoder(terminology: terms).code(items,
-            bridge: { items in try await SNOMEDDecisionCoder.englishTerms(for: items) },
-            decide: { state, questions in try await configuredDecision(state: state, questions: questions) })
+        try await configuredSNOMEDCodingsWithUsage(items).codings
+    }
+
+    /// The same coding, with the tokens the bridge and the decision calls reported.
+    @MainActor
+    static func configuredSNOMEDCodingsWithUsage(_ items: [SNOMEDDecisionCoder.Item]) async throws
+        -> SNOMEDDecisionCoder.Outcome {
+        guard decisionProvider() != nil, let terms = PatientIPSTerminology.bundled else { return .init() }
+        let meter = SNOMEDDecisionCoder.UsageMeter()
+        let codings = try await SNOMEDDecisionCoder(terminology: terms).code(items,
+            bridge: { items in
+                let (terms, usage) = try await SNOMEDDecisionCoder.englishTermsWithUsage(for: items)
+                await meter.addBridge(usage)
+                return terms
+            },
+            decide: { state, questions in
+                let result = try await configuredDecision(state: state, questions: questions)
+                await meter.addDecision(result.inputTokens)
+                return result
+            })
+        return .init(codings: codings, usage: await meter.usage)
     }
 
     @MainActor

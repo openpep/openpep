@@ -162,6 +162,25 @@ struct OpenAITextServiceTests {
         #expect(json["reasoning"] == nil)
     }
 
+    @Test("reads the reported token usage and ignores a malformed one without losing the answer")
+    func readsUsage() async throws {
+        let reported = OpenAIRecordingTransport(statusCode: 200, data: Data(#"""
+            {"id":"resp_usage","model":"gpt-6.2-sol","status":"completed",
+             "output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}],
+             "usage":{"input_tokens":1200,"output_tokens":340,"total_tokens":1540}}
+            """#.utf8))
+        let result = try await OpenAITextService(transport: reported).respond(input: "Sintético",
+            instructions: "Sintético", model: "gpt-6.2-sol", apiKey: "sk-synthetic")
+        #expect(result.usage == OpenAITextUsage(inputTokens: 1_200, outputTokens: 340))
+        for body in [#"{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}],"usage":"x"}"#,
+                     #"{"id":"r","model":"m","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Ok"}]}]}"#] {
+            let transport = OpenAIRecordingTransport(statusCode: 200, data: Data(body.utf8))
+            let plain = try await OpenAITextService(transport: transport).respond(input: "Sintético",
+                instructions: "Sintético", model: "m", apiKey: "sk-synthetic")
+            #expect(plain.text == "Ok" && plain.usage == nil)
+        }
+    }
+
     @Test("sends the low reasoning effort only to the clinical model family")
     func reasoningEffort() async throws {
         let transport = OpenAIRecordingTransport(statusCode: 200, data: Data(#"""
