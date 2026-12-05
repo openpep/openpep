@@ -285,7 +285,8 @@ final class AssistantSession {
 
     /// The earlier turns a question read with tools resends: the last ten with an answer in text,
     /// oldest first, each answer without source markers and cut at 4,000 characters, and the oldest
-    /// dropped until all fit in 24,000. Navigation, local readings and errors are not resent.
+    /// dropped until all fit in 24,000. Only answers the model wrote are resent: navigation, local
+    /// readings, the agenda, lists of records and errors stay on this Mac.
     var history: [AssistantHistoryTurn] {
         var result = turns.compactMap { turn -> AssistantHistoryTurn? in
             guard let answer = Self.historyAnswer(turn) else { return nil }
@@ -305,10 +306,6 @@ final class AssistantSession {
             text = AssistantAnswerPresentation.plainText(tool.text)
         } else if let answer = turn.answer {
             text = AssistantAnswerPresentation.plainText(answer.result.text)
-        } else if let records = turn.records {
-            text = ([records.summary] + records.rows.map { "- \($0.patientName): \($0.text)" }).joined(separator: "\n")
-        } else if let visits = turn.visits {
-            text = ([visits.criterion, visits.summary] + visits.rows.map { "- \($0.patientName)" }).joined(separator: "\n")
         } else if let web = turn.web {
             text = AssistantAnswerPresentation.plainText(web.text)
         } else {

@@ -145,7 +145,8 @@ struct AssistantToolQuestionService {
         }
     }
 
-    /// Every [F#] must name a source shown in this run; the patient comes from the app's own map.
+    /// Every [F#] must name a source of a patient opened in this run (by a tool that showed that
+    /// patient's sources, wiki pages or passages); the patient comes from the app's own map.
     static func citedSources(_ text: String, tools: VaultReadTools) async throws -> [AssistantCitedSource] {
         var numbers = Set<Int>()
         for match in text.matches(of: /\[F(\d+)\]/) {

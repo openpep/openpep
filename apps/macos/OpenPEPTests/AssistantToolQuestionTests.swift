@@ -93,6 +93,27 @@ struct AssistantToolQuestionTests {
         #expect(await transport.count == 0)
     }
 
+    @Test("the run record keeps no searched term and no text the tools returned")
+    func runRecordWithoutClinicalText() async throws {
+        let fixture = try VaultReadToolsTests.Fixture()
+        let vault = fixture.vault
+        let transport = ScriptedTransport([
+            .ok(OpenAIToolLoopTests.calls([("c1", "buscar_no_prontuario", #"{"termo":"sentinelaxyz","paciente":""}"#),
+                                           ("c2", "buscar_no_prontuario", #"{"termo":"consulta","paciente":""}"#)])),
+            .ok(OpenAIToolLoopTests.message("Resposta sem citação.")),
+        ])
+        let answer = try await AssistantToolQuestionService().answer(question: "Quem teve consulta?", vault: vault,
+            authorizationURL: vault.url, focusPatientID: nil, screenPatientID: nil, history: [], toolRequest: request(transport))
+        let record = String(describing: answer.run)
+        #expect(!record.contains("sentinelaxyz") && answer.run.calls.count == 2)
+        let bodies = try await transport.bodies()
+        let outputs = try #require(bodies.last?["input"] as? [[String: Any]]).compactMap { $0["output"] as? String }
+        #expect(outputs.count == 2)
+        let lines = outputs.flatMap { $0.split(separator: "\n") }.filter { $0.count > 30 }
+        #expect(!lines.isEmpty)
+        for line in lines { #expect(!record.contains(line)) }
+    }
+
     @Test("the session resends earlier requests and answers, never what the tools read, and forgets them when cleared")
     func conversationIsResent() async throws {
         let fixture = try VaultReadToolsTests.Fixture()
@@ -172,6 +193,14 @@ struct AssistantToolQuestionTests {
         session.submit(interpret: { _ in throw OpenAITextIssue.networkUnavailable }, resolve: { _ in .init(patients: [], approximate: false) },
                        navigate: { _, _ in })
         try await until { !session.isBusy }
+        // Nor the agenda, which stays on this Mac.
+        session.prompt = "Quem não volta há 6 meses?"
+        session.submit(interpret: { _ in .searchVisits(.withoutVisit(6, .meses)) }, resolve: { _ in .init(patients: [], approximate: false) },
+                       navigate: { _, _ in }, searchVisits: { query in
+                           AssistantVisitsAnswer.make(query, patients: [ana], unavailablePatients: 0, now: Date())
+                       }, context: .init(patientID: nil, patientName: nil))
+        try await until { !session.isBusy }
+        #expect(session.visitsAnswer != nil)
         try await ask("Pergunta 12", answer: "Resposta 12.")
 
         let last = try #require(received.last)
