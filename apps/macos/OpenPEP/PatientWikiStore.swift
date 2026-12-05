@@ -22,6 +22,8 @@ struct PatientWikiSummaryInput: Equatable, Sendable {
     var omittedFactCount: Int = 0
     /// Sources without the corrections block; written so a new note does not block IPS review.
     var evidenceFingerprint: String? = nil
+    /// File hashes of the sources cited in summary.md; set only by a multi-page publication.
+    var citations: [PatientWikiCitation]? = nil
 }
 
 struct PatientWikiSummary: Equatable, Sendable {
@@ -36,6 +38,10 @@ struct PatientWikiSummary: Equatable, Sendable {
     let promptVersion: String?
     let omittedFactCount: Int
     let evidenceFingerprint: String?
+    /// File hashes of the sources cited in the narrative (multi-page wiki only).
+    let citations: [PatientWikiCitation]
+    /// The other pages of this generation; nil for a wiki with a single summary.
+    let pageEntries: [PatientWikiPageEntry]?
     let persistedData: Data
 
     init(
@@ -50,6 +56,8 @@ struct PatientWikiSummary: Equatable, Sendable {
         promptVersion: String? = nil,
         omittedFactCount: Int = 0,
         evidenceFingerprint: String? = nil,
+        citations: [PatientWikiCitation] = [],
+        pageEntries: [PatientWikiPageEntry]? = nil,
         persistedData: Data
     ) {
         self.markdown = markdown
@@ -63,7 +71,14 @@ struct PatientWikiSummary: Equatable, Sendable {
         self.promptVersion = promptVersion
         self.omittedFactCount = omittedFactCount
         self.evidenceFingerprint = evidenceFingerprint
+        self.citations = citations
+        self.pageEntries = pageEntries
         self.persistedData = persistedData
+    }
+
+    /// summary.md as a page of the multi-page wiki.
+    var page: PatientWikiPage {
+        PatientWikiPage(path: PatientWikiPagePath.summary, title: "Resumo", markdown: markdown, citations: citations)
     }
 
     /// IPS review stays valid while the evidence is unchanged; a complementary note or a
@@ -85,6 +100,17 @@ struct PatientWikiSnapshot: Equatable, Sendable {
     let corrections: PatientWikiCorrections?
     let summaryIssue: String?
     let correctionsIssue: String?
+    /// Every page of a multi-page wiki, summary.md included, read as one consistent generation.
+    var pages: [PatientWikiPage]? = nil
+    var pagesIssue: String? = nil
+}
+
+/// One generation of the multi-page wiki: summary.md, every other page and its log.md entry.
+struct PatientWikiPublication: Sendable {
+    var summary: PatientWikiSummaryInput
+    /// Every page except summary.md; index.md is required.
+    var pages: [PatientWikiPage]
+    var log: PatientWikiLogEntry
 }
 
 enum PatientWikiWriteStep: Equatable, Sendable {
@@ -108,6 +134,8 @@ struct PatientWikiStore {
         let promptVersion: String?
         let omittedFactCount: Int?
         var evidenceFingerprint: String? = nil
+        var citations: [PatientWikiCitation]? = nil
+        var pages: [PatientWikiPageEntry]? = nil
 
         enum CodingKeys: String, CodingKey {
             case schema
@@ -120,6 +148,7 @@ struct PatientWikiStore {
             case promptVersion = "prompt_version"
             case omittedFactCount = "omitted_fact_count"
             case evidenceFingerprint = "evidence_fingerprint"
+            case citations, pages
         }
     }
 
@@ -131,7 +160,15 @@ struct PatientWikiStore {
         self.faultInjector = faultInjector
     }
 
+    /// A generation replaces the whole directory at once. A read that straddles that swap finds
+    /// pages that do not match summary.md and reads once more.
     func load(for patient: PatientSummary) throws -> PatientWikiSnapshot {
+        let first = try loadOnce(for: patient)
+        guard first.pagesChanged else { return first.snapshot }
+        return try loadOnce(for: patient).snapshot
+    }
+
+    private func loadOnce(for patient: PatientSummary) throws -> (snapshot: PatientWikiSnapshot, pagesChanged: Bool) {
         let wikiURL = try validatedWikiDirectory(for: patient)
         let summaryURL = wikiURL.appending(path: "summary.md", directoryHint: .notDirectory)
         let correctionsURL = wikiURL.appending(path: "corrections.md", directoryHint: .notDirectory)
@@ -163,12 +200,32 @@ struct PatientWikiStore {
             correctionsIssue = wikiIssueText(error)
         }
 
-        return PatientWikiSnapshot(
+        var pages: [PatientWikiPage]?
+        var pagesIssue: String?
+        var pagesChanged = false
+        if let summary, let entries = summary.pageEntries {
+            do {
+                pages = try [summary.page] + entries.map { entry in
+                    let url = wikiURL.appending(path: entry.path, directoryHint: .notDirectory)
+                    guard let data = try readManagedFileIfPresent(url), PatientAIContext.digest(data) == entry.sha256 else {
+                        pagesChanged = true
+                        throw wikiIssue("wiki.pages_changed", entry.path, "As páginas da wiki mudaram durante a leitura. Reabra a wiki.")
+                    }
+                    return try decodePage(data, path: entry.path, patientID: patient.patientID)
+                }
+            } catch {
+                pagesIssue = wikiIssueText(error)
+            }
+        }
+
+        return (PatientWikiSnapshot(
             summary: summary,
             corrections: corrections,
             summaryIssue: summaryIssue,
-            correctionsIssue: correctionsIssue
-        )
+            correctionsIssue: correctionsIssue,
+            pages: pages,
+            pagesIssue: pagesIssue
+        ), pagesChanged)
     }
 
     func saveSummary(
@@ -179,22 +236,7 @@ struct PatientWikiStore {
         validateSources: () throws -> Void = {}
     ) throws -> PatientWikiSummary {
         let normalizedMarkdown = try normalizeMarkdown(input.markdown, maximumBytes: 1_048_576)
-        let header = SummaryHeader(
-            schema: input.proposals.contains(where: \.requiresIPSSchema) ? "openpep/patient-wiki@4" : input.promptVersion == nil
-                ? (input.overview == nil ? "openpep/patient-wiki@1" : "openpep/patient-wiki@2")
-                : "openpep/patient-wiki@3",
-            patientID: patient.patientID,
-            sourceFingerprint: input.sourceFingerprint,
-            model: input.model,
-            generatedAt: input.generatedAt,
-            sources: input.sources,
-            overview: input.overview?.precomposedStringWithCanonicalMapping,
-            exclusions: input.exclusions,
-            proposals: input.overview == nil ? nil : input.proposals,
-            promptVersion: input.promptVersion,
-            omittedFactCount: input.overview == nil ? nil : input.omittedFactCount,
-            evidenceFingerprint: input.overview == nil ? nil : input.evidenceFingerprint
-        )
+        let header = header(for: patient, input: input, pages: nil)
         try validate(header, expectedPatientID: patient.patientID)
         let candidateData = try encodeSummary(header: header, markdown: normalizedMarkdown)
         let wikiURL = try validatedWikiDirectory(for: patient)
@@ -265,6 +307,275 @@ struct PatientWikiStore {
         // Corrections participate in the fingerprint; trigger ordinary revalidation.
         PatientClinicalChange.post(for: patient)
         return PatientWikiCorrections(markdown: normalized, persistedData: candidateData)
+    }
+
+    private func header(for patient: PatientSummary, input: PatientWikiSummaryInput,
+                        pages: [PatientWikiPageEntry]?) -> SummaryHeader {
+        SummaryHeader(
+            schema: pages != nil ? Self.pagesSchema
+                : input.proposals.contains(where: \.requiresIPSSchema) ? "openpep/patient-wiki@4" : input.promptVersion == nil
+                ? (input.overview == nil ? "openpep/patient-wiki@1" : "openpep/patient-wiki@2")
+                : "openpep/patient-wiki@3",
+            patientID: patient.patientID,
+            sourceFingerprint: input.sourceFingerprint,
+            model: input.model,
+            generatedAt: input.generatedAt,
+            sources: input.sources,
+            overview: input.overview?.precomposedStringWithCanonicalMapping,
+            exclusions: input.exclusions,
+            proposals: input.overview == nil ? nil : input.proposals,
+            promptVersion: input.promptVersion,
+            omittedFactCount: input.overview == nil ? nil : input.omittedFactCount,
+            evidenceFingerprint: input.overview == nil ? nil : input.evidenceFingerprint,
+            citations: pages == nil ? nil : input.citations ?? [],
+            pages: pages
+        )
+    }
+
+    static let pagesSchema = "openpep/patient-wiki@5"
+    static let pageSchema = "openpep/patient-wiki-page@1"
+    static let maximumLogBytes = 8 * 1_048_576
+
+    /// Publishes every page of a generation at once. The new wiki/ is assembled in the vault's
+    /// recovery/ folder, with the files other flows own (review.json, overview.json, corrections.md)
+    /// copied byte for byte, reopened and checked, then swapped with the current directory in one
+    /// rename. The directory swapped out must still hold exactly what was read before, or the
+    /// swap is undone. log.md receives one more entry after its previous bytes.
+    func publishWiki(
+        for patient: PatientSummary,
+        publication: PatientWikiPublication,
+        expectedSummaryData: Data?,
+        expectedCorrectionsData: Data?,
+        validateSources: () throws -> Void = {}
+    ) throws -> PatientWikiSummary {
+        let pages = publication.pages
+        guard pages.count < PatientWikiPagePath.maximumCount,
+              pages.allSatisfy({ PatientWikiPagePath.isValid($0.path) && $0.path != PatientWikiPagePath.summary }),
+              Set(pages.map(\.path)).count == pages.count,
+              pages.contains(where: { $0.path == PatientWikiPagePath.index }) else {
+            throw wikiIssue("wiki.pages", "/pages", "As páginas da wiki não formam um conjunto válido.")
+        }
+        var files: [String: Data] = [:]
+        var entries: [PatientWikiPageEntry] = []
+        for page in pages {
+            let data = try encodePage(page, patientID: patient.patientID)
+            files[page.path] = data
+            entries.append(PatientWikiPageEntry(path: page.path, sha256: PatientAIContext.digest(data)))
+        }
+        let header = header(for: patient, input: publication.summary, pages: entries)
+        try validate(header, expectedPatientID: patient.patientID)
+        let summaryData = try encodeSummary(header: header,
+            markdown: normalizeMarkdown(publication.summary.markdown, maximumBytes: 1_048_576))
+        files[PatientWikiPagePath.summary] = summaryData
+        let logEntry = Data(publication.log.markdown.utf8)
+        let wikiURL = try validatedWikiDirectory(for: patient)
+        let recovery = try recoveryDirectory(for: patient)
+
+        try coordinatedWrite(wikiURL) { wiki in
+            let before = try tree(at: wiki)
+            guard before[PatientWikiPagePath.summary] == expectedSummaryData,
+                  before["corrections.md"] == expectedCorrectionsData else {
+                throw wikiIssue("wiki.revision_conflict", wiki.path, "A wiki mudou. Reabra antes de salvar.")
+            }
+            var candidate = files
+            for (path, data) in before where !path.contains("/") && !PatientWikiPagePath.generated.contains(path) {
+                candidate[path] = data
+            }
+            let log = (before[PatientWikiPagePath.log] ?? Data(PatientWikiLogEntry.header.utf8)) + logEntry
+            guard log.count <= Self.maximumLogBytes else {
+                throw wikiIssue("wiki.maximum_size", PatientWikiPagePath.log, "O registro da wiki excede 8 MiB.")
+            }
+            candidate[PatientWikiPagePath.log] = log
+            try swapIn(candidate, at: wiki, recovery: recovery, expected: before, validate: validateSources)
+        }
+        let summary = try decodeSummary(summaryData, patientID: patient.patientID, source: PatientWikiPagePath.summary)
+        PatientClinicalChange.post(for: patient)
+        return summary
+    }
+
+    private func swapIn(_ candidate: [String: Data], at wiki: URL, recovery: URL,
+                        expected before: [String: Data], validate: () throws -> Void) throws {
+        let staging = recovery.appending(path: "wiki-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
+        var preserveStaging = false
+        defer {
+            if !preserveStaging, pathExists(staging) { try? fileManager.removeItem(at: staging) }
+        }
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        for (path, data) in candidate.sorted(by: { $0.key < $1.key }) {
+            let url = staging.appending(path: path, directoryHint: .notDirectory)
+            let folder = url.deletingLastPathComponent()
+            if !pathExists(folder) { try fileManager.createDirectory(at: folder, withIntermediateDirectories: false) }
+            try data.write(to: url, options: [.withoutOverwriting])
+        }
+        guard try tree(at: staging) == candidate else {
+            throw wikiIssue("wiki.reopen_mismatch", staging.path, "A wiki preparada diverge dos bytes validados.")
+        }
+        try faultInjector?(.candidateWritten)
+        guard try tree(at: wiki) == before else {
+            throw wikiIssue("wiki.revision_conflict", wiki.path, "A wiki mudou. Reabra antes de salvar.")
+        }
+        try validate()
+
+        try atomicSwap(wiki, staging)
+        var previous: [String: Data]?
+        do {
+            try faultInjector?(.published)
+            previous = try tree(at: staging)
+            guard previous == before else {
+                throw wikiIssue("wiki.revision_conflict", wiki.path, "A wiki mudou durante a publicação e foi mantida.")
+            }
+            try validate()
+            guard try tree(at: wiki) == candidate else {
+                throw wikiIssue("wiki.reopen_mismatch", wiki.path, "A wiki reaberta diverge da escrita validada.")
+            }
+        } catch {
+            do {
+                try atomicSwap(wiki, staging)
+                guard try tree(at: wiki) == (previous ?? before) else {
+                    throw wikiIssue("wiki.rollback_mismatch", wiki.path, "A recuperação não restaurou a wiki anterior.")
+                }
+            } catch let recoveryError {
+                preserveStaging = true
+                throw wikiIssue("wiki.rollback_failed", staging.path,
+                                "A recuperação da wiki falhou; a outra versão foi preservada em recovery. \(recoveryError.localizedDescription)")
+            }
+            throw error
+        }
+    }
+
+    /// Every regular file under a wiki directory by relative path. Links and special files stop
+    /// the publication instead of being followed or dropped.
+    private func tree(at root: URL) throws -> [String: Data] {
+        var result: [String: Data] = [:]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
+        func visit(_ directory: URL, prefix: String, depth: Int) throws {
+            for child in try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) {
+                let name = prefix + child.lastPathComponent
+                let values = try child.resourceValues(forKeys: Set(keys))
+                if values.isSymbolicLink == true {
+                    throw wikiIssue("filesystem.symlink", name, "A wiki contém um link simbólico; nada foi publicado.")
+                } else if values.isDirectory == true, depth < 4 {
+                    try visit(child, prefix: name + "/", depth: depth + 1)
+                } else if values.isRegularFile == true {
+                    result[name] = try Data(contentsOf: child)
+                } else {
+                    throw wikiIssue("filesystem.regular_file", name, "A wiki contém um item não reconhecido; nada foi publicado.")
+                }
+            }
+        }
+        try visit(root, prefix: "", depth: 0)
+        return result
+    }
+
+    private func recoveryDirectory(for patient: PatientSummary) throws -> URL {
+        let patients = patient.url.deletingLastPathComponent()
+        guard patients.lastPathComponent == "patients" else {
+            throw wikiIssue("wiki.patient_binding", patient.patientID, "A wiki não pertence a um paciente válido.")
+        }
+        let recovery = patients.deletingLastPathComponent().appending(path: "recovery", directoryHint: .isDirectory)
+        if !pathExists(recovery) { try fileManager.createDirectory(at: recovery, withIntermediateDirectories: false) }
+        try requireDirectory(recovery)
+        return recovery
+    }
+
+    private func atomicSwap(_ first: URL, _ second: URL) throws {
+        let result = first.path.withCString { firstPath in
+            second.path.withCString { secondPath in
+                renameatx_np(AT_FDCWD, firstPath, AT_FDCWD, secondPath, UInt32(RENAME_SWAP))
+            }
+        }
+        guard result == 0 else {
+            if errno == ENOTSUP {
+                throw wikiIssue("filesystem.atomic_swap", first.path, "Este volume não permite trocar a wiki de uma só vez.")
+            }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+    }
+
+    private struct PageHeader: Codable, Equatable {
+        let schema: String
+        let patientID: String
+        let title: String
+        let citations: [PatientWikiCitation]
+
+        enum CodingKeys: String, CodingKey {
+            case schema, title, citations
+            case patientID = "patient_id"
+        }
+    }
+
+    private func encodePage(_ page: PatientWikiPage, patientID: String) throws -> Data {
+        let title = page.title.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        guard isSafeShortText(title, maximum: 200) else {
+            throw wikiIssue("wiki.page_title", page.path, "O título de uma página é inválido.")
+        }
+        try validateCitations(page.citations, patientID: patientID, path: page.path)
+        let markdown = try normalizeMarkdown(page.markdown, maximumBytes: 256 * 1_024)
+        guard !markdown.isEmpty else { throw wikiIssue("wiki.markdown", page.path, "Uma página da wiki está vazia.") }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let metadata = try encoder.encode(PageHeader(schema: Self.pageSchema, patientID: patientID,
+                                                     title: title, citations: page.citations))
+        return Data(("---\n" + String(decoding: metadata, as: UTF8.self) + "\n---\n" + markdown).utf8)
+    }
+
+    private func decodePage(_ data: Data, path: String, patientID: String) throws -> PatientWikiPage {
+        guard PatientWikiPagePath.isValid(path), path != PatientWikiPagePath.summary,
+              data.count <= 512 * 1_024,
+              !data.starts(with: [0xef, 0xbb, 0xbf]),
+              let text = String(data: data, encoding: .utf8),
+              !text.unicodeScalars.contains(where: { $0.value == 0x0d || $0.value == 0 }),
+              text.precomposedStringWithCanonicalMapping.utf8.elementsEqual(text.utf8),
+              text.hasPrefix("---\n"),
+              let separator = text.range(of: "\n---\n", range: text.index(text.startIndex, offsetBy: 4)..<text.endIndex) else {
+            throw wikiIssue("wiki.page_format", path, "A página deve ser Markdown UTF-8, NFC e LF com metadados JSON.")
+        }
+        let metadata = String(text[text.index(text.startIndex, offsetBy: 4)..<separator.lowerBound])
+        guard let header = try? JSONDecoder().decode(PageHeader.self, from: Data(metadata.utf8)),
+              header.schema == Self.pageSchema, isSafeShortText(header.title, maximum: 200) else {
+            throw wikiIssue("wiki.metadata", path, "Os metadados JSON da página são inválidos.")
+        }
+        guard header.patientID == patientID else {
+            throw wikiIssue("wiki.patient_binding", path, "A página pertence a outro paciente.")
+        }
+        try validateCitations(header.citations, patientID: patientID, path: path)
+        return PatientWikiPage(path: path, title: header.title, markdown: String(text[separator.upperBound...]),
+                               citations: header.citations)
+    }
+
+    private func validateCitations(_ citations: [PatientWikiCitation], patientID: String, path: String) throws {
+        var labels = Set<String>()
+        guard citations.count <= 1_000 else {
+            throw wikiIssue("wiki.citation", path, "Uma página cita fontes demais.")
+        }
+        for citation in citations {
+            let registration = citation.id == patientID && citation.path == "patient.yaml"
+            guard citation.label.range(of: "^F[1-9][0-9]{0,5}$", options: .regularExpression) != nil,
+                  labels.insert(citation.label).inserted,
+                  registration || (isWikiSourceID(citation.id) && isSafeSourcePath(citation.path)),
+                  isSHA256(citation.sha256) else {
+                throw wikiIssue("wiki.citation", path, "Uma citação da wiki não identifica uma fonte válida.")
+            }
+        }
+    }
+
+    private func validatePageEntries(_ pages: [PatientWikiPageEntry]) throws {
+        guard pages.count < PatientWikiPagePath.maximumCount,
+              pages.allSatisfy({ PatientWikiPagePath.isValid($0.path) && $0.path != PatientWikiPagePath.summary
+                  && isSHA256($0.sha256) }),
+              Set(pages.map(\.path)).count == pages.count,
+              pages.contains(where: { $0.path == PatientWikiPagePath.index }) else {
+            throw wikiIssue("wiki.pages", "/pages", "A lista de páginas da wiki é inválida.")
+        }
+    }
+
+    /// SHA-256 of a cited source file as it is now, or nil when it is no longer a regular file.
+    func sourceFileDigest(for patient: PatientSummary, path: String) -> String? {
+        guard path == "patient.yaml" || isSafeSourcePath(path) else { return nil }
+        let url = patient.url.appending(path: path, directoryHint: .notDirectory)
+        guard (try? requireRegularFile(url)) != nil,
+              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return nil }
+        return PatientAIContext.digest(data)
     }
 
     func coordinatedWrite(_ wikiURL: URL, operation: (URL) throws -> Void) throws {
@@ -467,16 +778,20 @@ struct PatientWikiStore {
             promptVersion: header.promptVersion,
             omittedFactCount: header.omittedFactCount ?? 0,
             evidenceFingerprint: header.evidenceFingerprint,
+            citations: header.citations ?? [],
+            pageEntries: header.pages,
             persistedData: data
         )
     }
 
     private func validate(_ header: SummaryHeader, expectedPatientID: String) throws {
-        guard ["openpep/patient-wiki@1", "openpep/patient-wiki@2", "openpep/patient-wiki@3", "openpep/patient-wiki@4"].contains(header.schema) else {
+        guard ["openpep/patient-wiki@1", "openpep/patient-wiki@2", "openpep/patient-wiki@3", "openpep/patient-wiki@4",
+               Self.pagesSchema].contains(header.schema) else {
             throw wikiIssue("wiki.schema", "/schema", "O schema da wiki não é reconhecido.")
         }
         let structured = header.schema != "openpep/patient-wiki@1"
-        let version3 = ["openpep/patient-wiki@3", "openpep/patient-wiki@4"].contains(header.schema)
+        let version3 = ["openpep/patient-wiki@3", "openpep/patient-wiki@4", Self.pagesSchema].contains(header.schema)
+        let multiPage = header.schema == Self.pagesSchema
         if structured {
             guard let overview = header.overview, isSafeShortText(overview, maximum: 8_000),
                   let exclusions = header.exclusions, exclusions.isValid,
@@ -486,7 +801,9 @@ struct PatientWikiStore {
             }
             for fact in proposals {
                 try fact.validate()
-                guard header.schema == "openpep/patient-wiki@4" || !fact.requiresIPSSchema else { throw OpenAITextIssue.invalidResponse }
+                guard header.schema == "openpep/patient-wiki@4" || multiPage || !fact.requiresIPSSchema else {
+                    throw OpenAITextIssue.invalidResponse
+                }
                 guard fact.patientID == expectedPatientID, header.sources.contains(fact.source) else {
                     throw wikiIssue("wiki.fact_source", "/proposals", "Proposta sem fonte correspondente.")
                 }
@@ -508,6 +825,21 @@ struct PatientWikiStore {
         }
         guard header.patientID == expectedPatientID, OpenPEPIdentifier.isPatient(header.patientID) else {
             throw wikiIssue("wiki.patient_binding", "/patient_id", "A página pertence a outro paciente.")
+        }
+        if multiPage {
+            guard let citations = header.citations, let pages = header.pages else {
+                throw wikiIssue("wiki.pages", "/pages", "A wiki de páginas exige a lista de páginas e as citações do resumo.")
+            }
+            try validateCitations(citations, patientID: expectedPatientID, path: "/citations")
+            for citation in citations {
+                guard let index = Int(citation.label.dropFirst()), header.sources.indices.contains(index - 1),
+                      header.sources[index - 1].id == citation.id, header.sources[index - 1].path == citation.path else {
+                    throw wikiIssue("wiki.citation", "/citations", "Uma citação do resumo não corresponde às fontes enviadas.")
+                }
+            }
+            try validatePageEntries(pages)
+        } else if header.citations != nil || header.pages != nil {
+            throw wikiIssue("wiki.pages", "/pages", "Páginas da wiki exigem schema próprio.")
         }
         guard header.evidenceFingerprint.map(isSHA256) ?? true,
               header.evidenceFingerprint == nil || structured else {
