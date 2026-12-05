@@ -407,14 +407,15 @@ struct OpenAITextService: Sendable {
         ], required: ["kind", "label", "text", "source", "quote", "date", "clinicalStatus", "certainty",
                       "medicationUse", "dosage", "measurement", "value", "unit", "method", "observationStatus", "ips"])
 
-        static let patientWiki = JSONSchemaFormat(name: "patient_wiki", schema: ObjectSchema(properties: [
+        static let patientWiki = JSONSchemaFormat(name: "patient_wiki_pages", schema: ObjectSchema(properties: [
             "overview": .object(wikiParagraph),
-            "facts": .array(items: .object(wikiFact), maxItems: 100),
-            "sections": .array(items: .object(ObjectSchema(properties: [
-                "topic": .string(enumValues: PatientWikiTopic.allCases.map(\.rawValue)),
-                "paragraphs": .array(items: .object(wikiParagraph), maxItems: 20)
-            ], required: ["topic", "paragraphs"])), maxItems: PatientWikiTopic.allCases.count)
-        ], required: ["overview", "sections", "facts"]))
+            "pages": .array(items: .object(ObjectSchema(properties: [
+                "path": .string(enumValues: nil), "title": .string(enumValues: nil),
+                "markdown": .string(enumValues: nil),
+                "sources": .array(items: .string(enumValues: nil), maxItems: 1_000)
+            ], required: ["path", "title", "markdown", "sources"])), maxItems: PatientWikiGeneration.maximumPages),
+            "facts": .array(items: .object(wikiFact), maxItems: 100)
+        ], required: ["overview", "pages", "facts"]))
 
         static let patientOverview = JSONSchemaFormat(name: "patient_overview", schema: ObjectSchema(properties: [
             "summary": .object(wikiParagraph),

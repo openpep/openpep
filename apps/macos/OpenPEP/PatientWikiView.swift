@@ -374,6 +374,7 @@ struct PatientWikiView: View {
             var attemptInputBytes = 0
             var attemptResponseBytes = 0
             var omittedFactCount = 0
+            var lintCount = 0
             defer { task = nil }
             do {
                 let context = context
@@ -456,20 +457,20 @@ struct PatientWikiView: View {
                             ?? Self.safeErrorCode(error))
                     throw error
                 }
-                _ = try PatientWikiStore().saveSummary(for: current.patient,
-                    input: PatientWikiSummaryInput(markdown: generation.markdown, sourceFingerprint: captured.fingerprint,
-                        model: result.model, generatedAt: ISO8601DateFormatter().string(from: Date()),
-                        sources: captured.entries.map { PatientWikiSource(id: $0.id, path: $0.source,
-                            sha256: PatientAIContext.digest(Data($0.text.utf8))) },
-                        overview: generation.overviewText, exclusions: captured.exclusions,
-                        proposals: proposals,
-                        promptVersion: PatientWikiGeneration.prompt.id,
-                        omittedFactCount: omittedFactCount,
-                        evidenceFingerprint: captured.evidenceFingerprint),
-                    expectedData: expectedSummary, expectedCorrectionsData: expectedCorrections,
+                // Citations point to the file hash of each source sent, checked again at publication.
+                let sent = try current.sentCitations()
+                let publication = generation.publication(context: captured, sent: sent, proposals: proposals,
+                    omittedFactCount: omittedFactCount, model: result.model,
+                    generatedAt: ISO8601DateFormatter().string(from: Date()),
+                    state: PatientWikiSourceState.current(for: current.patient, paths: Set(sent.map(\.path)),
+                        generationSourceIDs: Set(sent.map(\.id))))
+                lintCount = publication.log.findings.count
+                _ = try PatientWikiStore().publishWiki(for: current.patient, publication: publication,
+                    expectedSummaryData: expectedSummary, expectedCorrectionsData: expectedCorrections,
                     validateSources: {
                         let latest = try PatientWikiContext.load(context: context, corrections: correctionText)
-                        guard latest.writingAllowed, latest.fingerprint == captured.fingerprint else { throw PatientAIIssue.changed }
+                        guard latest.writingAllowed, latest.fingerprint == captured.fingerprint,
+                              try latest.sentCitations() == sent else { throw PatientAIIssue.changed }
                         try Task.checkCancellation()
                     })
                 saved = try PatientWikiStore().load(for: current.patient)
@@ -485,6 +486,9 @@ struct PatientWikiView: View {
                     issue = omittedFactCount > 0
                         ? "IPS atualizado. Dados não incluídos no IPS: \(omittedFactCount). Confira as fontes."
                         : "IPS atualizado."
+                }
+                if lintCount > 0 {
+                    issue = (issue ?? "") + " A conferência da wiki encontrou \(lintCount) \(lintCount == 1 ? "aviso" : "avisos")."
                 }
             } catch is CancellationError {
                 Self.logAttempt(attemptID, phase: "cancel", started: attemptStarted,

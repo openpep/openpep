@@ -51,13 +51,11 @@ struct SyntheticWikiMaintenanceTests {
                 let generation = try PatientWikiGeneration.decode(String(contentsOf: dir.appending(path: "generation.json"), encoding: .utf8), sourceCount: captured.entries.count)
                 let facts = try PatientWikiFact.bind(generation.facts, to: captured)
                 if mode == "apply" {
-                _ = try PatientWikiStore().saveSummary(for: patient,
-                    input: .init(markdown: generation.markdown, sourceFingerprint: captured.fingerprint,
-                        model: "gpt-5.6-luna/codex", generatedAt: ISO8601DateFormatter().string(from: Date()),
-                        sources: captured.entries.map { .init(id: $0.id, path: $0.source, sha256: PatientAIContext.digest(Data($0.text.utf8))) },
-                        overview: generation.overviewText, exclusions: captured.exclusions,
-                        proposals: facts, promptVersion: PatientWikiGeneration.prompt.id),
-                    expectedData: previous, expectedCorrectionsData: priorCorrections,
+                let publication = generation.publication(context: captured, sent: try captured.sentCitations(),
+                    proposals: facts, omittedFactCount: 0, model: "gpt-5.6-luna/codex",
+                    generatedAt: ISO8601DateFormatter().string(from: Date()))
+                _ = try PatientWikiStore().publishWiki(for: patient, publication: publication,
+                    expectedSummaryData: previous, expectedCorrectionsData: priorCorrections,
                     validateSources: {
                         let current = try PatientWikiContext.load(context: context, corrections: corrections)
                         guard current.writingAllowed, current.fingerprint == captured.fingerprint else { throw PatientAIIssue.changed }

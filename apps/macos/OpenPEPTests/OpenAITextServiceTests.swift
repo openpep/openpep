@@ -84,7 +84,7 @@ struct OpenAITextServiceTests {
         let format = try #require(text["format"] as? [String: Any])
         let schema = try #require(format["schema"] as? [String: Any])
         #expect(format["strict"] as? Bool == true)
-        #expect(Set(schema["required"] as? [String] ?? []) == Set(["overview", "sections", "facts"]))
+        #expect(Set(schema["required"] as? [String] ?? []) == Set(["overview", "pages", "facts"]))
         let properties = try #require(schema["properties"] as? [String: Any])
         let facts = try #require(properties["facts"] as? [String: Any])
         let item = try #require(facts["items"] as? [String: Any])
@@ -286,7 +286,7 @@ struct OpenAITextServiceTests {
                 diagnostic: { wikiDiagnostic = $0 })
         }
         #expect(wikiDiagnostic?.code == .emptySources)
-        #expect(wikiDiagnostic?.sectionIndex == nil && wikiDiagnostic?.paragraphIndex == nil)
+        #expect(wikiDiagnostic?.pageIndex == nil)
 
         let factContext = try PatientWikiContext.make(
             patient: PatientSummary(
@@ -373,9 +373,9 @@ struct OpenAITextServiceTests {
     }
     """#.utf8)
 
-    private static let validWikiText = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"sections":[],"facts":[]}"#
+    private static let validWikiText = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[]}"#
 
-    private static let validWikiTextWithFact = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"sections":[],"facts":[{"kind":"measurement","label":"Peso","text":"Peso documentado.","source":"F1","quote":"Peso 72 kg.","date":"2026-09-01","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"weight","value":"72","unit":"kg","method":"","observationStatus":"unknown"}]}"#
+    private static let validWikiTextWithFact = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[{"kind":"measurement","label":"Peso","text":"Peso documentado.","source":"F1","quote":"Peso 72 kg.","date":"2026-09-01","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"weight","value":"72","unit":"kg","method":"","observationStatus":"unknown"}]}"#
 
     private static func responsesEnvelope(text: String, status: String = "completed") -> Data {
         let object: [String: Any] = [

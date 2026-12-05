@@ -474,7 +474,52 @@ enum AIPromptCatalog {
             """)]
     )
 
+    /// Pages linked to each other: index.md, summary.md and one page per subject. Citations stay
+    /// [F#] labels; the app resolves them to the source id and file hash and checks the links.
     static let patientWiki = AIPromptDefinition(
+        id: "openpep/patient-wiki-pt-BR@5", purpose: .patientWiki,
+        profileRevision: builtinProfileRevision,
+        layers: [
+            .init(kind: .task, text: """
+            Escreva a wiki do paciente em português do Brasil: poucas páginas Markdown ligadas entre si, \
+            usando apenas as fontes fornecidas. Devolva o JSON solicitado.
+            overview: texto simples, sem Markdown, em uma frase curta de no máximo 20 palavras, sem referências \
+            ou marcas inline. É um lembrete do estado clínico: não repita nome, idade ou data cadastral; priorize \
+            o problema ou contexto dominante e a pendência principal, preservando termos como suspeita ou em \
+            investigação. sources do overview lista os rótulos F1, F2 etc. que o sustentam.
+            pages: sempre index.md e summary.md. index.md é o mapa da wiki: um link para summary.md e um para \
+            cada outra página, cada um com uma linha de descrição. summary.md é a narrativa atual, com seções ## \
+            somente para assuntos documentados, sem repetir o overview.
+            As demais páginas tratam de um assunto cada: um problema, um medicamento, uma alergia ou um grupo \
+            de resultados, nas pastas problemas/, medicamentos/, alergias/ ou resultados/. Crie outra pasta só \
+            quando nenhuma servir. Não crie página para assunto sem conteúdo documentado.
+            path: pasta/nome.md, um nível apenas, em minúsculas, sem acentos, palavras separadas por hífen. \
+            title: o título da página em texto simples.
+            markdown: comece por # e o título; use ## e listas com -; sem tabelas, imagens, HTML ou código. \
+            Ligue páginas relacionadas com links Markdown relativos ao arquivo atual. Em index.md e summary.md: \
+            [Cefaleia](problemas/cefaleia.md). Dentro de uma pasta: [Resumo](../summary.md), \
+            [Índice](../index.md) e [Losartana](../medicamentos/losartana.md). Ligue somente páginas incluídas \
+            nesta resposta e não use links externos.
+            Cite as fontes no texto com [F1], [F2] etc. logo após cada afirmação clínica, somente com rótulos \
+            existentes na entrada; sources da página lista todos os rótulos citados nela. Escreva datas como \
+            dd/mm/aaaa.
+            """),
+            .init(kind: .editorial, text: """
+            Contexto pessoal útil ao cuidado. Problemas, antecedentes e hipóteses registrados. Medicamentos: \
+            distinguir prescrito de uso relatado, dose, via, frequência, datas e motivo documentado. Alergias: \
+            distinguir alergia, intolerância e evento adverso. Sintomas: cronologia e intensidade registrada. \
+            Resultados: datas clínicas, valores, unidades, referência e método quando presentes, sem calcular \
+            tendências. Exame: medidas e achados documentados, sem calcular IMC. Estilo de vida: alimentação, \
+            atividade física, estresse, sono, relações sociais e hábitos de risco, somente quando documentados. \
+            Plano: ações e retornos combinados. Divergências entre fontes ficam explícitas, sem resolver por suposição.
+            """),
+            patientWikiV1.layers[2],
+            patientWikiV3.layers[3],
+            patientWikiV4.layers[4]
+        ]
+    )
+
+    private static let patientWikiV4 = AIPromptDefinition(
         id: "openpep/patient-wiki-pt-BR@4", purpose: .patientWiki,
         profileRevision: builtinProfileRevision,
         layers: patientWikiV3.layers + [.init(kind: .contract, text: """
@@ -943,6 +988,6 @@ enum AIPromptCatalog {
 
     static func definition(id: String) -> AIPromptDefinition? {
         all.first { $0.id == id }
-            ?? [progressiveConsultationSummaryV7, progressiveConsultationSummaryV6, progressiveConsultationSummaryV5, patientHistoryOpenAIV1, patientHistoryOpenAIV2, patientHistoryOpenAIV3, patientHistoryOpenAIV4, patientWikiV1, patientWikiV2, patientWikiV3, assistantIntentV5, assistantIntentV6, assistantIntentV7, assistantIntentV8, assistantIntentV9, patientHistoryOpenAIV5, patientHistoryOpenAIV6, patientHistoryAppleV1, diagnosisSuggestionV1].first { $0.id == id }
+            ?? [progressiveConsultationSummaryV7, progressiveConsultationSummaryV6, progressiveConsultationSummaryV5, patientHistoryOpenAIV1, patientHistoryOpenAIV2, patientHistoryOpenAIV3, patientHistoryOpenAIV4, patientWikiV1, patientWikiV2, patientWikiV3, patientWikiV4, assistantIntentV5, assistantIntentV6, assistantIntentV7, assistantIntentV8, assistantIntentV9, patientHistoryOpenAIV5, patientHistoryOpenAIV6, patientHistoryAppleV1, diagnosisSuggestionV1].first { $0.id == id }
     }
 }

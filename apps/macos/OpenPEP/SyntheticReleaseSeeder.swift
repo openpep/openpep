@@ -488,23 +488,24 @@ struct SyntheticReleaseSeeder {
         )
       }
     }
-    _ = try store.saveSummary(
+    // The same resolution and checks as a live generation; the demo ships only a clean wiki.
+    let sent = try context.sentCitations(store: store)
+    let publication = generation.publication(
+      context: context, sent: sent, proposals: facts, omittedFactCount: 0,
+      model: SyntheticPatientWikiResponses.model, generatedAt: syntheticTimestamp(generatedAt),
+      state: .current(for: context.patient, paths: Set(sent.map(\.path)),
+                      generationSourceIDs: Set(sent.map(\.id)), store: store))
+    guard publication.log.findings.isEmpty else {
+      throw VaultValidationIssue(
+        rule: "synthetic_release.wiki_lint",
+        path: patient.patientID,
+        message: "A wiki sintética não passou na conferência de links e fontes."
+      )
+    }
+    _ = try store.publishWiki(
       for: patient,
-      input: PatientWikiSummaryInput(
-        markdown: generation.markdown,
-        sourceFingerprint: context.fingerprint,
-        model: SyntheticPatientWikiResponses.model,
-        generatedAt: syntheticTimestamp(generatedAt),
-        sources: context.entries.map {
-          PatientWikiSource(id: $0.id, path: $0.source, sha256: PatientAIContext.digest(Data($0.text.utf8)))
-        },
-        overview: generation.overviewText,
-        exclusions: context.exclusions,
-        proposals: facts,
-        promptVersion: PatientWikiGeneration.prompt.id,
-        evidenceFingerprint: context.evidenceFingerprint
-      ),
-      expectedData: nil,
+      publication: publication,
+      expectedSummaryData: nil,
       expectedCorrectionsData: nil,
       validateSources: validateSources
     )
