@@ -120,7 +120,7 @@ final class PatientWikiJobs {
         jobs[key]?.task?.cancel()
     }
 
-    /// While the professional edits the IPS of a patient, a new run waits instead of replacing the wiki.
+    /// While the professional edits the IPS of a patient, a background run waits instead of replacing the wiki.
     func hold(_ patientURL: URL, _ held: Bool) {
         if held { holds.insert(Self.key(patientURL)) } else { holds.remove(Self.key(patientURL)) }
     }
@@ -133,7 +133,9 @@ final class PatientWikiJobs {
                 wait = false
                 continue
             }
-            while holds.contains(key), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(250)) }
+            while jobs[key]?.background == true, holds.contains(key), !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
             guard !Task.isCancelled, let current = jobs[key] else { break }
             job = current
             if job.background, !AITextSettings.backgroundWikiEnabled(defaults) { break }

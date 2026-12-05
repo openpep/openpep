@@ -276,7 +276,7 @@ struct FirstRunSetupView: View {
                 Text("Ao ativar, você autoriza o envio de áudio durante a transcrição e de texto para os recursos de IA, incluindo atualização automática da wiki. A API tem cobrança própria. Tudo pode ser ajustado depois em Configurações.")
                     .font(.callout).foregroundStyle(.secondary)
                 Toggle("Atualizar a wiki em segundo plano", isOn: $backgroundWiki).disabled(task != nil)
-                Text("Ao salvar uma nota final, um adendo, uma nota complementar ou um documento importado, o histórico do paciente é enviado à OpenAI para atualizar a wiki, mesmo sem a wiki aberta na tela.")
+                Text("Ao salvar uma nota final, um adendo, uma nota complementar ou um documento importado, o histórico do paciente é enviado à OpenAI para atualizar a wiki, mesmo sem a wiki aberta na tela. Com a codificação por modelo de decisão ligada, os rótulos de problemas e procedimentos vão também ao provedor escolhido.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Testar chave e ativar IA") { activate() }

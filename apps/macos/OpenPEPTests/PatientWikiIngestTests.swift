@@ -109,7 +109,7 @@ struct PatientWikiIngestTests {
         #expect(reason(try decide(.update)) == "rebuild:pedida")
         #expect(reason(try decide(.rebuild)) == "rebuild:pedida")
 
-        _ = try fixture.finalizeNote(4)
+        let fourth = try fixture.finalizeNote(4)
         #expect(reason(try decide()) == "ingest")
         let state = try PatientWikiUpdater.read(fixture.history)
         let summary = try #require(state.snapshot.summary)
@@ -130,6 +130,8 @@ struct PatientWikiIngestTests {
             correctionsIssue: nil))) == "rebuild:sem wiki em páginas")
         #expect(reason(try decide(log: Data())) == "rebuild:registro sem as correções usadas")
 
+        try fixture.addAddendum(to: fourth, 1)
+        #expect(reason(try decide()) == "rebuild:adendo a nota citada")
         try fixture.addComplementaryNote(1)
         #expect(reason(try decide()) == "rebuild:correções alteradas")
         try fixture.editRegistration()
@@ -150,6 +152,32 @@ struct PatientWikiIngestTests {
         }
         #expect(await racing.calls() == 1)
         #expect(try PatientWikiStore().load(for: fixture.patient).summary == before)
+    }
+
+    @Test("a concurrent wiki write during an ingest is refused by the store and kept")
+    func ingestStoreConflict() async throws {
+        let fixture = try JobsFixture()
+        defer { fixture.remove() }
+        let (_, labels, note1) = try await rebuildWiki(fixture, coder: nil)
+        try fixture.finalizeNote(3, body: Self.thirdNote)
+        let patient = fixture.patient
+        let racing = ScriptedWikiRequester(responses: [Self.ingestResponse(old: note1, new: "F\(labels.count + 1)")],
+            hooks: [1: {
+                let existing = try #require(try PatientWikiStore().load(for: patient).summary)
+                _ = try PatientWikiStore().saveSummary(for: patient, input: PatientWikiSummaryInput(
+                    markdown: "# Resumo breve\n\nVersão concorrente. [F1]\n", sourceFingerprint: existing.sourceFingerprint,
+                    model: "synthetic-concurrent", generatedAt: "2026-09-13T12:10:00Z", sources: existing.sources,
+                    overview: "Versão concorrente.", exclusions: existing.exclusions, proposals: existing.proposals,
+                    promptVersion: existing.promptVersion, omittedFactCount: existing.omittedFactCount),
+                    expectedData: existing.persistedData, expectedCorrectionsData: nil)
+            }])
+        do {
+            _ = try await PatientWikiUpdater(requester: racing.closure, coder: nil).run(fixture.history, mode: .automatic)
+            Issue.record("A publicação concorrente foi sobrescrita")
+        } catch let failure as PatientWikiUpdateFailure {
+            #expect(failure.conflict && failure.message.contains("A wiki mudou"))
+        }
+        #expect(try PatientWikiStore().load(for: fixture.patient).summary?.model == "synthetic-concurrent")
     }
 
     // MARK: Fixtures

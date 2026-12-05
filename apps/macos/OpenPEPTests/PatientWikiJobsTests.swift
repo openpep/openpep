@@ -44,11 +44,12 @@ struct PatientWikiJobsTests {
             #expect(summary?.sourceFingerprint == (try fixture.context().fingerprint), "\(flow.0)")
         }
         let log = try String(contentsOf: fixture.patient.url.appending(path: "wiki/log.md"), encoding: .utf8)
-        // The first run has no wiki to extend; the complementary note can retract text, so it rebuilds;
-        // the addendum and the document only add sources, so they are ingested.
+        // The first run has no wiki to extend; the addendum amends a cited note and the complementary note
+        // can retract text, so both rebuild; the document only adds a source, so it is ingested.
         #expect(log.components(separatedBy: "\n## ").count - 1 == 4)
-        #expect(log.components(separatedBy: "- Tipo: ingest\n").count - 1 == 2)
-        #expect(log.contains("- Tipo: rebuild\n") && log.contains("- Tipo: rebuild · motivo: correções alteradas\n"))
+        #expect(log.components(separatedBy: "- Tipo: ingest\n").count - 1 == 1)
+        #expect(log.contains("- Tipo: rebuild\n") && log.contains("- Tipo: rebuild · motivo: adendo a nota citada\n")
+                && log.contains("- Tipo: rebuild · motivo: correções alteradas\n"))
     }
 
     @Test("triggers during a run become one more run, and a change during it is retried, not reported")
@@ -122,6 +123,29 @@ struct PatientWikiJobsTests {
         try fixture.addComplementaryNote(1)
         try await Task.sleep(for: .milliseconds(300))
         #expect(await requester.calls() == 2)
+    }
+
+    @Test("a failed automatic run on an open screen is not retried by its own end")
+    func failureDoesNotLoopOnTheScreen() async throws {
+        let fixture = try JobsFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: AITextSettings.autoWikiKey)
+        let requester = ScriptedWikiRequester(fails: true)
+        let jobs = fixture.jobs(requester)
+        defer { jobs.setVault(nil, authorization: nil) }
+        try fixture.finalizeNote(1)
+        let view = PatientWikiView(patient: fixture.patient, context: fixture.history, canWrite: true,
+                                   automaticallyUpdates: true, textRequester: requester.closure)
+        let hosting = NSHostingView(rootView: AnyView(view.environment(\.patientWikiJobs, jobs)
+            .defaultAppStorage(fixture.defaults)))
+        hosting.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        defer { window.contentView = nil }
+        try await wikiWaitUntil { await requester.calls() == 1 && !jobs.isBusy(fixture.patient.url) }
+        try await Task.sleep(for: .milliseconds(1_500))
+        #expect(await requester.calls() == 1)
+        #expect(jobs.status(for: fixture.patient.url).failed)
     }
 
     @Test("an error stays for the screen until the next run")

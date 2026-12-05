@@ -95,6 +95,7 @@ struct OpenAITextServiceTests {
             #expect(request.timeoutInterval == timeout, "\(String(describing: format))")
         }
         #expect(OpenAITextService.Limits.for(.patientWiki).responseCharacters == 400_000)
+        #expect(OpenAITextService.Limits.for(.patientWikiIngest) == .patientWiki)
         #expect(OpenAITextService.Limits.for(.progressiveSummary) == .standard)
     }
 
@@ -118,6 +119,21 @@ struct OpenAITextServiceTests {
         #expect(Set(item["required"] as? [String] ?? []) == Set(fields.keys))
         #expect(fields["quote"] != nil && fields["source"] != nil && fields["observationStatus"] != nil)
     }
+    @Test("the ingest request has its own strict schema with the wiki's fields")
+    func ingestSchema() async throws {
+        let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.completedResponse)
+        _ = try await OpenAITextService(transport: transport).respond(input: "Sintético", instructions: "Sintético",
+            model: "gpt-5.6-sol", apiKey: "sk-synthetic", responseFormat: .patientWikiIngest)
+        let request = try #require(await transport.requests().first)
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["max_output_tokens"] as? Int == 32_768 && request.timeoutInterval == 180)
+        let format = try #require((json["text"] as? [String: Any])?["format"] as? [String: Any])
+        #expect(format["name"] as? String == "patient_wiki_ingest" && format["strict"] as? Bool == true)
+        let schema = try #require(format["schema"] as? [String: Any])
+        #expect(Set(schema["required"] as? [String] ?? []) == Set(["overview", "pages", "facts"]))
+    }
+
     @Test("sends the bounded no-storage request and reads completed output text")
     func sendsRequestAndReadsCompletedText() async throws {
         let transport = OpenAIRecordingTransport(
