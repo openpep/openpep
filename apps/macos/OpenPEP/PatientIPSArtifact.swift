@@ -129,7 +129,9 @@ struct PatientIPSValidationRecord: Codable, Equatable, Sendable {
             return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value.count <= maximum
                 && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         }
-        func timestamp(_ value: String?) -> Bool { value.flatMap { ISO8601DateFormatter().date(from: $0) } != nil }
+        func timestamp(_ value: String?) -> Bool {
+            value.flatMap { $0.hasSuffix("Z") ? ISO8601DateFormatter().date(from: $0) : nil } != nil
+        }
         guard schema == PatientIPSArtifact.recordSchema, PatientIPSArtifact.versionNumber(version) != nil else {
             throw ipsIssue("ips.validation_record", version, "Um registro de validação do IPS não é reconhecido.")
         }
@@ -544,6 +546,12 @@ enum PatientIPSActions {
         }
         let (context, saved) = try load()
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
+        // A version identical to the latest one would be an undeletable duplicate.
+        if let latest = context.patient.ips.publication,
+           !PatientIPSArtifact.hasUnpublishedChanges(latest, context: context, reviews: reviews) {
+            throw ipsIssue("ips.no_changes", context.patient.patientID,
+                           "Não há mudanças aceitas desde a versão \(latest.version) do IPS.")
+        }
         return try PatientIPSPublisher().publish(context: context, reviews: reviews, summary: saved.summary,
                                                  author: author, publishedAt: date) {
             let (latest, _) = try load()

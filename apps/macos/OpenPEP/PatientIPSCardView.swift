@@ -41,8 +41,8 @@ struct PatientIPSCard: Equatable {
         count == 1 ? "1 mudança a publicar" : "\(count) mudanças a publicar"
     }
 
-    /// SNOMED CT concepts that state a known absence of allergy.
-    private static let knownAbsence: Set<String> = ["716186003", "409137002", "428607008", "429625007"]
+    /// The general known-absence concept ("no known allergy"); narrower claims are listed as items.
+    private static let knownAbsence = "716186003"
     private static let titles: [(code: String, title: String)] = [
         ("11450-4", "Problemas"), ("10160-0", "Medicamentos"), ("30954-2", "Resultados recentes"),
         ("11348-0", "Problemas anteriores"), ("8716-3", "Sinais vitais"), ("47519-4", "Procedimentos"),
@@ -79,10 +79,11 @@ struct PatientIPSCard: Equatable {
         let allergySection = sections["48765-2"]
         let allergyResources = (allergySection?["entry"] as? [[String: Any]] ?? [])
             .compactMap { ($0["reference"] as? String).flatMap { resources[$0] } }
-        let statesAbsence = allergyResources.contains { resource in
+        // Only a sole absence statement reads as "none known"; otherwise every item is listed.
+        let statesAbsence = allergyResources.count == 1 && allergyResources.allSatisfy { resource in
             ((resource["code"] as? [String: Any])?["coding"] as? [[String: Any]] ?? [])
-                .contains { knownAbsence.contains($0["code"] as? String ?? "") }
-        }
+                .contains { $0["code"] as? String == knownAbsence }
+        } && narrativeBlocks(allergySection ?? [:]).count == 1
         let allergies = statesAbsence ? [] : lines("48765-2")
         let allergyText: String? = statesAbsence ? "Nenhuma alergia conhecida"
             : allergies.isEmpty ? "Alergias não informadas" : nil

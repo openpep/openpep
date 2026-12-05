@@ -49,6 +49,19 @@ struct PatientIPSCardTests {
                                        isLatest: true, patientName: "Paciente", age: 40)
         #expect(card.allergyText == "Nenhuma alergia conhecida" && card.allergies.isEmpty)
         try expectPlainWords(card)
+
+        // An absence statement next to a real allergy never hides it: every item is listed.
+        let realURL = "urn:uuid:00000000-0000-8000-8000-000000000002"
+        entries.append(["fullUrl": realURL, "resource": ["resourceType": "AllergyIntolerance",
+            "id": "00000000-0000-8000-8000-000000000002", "code": ["text": "Látex"]]])
+        sections[1]["entry"] = [["reference": url], ["reference": realURL]]
+        sections[1]["text"] = ["status": "generated", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Nenhuma alergia conhecida: relatada pelo paciente.<br/><br/>Látex: urticária.</div>"]
+        composition["section"] = sections
+        entries[0]["resource"] = composition
+        bundle["entry"] = entries
+        let mixed = PatientIPSCard.make(try publication(try JSONSerialization.data(withJSONObject: bundle, options: [.sortedKeys]),
+            version: 2, publishedAt: "2026-08-31T12:15:00Z"), isLatest: true, patientName: "Paciente", age: 40)
+        #expect(mixed.allergyText == nil && mixed.allergies.map(\.label) == ["Nenhuma alergia conhecida", "Látex"])
     }
 
     @Test("results show only the latest value, and other sections collapse into counts")
@@ -73,8 +86,10 @@ struct PatientIPSCardTests {
                   date: "2020-02-03", ips: .init(eventStatus: "completed")),
         ]
         let facts = try PatientWikiFact.bind(drafts, to: context)
+        // A multi-paragraph note must not split its item in the section narrative.
         let reviews = PatientWikiReviews(schema: "openpep/wiki-reviews@2", patientID: patientID, records: facts.map {
-            PatientWikiReview(fact: $0, decision: .accepted, reviewer: "Dra. Sintética", reviewedAt: "2026-10-02T12:00:00Z") })
+            PatientWikiReview(fact: $0, decision: .accepted, reviewer: "Dra. Sintética", reviewedAt: "2026-10-02T12:00:00Z",
+                              note: $0.draft.kind == .procedure ? "Conferido.\n\nPlano: repetir exame." : nil) })
         let document = try PatientWikiExport.ipsDocument(context: context, reviews: reviews, author: "Dra. Sintética",
             timestamp: "2026-10-02T12:00:00Z", version: 1, previousCompositionIdentifier: nil)
         let card = PatientIPSCard.make(try publication(document.data, version: 1, publishedAt: "2026-10-02T12:00:00Z"),
@@ -89,6 +104,7 @@ struct PatientIPSCardTests {
         #expect(vitals.lines.map { "\($0.label) — \($0.detail)" } == ["Peso — 74 kg · 01/10/2026"])
         #expect(card.othersSummary == "Também: sinais vitais 1 · procedimentos 1 · imunizações 1")
         #expect(card.others.first { $0.title == "Imunizações" }?.lines.first?.detail == "A avaliar")
+        #expect(card.others.first { $0.title == "Procedimentos" }?.lines.map(\.label) == ["Colecistectomia"])
         try expectPlainWords(card)
         #expect(PatientIPSCard.pendingText(1) == "1 mudança a publicar" && PatientIPSCard.pendingText(3) == "3 mudanças a publicar")
     }
