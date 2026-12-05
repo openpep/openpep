@@ -96,9 +96,11 @@ private struct LocalAuditEvent: Codable, Equatable, Sendable {
     let eventID: String
     let eventType: String
     let patientID: String
-    let encounterID: String
-    let noteID: String
+    /// Absent only on patient-level events (complementary notes).
+    let encounterID: String?
+    let noteID: String?
     let addendumID: String?
+    var complementaryID: String? = nil
     let actorID: String
     let occurredAt: String
     let artifactPath: String
@@ -113,6 +115,7 @@ private struct LocalAuditEvent: Codable, Equatable, Sendable {
         case encounterID = "encounter_id"
         case noteID = "note_id"
         case addendumID = "addendum_id"
+        case complementaryID = "complementary_id"
         case actorID = "actor_id"
         case occurredAt = "occurred_at"
         case artifactPath = "artifact_path"
@@ -548,6 +551,180 @@ struct ClinicalAddendumWriter {
     }
 }
 
+struct ClinicalComplementaryNoteWriter {
+    typealias FaultInjector = (FinalizationStep) throws -> Void
+
+    private let fileManager: FileManager
+    private let faultInjector: FaultInjector?
+
+    init(fileManager: FileManager = .default, faultInjector: FaultInjector? = nil) {
+        self.fileManager = fileManager
+        self.faultInjector = faultInjector
+    }
+
+    /// Writes one immutable note after the caller authenticated the device owner.
+    func add(
+        patient: PatientSummary,
+        identity: ComplementaryNoteIdentity,
+        kind: ComplementaryNoteKind,
+        refersTo: String?,
+        supersedes: String?,
+        body: String,
+        createdAt: Date
+    ) throws -> ComplementaryNoteSummary {
+        let normalizedBody = normalizeFinalBody(body)
+        guard !normalizedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              normalizedBody.utf8.count <= 1_048_576 else {
+            throw finalIssue("complementary.body", "/body", "Informe o texto da nota complementar com até 1 MiB.")
+        }
+        guard validComplementaryID(identity.complementaryID), validEventID(identity.eventID),
+              validPrefixedUUID(identity.authorID, prefix: "usr_"),
+              validPrefixedUUID(patient.patientID, prefix: "pt_") else {
+            throw finalIssue("complementary.invalid_id", identity.complementaryID, "O identificador da nota complementar não é seguro.")
+        }
+        if let refersTo {
+            guard validComplementaryReference(refersTo), isKnownSource(refersTo, in: patient) else {
+                throw finalIssue("complementary.refers_to", refersTo, "A nota deve se referir a uma fonte existente deste paciente.")
+            }
+        }
+        if let supersedes, !validComplementaryID(supersedes) || supersedes == identity.complementaryID {
+            throw finalIssue("complementary.supersedes", supersedes, "A nota substituída não possui identificador válido.")
+        }
+
+        var result: Result<ComplementaryNoteSummary, Error>?
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: patient.url, options: .forMerging, error: &coordinationError) { _ in
+            do {
+                result = .success(try addUncoordinated(
+                    patient: patient, identity: identity, kind: kind, refersTo: refersTo,
+                    supersedes: supersedes, body: normalizedBody, createdAt: createdAt
+                ))
+            } catch { result = .failure(error) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw finalIssue("filesystem.coordination", patient.url.path, "A escrita coordenada não foi concluída.") }
+        let saved = try result.get()
+        PatientClinicalChange.post(for: patient)
+        return saved
+    }
+
+    private func addUncoordinated(
+        patient: PatientSummary,
+        identity: ComplementaryNoteIdentity,
+        kind: ComplementaryNoteKind,
+        refersTo: String?,
+        supersedes: String?,
+        body: String,
+        createdAt: Date
+    ) throws -> ComplementaryNoteSummary {
+        let inspector = FinalizationInspector(fileManager: fileManager)
+        if let supersedes {
+            let current = try inspector.complementaryNotes(patientURL: patient.url, patientID: patient.patientID)
+            guard current.contains(where: { $0.verified?.metadata.complementaryID == supersedes }),
+                  ComplementaryNotes.supersededBy(current)[supersedes] == nil else {
+                throw finalIssue("complementary.supersedes", supersedes, "Só é possível substituir uma nota complementar íntegra e ainda vigente.")
+            }
+        }
+        let contentURL = patient.url.appending(path: "content", directoryHint: .isDirectory)
+        let notesURL = contentURL.appending(path: "notes", directoryHint: .isDirectory)
+        let directory = notesURL.appending(path: "complementary", directoryHint: .isDirectory)
+        let auditURL = patient.url.appending(path: ".openpep/audit.ndjson")
+        try requireSafeDirectory(contentURL)
+        try requireSafeDirectory(auditURL.deletingLastPathComponent())
+        // A patient with documents only has an empty content/; keep the layout an encounter would create.
+        var createdDirectories: [URL] = []
+        for candidate in [contentURL.appending(path: "encounters", directoryHint: .isDirectory), notesURL,
+                          notesURL.appending(path: "drafts", directoryHint: .isDirectory), directory] {
+            if !fileManager.fileExists(atPath: candidate.path) { createdDirectories.append(candidate) }
+            try ensureSafeDirectory(candidate)
+        }
+        let url = directory.appending(path: "\(identity.complementaryID).md")
+        guard !fileManager.fileExists(atPath: url.path) else {
+            throw finalIssue("complementary.destination_exists", url.path, "A nota complementar já existe e não será substituída.")
+        }
+        var lines = [
+            "schema: openpep/clinical-complementary-note@1",
+            "complementary_id: \(identity.complementaryID)",
+            "patient_id: \(patient.patientID)",
+            "author_id: \(identity.authorID)",
+            "created_at: \(finalQuoted(finalTimestamp(createdAt)))",
+            "kind: \(kind.rawValue)",
+        ]
+        if let refersTo { lines.append("refers_to: \(refersTo)") }
+        if let supersedes { lines.append("supersedes: \(supersedes)") }
+        lines.append("x_actor_assurance: local_device_owner_authentication")
+        let data = Data(("---\n" + lines.joined(separator: "\n") + "\n---\n\n" + body).utf8)
+        _ = try FinalizationDocumentValidator.validateComplementary(data: data, source: url.path)
+        let event = LocalAuditEvent(
+            schema: "openpep/local-audit-event@1",
+            eventID: identity.eventID,
+            eventType: complementaryEventType,
+            patientID: patient.patientID,
+            encounterID: nil,
+            noteID: nil,
+            addendumID: nil,
+            complementaryID: identity.complementaryID,
+            actorID: identity.authorID,
+            occurredAt: finalTimestamp(createdAt),
+            artifactPath: "\(ComplementaryNotes.directory)/\(identity.complementaryID).md",
+            artifactSHA256: digest(data),
+            relatedAssets: []
+        )
+        try validateEvent(event, patientID: patient.patientID)
+        let eventData = try encodedEvent(event)
+
+        let temporary = directory.appending(path: ".openpep-complementary-\(UUID().uuidString.lowercased())")
+        var published = false
+        var appended = false
+        defer {
+            if fileManager.fileExists(atPath: temporary.path) { try? fileManager.removeItem(at: temporary) }
+            if published, !appended, fileManager.fileExists(atPath: url.path) { try? fileManager.removeItem(at: url) }
+            if !appended {
+                for created in createdDirectories.reversed()
+                    where (try? fileManager.contentsOfDirectory(atPath: created.path).isEmpty) == true {
+                    try? fileManager.removeItem(at: created)
+                }
+            }
+        }
+        try data.write(to: temporary, options: [.withoutOverwriting])
+        _ = try FinalizationDocumentValidator.validateComplementary(data: Data(contentsOf: temporary), source: url.path)
+        try faultInjector?(.temporaryArtifactWritten)
+        try fileManager.moveItem(at: temporary, to: url)
+        published = true
+        try faultInjector?(.artifactPublished)
+        if !fileManager.fileExists(atPath: auditURL.path) {
+            // Same creation as the first finalization: the audit log may not exist yet.
+            guard fileManager.createFile(atPath: auditURL.path, contents: nil) else {
+                throw finalIssue("complementary.audit_create", auditURL.path, "O audit log não pôde ser criado.")
+            }
+        }
+        try requireSafeRegularFile(auditURL)
+        try appendAuditLine(eventData, to: auditURL)
+        appended = true
+        try faultInjector?(.auditAppended)
+
+        let reopened = try inspector.complementaryNotes(patientURL: patient.url, patientID: patient.patientID)
+        guard let status = reopened.first(where: { $0.id == identity.complementaryID }) else {
+            throw finalIssue("complementary.reopen", url.path, "A nota complementar não pôde ser verificada após a escrita.")
+        }
+        guard let summary = status.verified else {
+            if case let .altered(_, _, message) = status { throw finalIssue("complementary.reopen", url.path, message) }
+            throw finalIssue("complementary.reopen", url.path, "A nota complementar não pôde ser verificada após a escrita.")
+        }
+        return summary
+    }
+
+    private func isKnownSource(_ id: String, in patient: PatientSummary) -> Bool {
+        let encounters = patient.encounters + patient.trashedEncounters
+        if encounters.contains(where: { $0.metadata.encounterID == id || $0.draft.metadata.noteID == id }) { return true }
+        if (patient.rawAssets + patient.trashedRawAssets).contains(where: { $0.assetID == id }) { return true }
+        return encounters.contains { encounter in
+            guard case let .verified(finalization) = encounter.finalizationStatus else { return false }
+            return finalization.addenda.contains { $0.metadata.addendumID == id }
+        }
+    }
+}
+
 enum FinalizationDocumentValidator {
     static func validateFinal(data: Data, source: String) throws -> (FinalClinicalNoteMetadata, String) {
         let document = try VaultManifestValidator.parseMarkdownDocument(data: data, source: source)
@@ -601,6 +778,42 @@ enum FinalizationDocumentValidator {
             finalSHA256: try sha(root, "final_sha256")
         )
         try require(document.body.hasPrefix("\n") && document.body.hasSuffix("\n"), "addendum.body", "/body")
+        return (metadata, String(document.body.dropFirst()))
+    }
+
+    static func validateComplementary(data: Data, source: String) throws -> (ComplementaryNoteMetadata, String) {
+        let document = try VaultManifestValidator.parseMarkdownDocument(data: data, source: source)
+        let root = try mapping(document.metadata)
+        let required: Set = [
+            "schema", "complementary_id", "patient_id", "author_id", "created_at", "kind", "x_actor_assurance",
+        ]
+        let keys = Set(root.keys)
+        guard required.isSubset(of: keys), keys.isSubset(of: required.union(["refers_to", "supersedes"])) else {
+            throw finalIssue("complementary.fields", "/", "Os campos da nota complementar divergem do perfil.")
+        }
+        try require(string(root, "schema") == "openpep/clinical-complementary-note@1", "complementary.schema", "/schema")
+        try require(string(root, "x_actor_assurance") == "local_device_owner_authentication", "complementary.assurance", "/x_actor_assurance")
+        guard let kind = ComplementaryNoteKind(rawValue: try string(root, "kind")) else {
+            throw finalIssue("complementary.kind", "/kind", "O tipo da nota complementar é desconhecido.")
+        }
+        let complementaryID = try string(root, "complementary_id")
+        try require(validComplementaryID(complementaryID), "complementary.id", "/complementary_id")
+        let refersTo = try root["refers_to"].map { _ in try string(root, "refers_to") }
+        try require(refersTo.map(validComplementaryReference) ?? true, "complementary.refers_to", "/refers_to")
+        let supersedes = try root["supersedes"].map { _ in try string(root, "supersedes") }
+        try require(supersedes.map { validComplementaryID($0) && $0 != complementaryID } ?? true,
+                    "complementary.supersedes", "/supersedes")
+        let metadata = ComplementaryNoteMetadata(
+            complementaryID: complementaryID,
+            patientID: try identifier(root, "patient_id", prefix: "pt_"),
+            authorID: try identifier(root, "author_id", prefix: "usr_"),
+            createdAt: try timestamp(root, "created_at"),
+            kind: kind,
+            refersTo: refersTo,
+            supersedes: supersedes
+        )
+        try require(document.body.hasPrefix("\n") && document.body.hasSuffix("\n") && document.body.count > 2,
+                    "complementary.body", "/body")
         return (metadata, String(document.body.dropFirst()))
     }
 
@@ -677,7 +890,9 @@ struct FinalizationInspector {
         guard Set(events.map(\.artifactPath)).count == events.count else {
             throw finalIssue("finalization.audit_duplicate", auditURL.path, "O audit log referencia o mesmo artefato mais de uma vez.")
         }
-        let recordedArtifacts = Set(events.map(\.artifactPath))
+        // Complementary notes are verified apart, so damage there never alters an encounter.
+        let encounterEvents = events.filter { $0.eventType != complementaryEventType }
+        let recordedArtifacts = Set(encounterEvents.map(\.artifactPath))
         let storedArtifacts = try artifactPaths(patientURL: patientURL)
         guard recordedArtifacts == storedArtifacts else {
             throw finalIssue("finalization.orphan_artifact", patientURL.path, "Nota final ou adendo sem evento correspondente.")
@@ -688,11 +903,11 @@ struct FinalizationInspector {
                 patientID: patientID,
                 encounterID: encounterID,
                 noteID: encounterNoteIDs[encounterID]!,
-                events: events
+                events: encounterEvents
             )
         }
         let knownEncounters = Set(encounterNoteIDs.keys)
-        guard events.allSatisfy({ knownEncounters.contains($0.encounterID) }) else {
+        guard encounterEvents.allSatisfy({ $0.encounterID.map(knownEncounters.contains) == true }) else {
             throw finalIssue("finalization.audit_orphan", auditURL.path, "O audit log referencia consulta ausente.")
         }
         return result
@@ -778,6 +993,68 @@ struct FinalizationInspector {
         }
     }
 
+    /// Each complementary note against its own audit event. Content damage marks only the note
+    /// as altered; a malformed audit log still fails, as it does for encounters.
+    func complementaryNotes(patientURL: URL, patientID: String) throws -> [ComplementaryNoteStatus] {
+        let auditURL = patientURL.appending(path: ".openpep/audit.ndjson")
+        var events: [LocalAuditEvent] = []
+        if fileManager.fileExists(atPath: auditURL.path) {
+            try requireSafeRegularFile(auditURL)
+            let data = try Data(contentsOf: auditURL)
+            guard data.isEmpty || data.last == 0x0a else {
+                throw finalIssue("finalization.audit_truncated", auditURL.path, "A última linha do audit log está incompleta.")
+            }
+            events = try data.split(separator: 0x0a).map { line in
+                guard line.count <= 1_048_576 else { throw finalIssue("finalization.audit_line_size", auditURL.path, "Uma linha do audit log excede 1 MiB.") }
+                let event = try JSONDecoder().decode(LocalAuditEvent.self, from: Data(line))
+                try validateEvent(event, patientID: patientID)
+                return event
+            }.filter { $0.eventType == complementaryEventType }
+        }
+        guard Set(events.map(\.artifactPath)).count == events.count else {
+            throw finalIssue("finalization.audit_duplicate", auditURL.path, "O audit log referencia o mesmo artefato mais de uma vez.")
+        }
+        var result: [ComplementaryNoteStatus] = []
+        for event in events {
+            guard let complementaryID = event.complementaryID else { continue }
+            do {
+                let url = try safeArtifactURL(event.artifactPath, under: patientURL)
+                guard fileManager.fileExists(atPath: url.path) else {
+                    throw finalIssue("complementary.missing", event.artifactPath, "Uma nota complementar registrada está ausente.")
+                }
+                try requireSafeRegularFile(url)
+                let data = try Data(contentsOf: url)
+                guard digest(data) == event.artifactSHA256 else {
+                    throw finalIssue("complementary.hash_mismatch", event.artifactPath, "A nota complementar foi alterada fora do aplicativo.")
+                }
+                let parsed = try FinalizationDocumentValidator.validateComplementary(data: data, source: url.path)
+                guard parsed.0.complementaryID == complementaryID, parsed.0.patientID == patientID,
+                      parsed.0.authorID == event.actorID else {
+                    throw finalIssue("complementary.binding", event.artifactPath, "A nota complementar diverge do evento.")
+                }
+                result.append(.verified(ComplementaryNoteSummary(
+                    metadata: parsed.0, url: url, body: parsed.1, persistedData: data, sha256: event.artifactSHA256
+                )))
+            } catch {
+                result.append(.altered(id: complementaryID, path: event.artifactPath, message: error.localizedDescription))
+            }
+        }
+        let recorded = Set(events.map(\.artifactPath))
+        let directory = patientURL.appending(path: ComplementaryNotes.directory, directoryHint: .isDirectory)
+        if fileManager.fileExists(atPath: directory.path) {
+            try requireSafeDirectory(directory)
+            for url in try managedDirectoryEntries(in: directory, fileManager: fileManager) {
+                let path = "\(ComplementaryNotes.directory)/\(url.lastPathComponent)"
+                guard !recorded.contains(path) else { continue }
+                result.append(.altered(id: url.deletingPathExtension().lastPathComponent, path: path,
+                                       message: "Arquivo de nota complementar sem registro no audit log."))
+            }
+        }
+        return result.sorted { lhs, rhs in
+            (lhs.verified?.metadata.createdAt ?? "", lhs.id) < (rhs.verified?.metadata.createdAt ?? "", rhs.id)
+        }
+    }
+
     private func artifactPaths(patientURL: URL) throws -> Set<String> {
         var result: Set<String> = []
         for directoryName in ["final", "addenda"] {
@@ -799,20 +1076,34 @@ struct FinalizationInspector {
 private func validateEvent(_ event: LocalAuditEvent, patientID: String) throws {
     guard event.schema == "openpep/local-audit-event@1",
           validEventID(event.eventID),
-          ["note_finalized", "note_addended"].contains(event.eventType),
+          ["note_finalized", "note_addended", complementaryEventType].contains(event.eventType),
           event.patientID == patientID,
           validPrefixedUUID(event.patientID, prefix: "pt_"),
-          validPrefixedUUID(event.encounterID, prefix: "enc_"),
-          validPrefixedUUID(event.noteID, prefix: "note_"),
           validPrefixedUUID(event.actorID, prefix: "usr_"),
           parseFinalTimestamp(event.occurredAt) != nil,
           event.artifactSHA256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
           !event.artifactPath.hasPrefix("/"), !event.artifactPath.contains("..") else {
         throw finalIssue("finalization.audit_event", event.eventID, "O evento local não atende ao perfil FINAL-001.")
     }
+    if event.eventType == complementaryEventType {
+        guard event.encounterID == nil, event.noteID == nil, event.addendumID == nil,
+              let complementaryID = event.complementaryID,
+              validComplementaryID(complementaryID),
+              event.artifactPath == "\(ComplementaryNotes.directory)/\(complementaryID).md",
+              event.relatedAssets.isEmpty else {
+            throw finalIssue("finalization.audit_event", event.eventID, "O evento de nota complementar é inválido.")
+        }
+        return
+    }
+    guard let encounterID = event.encounterID, let noteID = event.noteID,
+          validPrefixedUUID(encounterID, prefix: "enc_"),
+          validPrefixedUUID(noteID, prefix: "note_"),
+          event.complementaryID == nil else {
+        throw finalIssue("finalization.audit_event", event.eventID, "O evento local não atende ao perfil FINAL-001.")
+    }
     if event.eventType == "note_finalized" {
         guard event.addendumID == nil,
-              event.artifactPath == "content/notes/final/\(event.noteID).md" else {
+              event.artifactPath == "content/notes/final/\(noteID).md" else {
             throw finalIssue("finalization.audit_event", event.eventID, "O evento final possui caminho ou addendum_id inválido.")
         }
     } else {
@@ -902,6 +1193,11 @@ private func validPrefixedUUID(_ value: String, prefix: String) -> Bool {
 
 private func validEventID(_ value: String) -> Bool { validPrefixedUUID(value, prefix: "evt_") }
 private func validAddendumID(_ value: String) -> Bool { validPrefixedUUID(value, prefix: "add_") }
+private func validComplementaryID(_ value: String) -> Bool { validPrefixedUUID(value, prefix: "cpl_") }
+private func validComplementaryReference(_ value: String) -> Bool {
+    ["enc_", "note_", "asset_", "add_"].contains { validPrefixedUUID(value, prefix: $0) }
+}
+private let complementaryEventType = "complementary_note_added"
 
 private func relativePath(_ url: URL, under root: URL) -> String {
     let canonicalRoot = root.standardizedFileURL.resolvingSymlinksInPath()
