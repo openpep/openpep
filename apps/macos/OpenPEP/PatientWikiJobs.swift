@@ -10,6 +10,8 @@ import SwiftUI
 /// back. With "Atualizar a wiki em segundo plano" on, a saved final note, addendum, complementary
 /// note or imported document also starts one. Closing the vault or turning text processing off
 /// cancels the jobs; repeated requests for one patient become one more run after the current one.
+/// Every committed wiki or review write in the open vault, and opening it, also rebuilds the
+/// concept pages by code; that rebuild sends nothing anywhere.
 @MainActor
 @Observable
 final class PatientWikiJobs {
@@ -27,6 +29,10 @@ final class PatientWikiJobs {
     }
 
     private(set) var statuses: [String: Status] = [:]
+    /// Counts the concept rebuilds that changed wiki/conceitos/, for screens that show it.
+    private(set) var conceptRevision = 0
+    /// The last concept rebuild failure, cleared by the next success.
+    private(set) var conceptIssue: String?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let delay: Duration
@@ -37,6 +43,11 @@ final class PatientWikiJobs {
     @ObservationIgnored private var holds: Set<String> = []
     @ObservationIgnored private var textEnabled: Bool
     @ObservationIgnored nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let rebuildConcepts: ConceptRebuilder
+    @ObservationIgnored private var conceptTask: Task<Void, Never>?
+    @ObservationIgnored private var conceptPending = false
+
+    typealias ConceptRebuilder = @Sendable (URL) throws -> VaultConceptStore.Outcome
 
     private struct Job {
         var history: PatientHistoryContext
@@ -54,18 +65,24 @@ final class PatientWikiJobs {
     /// `delay` gathers the writes of one save (a note and its documents) into one background run.
     init(defaults: UserDefaults = .standard, delay: Duration = .seconds(2),
          requester: @escaping PatientWikiUpdater.TextRequester = PatientWikiUpdater.configuredRequester,
-         coder: PatientWikiUpdater.Coder? = PatientWikiUpdater.configuredCoder) {
+         coder: PatientWikiUpdater.Coder? = PatientWikiUpdater.configuredCoder,
+         rebuildConcepts: @escaping ConceptRebuilder = { try VaultConceptStore().rebuild(vaultURL: $0) }) {
         self.defaults = defaults
         self.delay = delay
         self.requester = requester
         self.coder = coder
+        self.rebuildConcepts = rebuildConcepts
         textEnabled = defaults.bool(forKey: AITextSettings.enabledKey)
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: PatientClinicalChange.notification, object: nil, queue: .main) {
             [weak self] notification in
-            guard PatientClinicalChange.isSourceWrite(notification),
-                  let url = notification.object as? URL else { return }
-            MainActor.assumeIsolated { self?.sourceWritten(url) }
+            guard let url = notification.object as? URL else { return }
+            // A record write starts a wiki update; the wiki's own writes and reviews change concepts.
+            if PatientClinicalChange.isSourceWrite(notification) {
+                MainActor.assumeIsolated { self?.sourceWritten(url) }
+            } else {
+                MainActor.assumeIsolated { self?.wikiWritten(url) }
+            }
         })
         observers.append(center.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: .main) {
             [weak self] _ in
@@ -95,6 +112,37 @@ final class PatientWikiJobs {
         if let vault, vault.url == next.url, vault.authorization == next.authorization { return }
         if vault != nil { cancelAll(message: nil) }
         vault = next
+        // Opening a vault builds missing or outdated concept pages; unchanged ones are not written.
+        refreshConcepts()
+    }
+
+    /// Rebuilds the open vault's concept pages after a short wait, one rebuild at a time.
+    func refreshConcepts() {
+        guard vault != nil else { return }
+        conceptPending = true
+        guard conceptTask == nil else { return }
+        conceptTask = Task { [weak self] in await self?.driveConcepts() }
+    }
+
+    private func driveConcepts() async {
+        try? await Task.sleep(for: delay)
+        while conceptPending, let vault {
+            conceptPending = false
+            let rebuild = rebuildConcepts
+            do {
+                let outcome = try await Task.detached {
+                    let granted = vault.authorization.startAccessingSecurityScopedResource()
+                    defer { if granted { vault.authorization.stopAccessingSecurityScopedResource() } }
+                    return try rebuild(vault.url)
+                }.value
+                if case .published = outcome { conceptRevision += 1 }
+                conceptIssue = nil
+            } catch {
+                // A conflict means a wiki changed meanwhile; its own notification asks again.
+                conceptIssue = "As páginas de conceitos não foram atualizadas. " + error.localizedDescription
+            }
+        }
+        conceptTask = nil
     }
 
     /// Asks for an update of one patient. A request while a job runs becomes one more run after it.
@@ -176,6 +224,14 @@ final class PatientWikiJobs {
         let history = PatientHistoryContext(patientID: patient.lastPathComponent, patientName: "",
                                             vaultURL: vault.url, authorizationURL: vault.authorization)
         enqueue(history, patientURL: patient, mode: .automatic, background: true)
+    }
+
+    private func wikiWritten(_ patientURL: URL) {
+        guard let vault else { return }
+        let patients = patientURL.standardizedFileURL.deletingLastPathComponent()
+        guard patients.lastPathComponent == "patients",
+              patients.deletingLastPathComponent().standardizedFileURL == vault.url else { return }
+        refreshConcepts()
     }
 
     private func settingsChanged() {
