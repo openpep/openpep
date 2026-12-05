@@ -119,7 +119,8 @@ struct PatientWikiReviewView: View {
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .task(id: reloadID) { await load() }
-        .onChange(of: editing != nil) { _, value in onEditingChange(value) }
+        // Writing several notes must not start a regeneration midway: both sheets defer it.
+        .onChange(of: editing != nil || showingUnrecordedRetirements) { _, value in onEditingChange(value) }
         .onReceive(NotificationCenter.default.publisher(for: PatientClinicalChange.notification).receive(on: RunLoop.main)) { change in
             if PatientClinicalChange.matches(change, patientURL: sourceContext.patient.url), PatientClinicalChange.isReview(change) {
                 revision += 1
@@ -357,7 +358,10 @@ struct PatientWikiReviewView: View {
         var noteRequest: ComplementaryNoteRecorder.Request?
         if let fact = target.fact {
             if decision == .rejected {
-                noteRequest = ComplementaryNotes.retirementRequest(for: fact, context: sourceContext, note: note)
+                // An item already retired by a note in force gets no second note.
+                if ComplementaryNotes.retirementNote(for: fact, in: sourceContext.patient.complementaryNotes) == nil {
+                    noteRequest = ComplementaryNotes.retirementRequest(for: fact, context: sourceContext, note: note)
+                }
             } else if reviews?.decision(for: fact) == .rejected,
                       let retirement = ComplementaryNotes.retirementNote(for: fact, in: sourceContext.patient.complementaryNotes) {
                 noteRequest = ComplementaryNotes.annulmentRequest(for: retirement, fact: fact)
