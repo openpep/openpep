@@ -301,13 +301,16 @@ struct OpenAITextService: Sendable {
             guard let citation = Self.citation(annotation), !citations.contains(where: { $0.url == citation.url }) else { continue }
             citations.append(citation)
         }
-        let usage = decoded.usage.flatMap { usage -> OpenAITextUsage? in
+        return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id, citations: citations,
+                                usage: Self.usage(decoded))
+    }
+
+    private static func usage(_ decoded: ResponseBody) -> OpenAITextUsage? {
+        decoded.usage.flatMap { usage -> OpenAITextUsage? in
             guard let input = usage.inputTokens, let output = usage.outputTokens,
                   (0...100_000_000).contains(input), (0...100_000_000).contains(output) else { return nil }
             return OpenAITextUsage(inputTokens: input, outputTokens: output)
         }
-        return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id, citations: citations,
-                                usage: usage)
     }
 
     /// A cited page is kept only as an https address with a host; anything else is dropped.
@@ -500,14 +503,15 @@ struct OpenAITextService: Sendable {
         )
     }
 
-    private struct ObjectSchema: Encodable, Sendable {
+    /// Strict JSON schemas, also used for the arguments of the tools a caller offers to the model.
+    struct ObjectSchema: Encodable, Sendable {
         let type = "object"
         let properties: [String: SchemaProperty]
         let required: [String]
         let additionalProperties = false
     }
 
-    private indirect enum SchemaProperty: Encodable, Sendable {
+    indirect enum SchemaProperty: Encodable, Sendable {
         case string(enumValues: [String]?)
         case nullableInteger
         case array(items: SchemaProperty, maxItems: Int)
@@ -627,6 +631,188 @@ struct OpenAITextService: Sendable {
         let status: String
         let output: [Output]
         let usage: Usage?
+    }
+}
+
+/// Function calling on the Responses API with `store: false`: nothing stays with the provider, so
+/// every round resends the question, the model's output items and the app's function outputs.
+extension OpenAITextService {
+    /// Receives the number of tool calls answered so far, after each one.
+    typealias ToolProgress = @MainActor @Sendable (_ toolCalls: Int) async -> Void
+
+    func respondWithTools(
+        input: String,
+        instructions: String,
+        model: String,
+        apiKey: String,
+        tools: [OpenAITextTool],
+        responseFormat: OpenAITextResponseFormat? = nil,
+        limits loop: OpenAIToolLoopLimits = .standard,
+        onToolCall progress: ToolProgress? = nil
+    ) async throws -> OpenAIToolLoopResult {
+        try Task.checkCancellation()
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OpenAITextIssue.emptyInput }
+        guard input.count <= Self.maximumInputCharacters else { throw OpenAITextIssue.inputTooLong }
+        guard !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              instructions.count <= Self.maximumInstructionCharacters else {
+            throw OpenAITextIssue.invalidInstructions
+        }
+        let normalizedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeModel(normalizedModel) else { throw OpenAITextIssue.invalidModel }
+        let normalizedAPIKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeAPIKey(normalizedAPIKey) else { throw OpenAITextIssue.invalidAPIKey }
+        let names = tools.map(\.name)
+        guard !tools.isEmpty, Set(names).count == names.count,
+              names.allSatisfy({ $0.range(of: "^[a-z0-9_]{1,64}$", options: .regularExpression) != nil }),
+              loop.maximumRounds >= 2, loop.maximumCallsPerRound >= 1,
+              loop.maximumOutputCharactersPerCall > 200, loop.maximumTotalOutputCharacters > 0 else {
+            throw OpenAITextIssue.invalidInstructions
+        }
+
+        let limits = Limits.for(responseFormat)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        func object(_ value: some Encodable) throws -> Any {
+            try JSONSerialization.jsonObject(with: encoder.encode(value))
+        }
+        let definitions: [Any] = try tools.map { tool in
+            ["type": "function", "name": tool.name, "description": tool.description, "strict": true,
+             "parameters": try object(tool.parameters)]
+        }
+        let text = try responseFormat.map { try object(RequestText($0)) }
+        let effort = Self.reasoningEffort(for: normalizedModel)
+        var items: [Any] = [["role": "user", "content": input]]
+        var records: [OpenAIToolCallRecord] = []
+        var spent = 0
+        var usage: OpenAITextUsage? = OpenAITextUsage(inputTokens: 0, outputTokens: 0)
+        for round in 1...loop.maximumRounds {
+            try Task.checkCancellation()
+            let allowsTools = round < loop.maximumRounds && spent < loop.maximumTotalOutputCharacters
+            var body: [String: Any] = [
+                "model": normalizedModel, "instructions": instructions, "input": items, "store": false,
+                "max_output_tokens": limits.maxOutputTokens, "tools": definitions,
+                "tool_choice": allowsTools ? "auto" : "none",
+            ]
+            if let text { body["text"] = text }
+            if let effort {
+                // Without storage, the model's reasoning returns only as encrypted content.
+                body["reasoning"] = ["effort": effort]
+                body["include"] = ["reasoning.encrypted_content"]
+            }
+            let data = try await send(body, apiKey: normalizedAPIKey, limits: limits)
+            guard let decoded = try? JSONDecoder().decode(ResponseBody.self, from: data),
+                  let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let output = response["output"] as? [[String: Any]] else {
+                throw OpenAITextIssue.invalidResponse
+            }
+            if let reported = Self.usage(decoded) { usage = usage.map { $0 + reported } } else { usage = nil }
+            let calls = output.filter { $0["type"] as? String == "function_call" }
+            guard !calls.isEmpty else {
+                var final = try result(from: decoded, limits: limits)
+                final.usage = usage
+                return OpenAIToolLoopResult(result: final, rounds: round, calls: records)
+            }
+            guard allowsTools, decoded.status == "completed" else { throw OpenAITextIssue.incompleteResponse }
+            items += Self.resent(output)
+            for (index, call) in calls.enumerated() {
+                try Task.checkCancellation()
+                guard let callID = call["call_id"] as? String, (1...256).contains(callID.count) else {
+                    throw OpenAITextIssue.invalidResponse
+                }
+                let (text, record) = try await Self.execute(call, index: index, tools: tools, limits: loop,
+                                                            remaining: loop.maximumTotalOutputCharacters - spent)
+                spent += text.count
+                records.append(record)
+                items.append(["type": "function_call_output", "call_id": callID, "output": text])
+                if let progress { await progress(records.count) }
+            }
+        }
+        throw OpenAITextIssue.incompleteResponse
+    }
+
+    /// The output items that go back in the next round. Reasoning returns only with its encrypted
+    /// content; when a reasoning item lacks it, it is dropped and the other items lose their ids,
+    /// which would otherwise point to the missing item.
+    private static func resent(_ output: [[String: Any]]) -> [Any] {
+        let kept = output.filter { ["message", "function_call", "reasoning"].contains($0["type"] as? String ?? "") }
+        let complete = kept.allSatisfy { $0["type"] as? String != "reasoning" || $0["encrypted_content"] is String }
+        if complete { return kept }
+        return kept.filter { $0["type"] as? String != "reasoning" }.map { item in
+            var item = item
+            item["id"] = nil
+            return item
+        }
+    }
+
+    private static let unknownToolName = "desconhecida"
+
+    private static func execute(_ call: [String: Any], index: Int, tools: [OpenAITextTool],
+                                limits: OpenAIToolLoopLimits, remaining: Int) async throws
+        -> (String, OpenAIToolCallRecord) {
+        let tool = tools.first { $0.name == call["name"] as? String }
+        func refused(_ message: String, _ outcome: OpenAIToolCallRecord.Outcome) -> (String, OpenAIToolCallRecord) {
+            let text = "Erro: " + message
+            return (text, OpenAIToolCallRecord(name: tool?.name ?? unknownToolName, outcome: outcome,
+                                               outputCharacters: text.count))
+        }
+        guard index < limits.maximumCallsPerRound else {
+            return refused("limite de \(limits.maximumCallsPerRound) chamadas por rodada; repita na próxima, se ainda precisar.",
+                           .overLimit)
+        }
+        guard let tool else { return refused("ferramenta desconhecida.", .unknownTool) }
+        let cap = min(limits.maximumOutputCharactersPerCall, remaining)
+        guard cap > 200 else {
+            return refused("limite total de leitura atingido; responda com o que já foi lido.", .overLimit)
+        }
+        guard let raw = call["arguments"] as? String,
+              let arguments = OpenAIToolArguments.decode(raw, schema: tool.parameters) else {
+            return refused("argumentos inválidos para \(tool.name).", .invalidArguments)
+        }
+        let output: String
+        do {
+            output = try await tool.handler(arguments)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let failure as OpenAIToolFailure {
+            return refused(failure.message, .failed)
+        } catch {
+            return refused("a leitura falhou.", .failed)
+        }
+        try Task.checkCancellation()
+        guard output.count > cap else {
+            return (output, OpenAIToolCallRecord(name: tool.name, outcome: .completed, outputCharacters: output.count))
+        }
+        let marker = "\n[Saída cortada pelo aplicativo: mostrados \(cap - 120) de \(output.count) caracteres.]"
+        let text = String(output.prefix(cap - 120)) + marker
+        return (text, OpenAIToolCallRecord(name: tool.name, outcome: .truncated, outputCharacters: text.count))
+    }
+
+    private func send(_ body: [String: Any], apiKey: String, limits: Limits) async throws -> Data {
+        var request = URLRequest(url: Self.endpoint)
+        request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.timeoutInterval = limits.timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transport.data(for: request)
+        } catch {
+            throw Self.transportIssue(error)
+        }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, http.url == Self.endpoint else {
+            throw OpenAITextIssue.invalidResponse
+        }
+        guard data.count <= limits.responseBytes else { throw OpenAITextIssue.responseTooLarge }
+        switch http.statusCode {
+        case 200..<300: return data
+        case 401, 403: throw OpenAITextIssue.credentialsRejected
+        case 429: throw OpenAITextIssue.usageLimitReached
+        default: throw OpenAITextIssue.requestRejected
+        }
     }
 }
 
