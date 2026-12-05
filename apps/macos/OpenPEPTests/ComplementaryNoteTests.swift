@@ -431,6 +431,120 @@ struct ComplementaryNoteTests {
         }
     }
 
+    @Test("retiring an IPS proposal records a rejection; reconsidering cancels it; the review lock is explicit")
+    func retirementAndReconsiderationThroughNotes() throws {
+        try withVault { vault, initial in
+            _ = try ClinicalDraftCreator().create(in: initial, identity: draftIdentity, startedAt: fixedDate)
+            var patient = try #require(try VaultReader().open(vault.url).patients.first)
+            _ = try ClinicalDraftSaver().save(encounter: patient.encounters[0], patientID: patient.patientID,
+                body: "Hipertensão arterial crônica em acompanhamento.\nRelata varfarina 5 mg ao dia.\n",
+                updatedAt: fixedDate.addingTimeInterval(60))
+            patient = try #require(try VaultReader().open(vault.url).patients.first)
+            _ = try ClinicalFinalizer().finalize(
+                patient: patient, encounter: patient.encounters[0],
+                identity: FinalizationIdentity(eventID: "evt_0198f5d4-0000-7000-8000-000000000001"),
+                finalizedAt: fixedDate.addingTimeInterval(300)
+            )
+            let history = PatientHistoryContext(patientID: initial.patientID, patientName: "Paciente",
+                                                vaultURL: vault.url, authorizationURL: vault.url)
+            let store = PatientWikiStore()
+            var context = try PatientWikiContext.load(context: history, corrections: "")
+            let drafts: [PatientWikiFactDraft] = [
+                .init(kind: .problem, label: "Hipertensão arterial", text: "Em acompanhamento.", source: "F1",
+                      quote: "Hipertensão arterial crônica em acompanhamento.", clinicalStatus: "active",
+                      certainty: "confirmed", ips: .init(course: "chronic")),
+                .init(kind: .medication, label: "Varfarina", text: "Uso relatado.", source: "F1",
+                      quote: "Relata varfarina 5 mg ao dia.", clinicalStatus: "active", medicationUse: "reported",
+                      dosage: "5 mg", ips: .init(frequency: "1 vez/dia", route: "Via oral")),
+            ]
+            func publish(_ context: PatientWikiContext, expected: Data?) throws -> PatientWikiSummary {
+                let facts = try PatientWikiFact.bind(drafts, to: context)
+                return try store.saveSummary(for: context.patient, input: PatientWikiSummaryInput(
+                    markdown: "# Resumo breve\n\nRegistro sintético. [F1]", sourceFingerprint: context.fingerprint,
+                    model: "synthetic", generatedAt: "2026-08-31T12:10:00Z", sources: [facts[0].source],
+                    overview: "Registro sintético.", exclusions: context.exclusions, proposals: facts,
+                    promptVersion: AIPromptCatalog.patientWiki.id),
+                    expectedData: expected, expectedCorrectionsData: nil)
+            }
+            var summary = try publish(context, expected: nil)
+            let problem = summary.proposals[0], warfarin = summary.proposals[1]
+            #expect(warfarin.draft.label == "Varfarina")
+
+            // Retire: review.json first, then the note (authenticated by the caller).
+            var (reviews, bytes) = try store.loadReviews(for: context.patient)
+            try PatientIPSReviewService.save(original: warfarin, decision: .rejected, note: "Medicamento da mãe.",
+                summary: summary, context: context, historyContext: history, expectedReviews: bytes, reviewer: "Dra. Sintética")
+            (reviews, bytes) = try store.loadReviews(for: context.patient)
+            #expect(ComplementaryNotes.unrecordedRetirements(reviews: reviews, statuses: context.patient.complementaryNotes)
+                    .map(\.fact.id) == [warfarin.id])
+            let request = ComplementaryNotes.retirementRequest(for: warfarin, context: context, note: "Medicamento da mãe.")
+            #expect(request.kind == .rejeicao && request.refersTo == draftIdentity.encounterID)
+            #expect(request.body == """
+                Retirada da proposta da IA (Medicamentos em uso): Varfarina
+                Texto proposto: Uso relatado.
+                Trecho citado: "Relata varfarina 5 mg ao dia."
+                Fonte: Consulta de 2026-08-31
+                Observação do médico: Medicamento da mãe.
+                """)
+            let retirement = try #require(try ComplementaryNoteRecorder.write([request], context: history, at: fixedDate).first)
+
+            context = try PatientWikiContext.load(context: history, corrections: "")
+            #expect(ComplementaryNotes.retirementNote(for: warfarin, in: context.patient.complementaryNotes) == retirement)
+            #expect(ComplementaryNotes.unrecordedRetirements(reviews: reviews, statuses: context.patient.complementaryNotes).isEmpty)
+            #expect(context.input.contains("[\(retirement.metadata.complementaryID)] Rejeição"))
+            // The lock: the note changes the sources, so further review waits for a regeneration.
+            #expect(context.fingerprint != summary.sourceFingerprint)
+            #expect(throws: PatientAIIssue.changed) {
+                try PatientIPSReviewService.save(original: problem, decision: .accepted, note: "",
+                    summary: summary, context: context, historyContext: history, expectedReviews: bytes, reviewer: "Dra. Sintética")
+            }
+
+            // After regeneration, reconsidering the retirement cancels its note, which stays visible.
+            summary = try publish(context, expected: summary.persistedData)
+            try PatientIPSReviewService.save(original: warfarin, decision: .accepted, note: "Conferido com o paciente.",
+                summary: summary, context: context, historyContext: history, expectedReviews: bytes, reviewer: "Dra. Sintética")
+            let annulment = try #require(try ComplementaryNoteRecorder.write(
+                [ComplementaryNotes.annulmentRequest(for: retirement, fact: warfarin)], context: history,
+                at: fixedDate.addingTimeInterval(60)).first)
+            #expect(annulment.metadata.supersedes == retirement.metadata.complementaryID)
+            context = try PatientWikiContext.load(context: history, corrections: "")
+            #expect(ComplementaryNotes.retirementNote(for: warfarin, in: context.patient.complementaryNotes) == nil)
+            #expect(!context.input.contains("[\(retirement.metadata.complementaryID)]"))
+            #expect(context.input.contains("[\(annulment.metadata.complementaryID)] Informação"))
+            let historyEntries = try PatientHistoryReader().load(patient: context.patient).entries
+            #expect(historyEntries.first { $0.id == retirement.metadata.complementaryID }?.status
+                    == "Substituída por \(annulment.metadata.complementaryID)")
+        }
+    }
+
+    @Test("an edit that replaces a wording is not an unrecorded retirement")
+    func replacedWordingIsNotARetirement() throws {
+        let original = try makeFact(label: "Hipertensão")
+        var edited = original; edited.draft.label = "Hipertensão arterial"
+        var reviews = PatientWikiReviews(patientID: original.patientID)
+        reviews.records = [
+            PatientWikiReview(fact: original, decision: .rejected, reviewer: "Dra.", reviewedAt: "2026-08-31T12:00:00Z"),
+            PatientWikiReview(fact: edited, decision: .accepted, reviewer: "Dra.", reviewedAt: "2026-08-31T12:00:00Z",
+                              replacesFactID: original.id),
+        ]
+        #expect(ComplementaryNotes.unrecordedRetirements(reviews: reviews, statuses: []).isEmpty)
+        reviews.records.append(PatientWikiReview(fact: edited, decision: .rejected, reviewer: "Dra.",
+                                                 reviewedAt: "2026-08-31T12:01:00Z"))
+        #expect(ComplementaryNotes.unrecordedRetirements(reviews: reviews, statuses: []).map(\.fact.id) == [edited.id])
+    }
+
+    private func makeFact(label: String) throws -> PatientWikiFact {
+        let patient = PatientSummary(patientID: "pt_0198f5c2-0000-7000-8000-000000000001",
+                                     url: URL(fileURLWithPath: "/synthetic"), record: nil, rawAssets: [], encounters: [])
+        let entry = PatientHistoryEntry(id: draftIdentity.encounterID, title: "Consulta", timestamp: "2026-08-31T12:00:00Z",
+            status: "Finalizada", text: "Hipertensão arterial crônica em acompanhamento.",
+            source: "content/notes/final/synthetic.md", assetID: nil, issue: nil)
+        let context = try PatientWikiContext.make(patient: patient, entries: [entry], corrections: "")
+        return try #require(try PatientWikiFact.bind([.init(kind: .problem, label: label, text: "Em acompanhamento.",
+            source: "F1", quote: "Hipertensão arterial crônica em acompanhamento.", clinicalStatus: "active",
+            certainty: "confirmed", ips: .init(course: "chronic"))], to: context).first)
+    }
+
     private var fixedDate: Date { Date(timeIntervalSince1970: 1_788_177_600) }
 
     private var draftIdentity: ClinicalDraftCreationIdentity {
