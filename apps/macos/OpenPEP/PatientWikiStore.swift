@@ -377,8 +377,14 @@ struct PatientWikiStore {
                   before["corrections.md"] == expectedCorrectionsData else {
                 throw wikiIssue("wiki.revision_conflict", wiki.path, "A wiki mudou. Reabra antes de salvar.")
             }
+            // The generation replaces index.md, summary.md, log.md and the pages the previous
+            // summary.md listed; everything else in wiki/ is carried over byte for byte.
+            let previousPages = before[PatientWikiPagePath.summary].flatMap {
+                try? decodeSummary($0, patientID: patient.patientID, source: PatientWikiPagePath.summary)
+            }?.pageEntries?.map(\.path) ?? []
+            let owned = PatientWikiPagePath.generated.union(previousPages)
             var candidate = files
-            for (path, data) in before where !path.contains("/") && !PatientWikiPagePath.generated.contains(path) {
+            for (path, data) in before where !owned.contains(path) && candidate[path] == nil {
                 candidate[path] = data
             }
             let log = (before[PatientWikiPagePath.log] ?? Data(PatientWikiLogEntry.header.utf8)) + logEntry
@@ -404,7 +410,7 @@ struct PatientWikiStore {
         for (path, data) in candidate.sorted(by: { $0.key < $1.key }) {
             let url = staging.appending(path: path, directoryHint: .notDirectory)
             let folder = url.deletingLastPathComponent()
-            if !pathExists(folder) { try fileManager.createDirectory(at: folder, withIntermediateDirectories: false) }
+            if !pathExists(folder) { try fileManager.createDirectory(at: folder, withIntermediateDirectories: true) }
             try data.write(to: url, options: [.withoutOverwriting])
         }
         guard try tree(at: staging) == candidate else {

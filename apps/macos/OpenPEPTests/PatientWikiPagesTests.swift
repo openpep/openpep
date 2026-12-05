@@ -152,6 +152,32 @@ struct PatientWikiPagesTests {
         #expect(PatientWikiLint.run(pages, state: before).map(\.rule) == [.addendumAfterNote])
     }
 
+    @Test("an addendum written after the generation is reported on the pages that cite the note")
+    func addendumAfterPublication() throws {
+        let parent = FileManager.default.temporaryDirectory.appending(path: "openpep-wiki-addendum-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let vault = try SyntheticReleaseSeeder().seed(in: parent, at: Date())
+        let name = SyntheticPatientScenarios.patients[0].name
+        let before = try #require(vault.patients.first { $0.displayName == name })
+        let wiki = try PatientWikiStore().load(for: before)
+        let pages = try #require(wiki.pages)
+        let ids = Set(try #require(wiki.summary).sources.map(\.id))
+        #expect(PatientWikiLint.run(pages, state: .current(for: before, pages: pages, generationSourceIDs: ids)).isEmpty)
+
+        let cited = Set(pages.flatMap(\.citations).map(\.id))
+        let encounter = try #require(before.encounters.first { cited.contains($0.metadata.encounterID) })
+        _ = try ClinicalAddendumWriter().add(patient: before, encounter: encounter,
+            identity: try AddendumIdentity.generate(at: Date()), reason: "Complemento sintético",
+            body: "Adendo sintético após a wiki.", createdAt: Date())
+        let after = try #require(try VaultReader().open(vault.url).patients.first { $0.displayName == name })
+        let findings = PatientWikiLint.run(pages, state: .current(for: after, pages: pages, generationSourceIDs: ids))
+        #expect(!findings.isEmpty && findings.allSatisfy { $0.rule == .addendumAfterNote })
+        #expect(Set(findings.map(\.page)) == Set(pages.filter {
+            $0.citations.contains { $0.id == encounter.metadata.encounterID }
+        }.map(\.path)))
+    }
+
     // MARK: Store
 
     @Test("publishes every page with file-hash citations and reads the same generation back")
@@ -176,7 +202,7 @@ struct PatientWikiPagesTests {
         }
     }
 
-    @Test("a generation keeps the review, overview and corrections files byte for byte and drops old pages")
+    @Test("a generation keeps review, overview, corrections and unknown files byte for byte and drops its old pages")
     func carriesFilesOwnedByOtherFlows() throws {
         try withPatient { _, patient in
             let store = PatientWikiStore()
@@ -186,7 +212,10 @@ struct PatientWikiPagesTests {
             let owned: [String: Data] = ["review.json": Data("{\"sintetico\":1}\n".utf8),
                                          "overview.json": Data("{\"sintetico\":2}\n".utf8),
                                          "corrections.md": Data("Correção sintética\n".utf8),
-                                         ".DS_Store": Data([0, 1, 2])]
+                                         ".DS_Store": Data([0, 1, 2]),
+                                         "future/nested/data.bin": Data("formato futuro".utf8),
+                                         "problemas/manual.md": Data("Página fora da lista\n".utf8)]
+            try FileManager.default.createDirectory(at: wiki.appending(path: "future/nested"), withIntermediateDirectories: true)
             for (name, data) in owned { try data.write(to: wiki.appending(path: name)) }
             _ = try store.publishWiki(for: patient, publication: publication(), expectedSummaryData: first.persistedData,
                                       expectedCorrectionsData: owned["corrections.md"])
