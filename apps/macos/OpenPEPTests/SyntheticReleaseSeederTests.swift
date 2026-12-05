@@ -90,6 +90,7 @@ struct SyntheticReleaseSeederTests {
         #expect(wiki.summaryIssue == nil)
         #expect(summary.model == SyntheticPatientWikiResponses.model)
         #expect(summary.promptVersion == PatientWikiGeneration.prompt.id)
+        #expect(summary.evidenceFingerprint != nil)
         #expect(summary.overview?.isEmpty == false)
         let finalLabels = summary.sources.enumerated()
           .filter { $0.element.path.hasPrefix("content/notes/final/") }.map { "[F\($0.offset + 1)]" }

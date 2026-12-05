@@ -23,6 +23,8 @@ struct PatientWikiContext: Sendable {
     let exclusions: PatientWikiExclusions
     let fingerprint: String
     let input: String
+    /// Everything in the fingerprint except complementary notes and corrections.
+    let evidenceFingerprint: String
 
     static func load(context: PatientHistoryContext, corrections: String) throws -> Self {
         let granted = context.authorizationURL.startAccessingSecurityScopedResource()
@@ -78,12 +80,15 @@ struct PatientWikiContext: Sendable {
             input += "\n\nÚltimo atendimento finalizado elegível: \(last.element.timestamp) [F\(last.offset + 1)]."
         }
         input += "\n\nCobertura calculada pelo aplicativo: \(exclusions.description)"
+        let evidenceFingerprint = PatientAIContext.digest(Data(("wiki-evidence-v1\n" + PatientWikiGeneration.prompt.id + "\n"
+            + PatientWikiGeneration.instructions + "\n" + clinical.evidenceFingerprint + "\n" + input).utf8))
         input += "\n\nCorreções humanas (orientações separadas; não criam diagnóstico confirmado):\n" + clinical.corrections
         guard input.count <= PatientAIContext.maximumCharacters else { throw PatientAIIssue.tooLong }
         let fingerprint = PatientAIContext.digest(Data(("wiki-003-v1\n" + PatientWikiGeneration.prompt.id + "\n"
             + PatientWikiGeneration.instructions + "\n" + clinical.fingerprint + "\n" + input).utf8))
         return Self(patient: patient, writingAllowed: writingAllowed, entries: entries,
-                    exclusions: exclusions, fingerprint: fingerprint, input: input)
+                    exclusions: exclusions, fingerprint: fingerprint, input: input,
+                    evidenceFingerprint: evidenceFingerprint)
     }
 }
 

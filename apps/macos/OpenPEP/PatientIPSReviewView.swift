@@ -54,7 +54,7 @@ struct PatientWikiReviewView: View {
     private var reviewer: String { PatientWikiProfessionalIdentity.displayName }
     private var canReview: Bool {
         canWrite && !saving && reviews != nil && !reviewer.isEmpty && sourceContext.writingAllowed
-        && !sourceContext.patient.isArchived && summary.sourceFingerprint == sourceContext.fingerprint
+        && !sourceContext.patient.isArchived && summary.allowsReview(in: sourceContext)
     }
     private var facts: [PatientWikiFact] {
         PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: sourceContext)
@@ -368,9 +368,15 @@ struct PatientWikiReviewView: View {
             }
         }
         Task { @MainActor in
-            var reviewSaved = false
+            var noteWritten = false
             do {
-                if noteRequest != nil { try await authenticate("Registrar nota complementar no OpenPEP") }
+                if let noteRequest {
+                    // The note does not change the evidence the review is checked against.
+                    try await authenticate("Registrar nota complementar no OpenPEP")
+                    let context = historyContext
+                    try await Task.detached { _ = try ComplementaryNoteRecorder.write([noteRequest], context: context) }.value
+                    noteWritten = true
+                }
                 try await Task.detached {
                     let access = historyContext.authorizationURL.startAccessingSecurityScopedResource()
                     defer { if access { historyContext.authorizationURL.stopAccessingSecurityScopedResource() } }
@@ -385,17 +391,10 @@ struct PatientWikiReviewView: View {
                             expectedReviews: expected, reviewer: author)
                     }
                 }.value
-                reviewSaved = true
-                if let noteRequest {
-                    // After review.json: the note changes the sources and would refuse the review write.
-                    let context = historyContext
-                    try await Task.detached { _ = try ComplementaryNoteRecorder.write([noteRequest], context: context) }.value
-                }
                 editing = nil; revision += 1
             } catch {
-                issue = reviewSaved
-                    ? "A decisão foi salva, mas a nota complementar não foi registrada. "
-                        + (decision == .rejected ? "Registre-a pela opção de retiradas antigas. " : "")
+                issue = noteWritten
+                    ? "A nota complementar foi registrada, mas a decisão não foi salva. Tente de novo; a nota não será repetida. "
                         + error.localizedDescription
                     : (error as? PatientAIIssue) == .changed
                     ? "O IPS ou as fontes mudaram enquanto você revisava. Feche esta edição e confira o item atualizado. O que já estava salvo foi preservado."

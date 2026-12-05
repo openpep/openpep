@@ -464,7 +464,8 @@ struct PatientWikiView: View {
                         overview: generation.overviewText, exclusions: captured.exclusions,
                         proposals: proposals,
                         promptVersion: PatientWikiGeneration.prompt.id,
-                        omittedFactCount: omittedFactCount),
+                        omittedFactCount: omittedFactCount,
+                        evidenceFingerprint: captured.evidenceFingerprint),
                     expectedData: expectedSummary, expectedCorrectionsData: expectedCorrections,
                     validateSources: {
                         let latest = try PatientWikiContext.load(context: context, corrections: correctionText)
