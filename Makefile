@@ -1,4 +1,4 @@
-.PHONY: bootstrap check check-environment check-mac-environment license-check mac-bootstrap mac-check protocol-check vaultctl-check cockpit-pdf-check
+.PHONY: bootstrap check check-environment check-mac-environment license-check mac-bench mac-bootstrap mac-check protocol-check vaultctl-check cockpit-pdf-check
 
 bootstrap:
 	npm ci --prefix packages/protocol-schema
@@ -40,6 +40,25 @@ mac-check: check-mac-environment
 		-only-testing:OpenPEPTests/AssistantPanelTests \
 		-only-testing:OpenPEPTests/AssistantResultsLayoutTests \
 		-only-testing:OpenPEPTests/AssistantVoiceTests \
+		CODE_SIGNING_ALLOWED=NO
+
+# Bench ao vivo da IA, fora dos gates. Lê as chaves do .env local (veja .env.example).
+mac-bench: check-mac-environment
+	env_file="$$(git rev-parse --path-format=absolute --git-common-dir)/../.env"; \
+	set -a; if [ -f "$$env_file" ]; then . "$$env_file"; fi; set +a; \
+	TEST_RUNNER_OPENPEP_LIVE_BENCH=1 \
+	TEST_RUNNER_OPENAI_API_KEY="$$OPENAI_API_KEY" \
+	TEST_RUNNER_TYPESAFE_API_KEY="$$TYPESAFE_API_KEY" \
+	TEST_RUNNER_OPENPEP_BENCH_MODEL="$$OPENPEP_BENCH_MODEL" \
+	xcodebuild test \
+		-project apps/macos/OpenPEP.xcodeproj \
+		-scheme OpenPEP \
+		-destination 'platform=macOS' \
+		-disableAutomaticPackageResolution \
+		-onlyUsePackageVersionsFromResolvedFile \
+		-skipPackageUpdates \
+		-parallel-testing-enabled NO \
+		-only-testing:OpenPEPTests/AIBenchmarkTests \
 		CODE_SIGNING_ALLOWED=NO
 
 license-check:

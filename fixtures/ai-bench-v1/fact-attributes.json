@@ -1,0 +1,22 @@
+{
+  "schema": "openpep/ai-bench-fact-attributes@1",
+  "description": "Trechos sintéticos e os atributos esperados do fato extraído. Só os atributos que o trecho decide estão listados.",
+  "cases": [
+    {"kind": "problem", "label": "Hipertensão arterial", "quote": "Hipertensão arterial em uso de losartana, bem controlada.", "expected": {"clinicalStatus": "active", "certainty": "confirmed"}},
+    {"kind": "problem", "label": "Apneia do sono", "quote": "Suspeita de apneia do sono; solicitada polissonografia.", "expected": {"certainty": "suspected"}},
+    {"kind": "problem", "label": "Fibrilação atrial", "quote": "Holter de 24 horas sem fibrilação atrial; hipótese afastada.", "expected": {"certainty": "refuted"}},
+    {"kind": "problem", "label": "Lombalgia", "quote": "Lombalgia resolvida após oito sessões de fisioterapia.", "expected": {"clinicalStatus": "resolved"}},
+    {"kind": "problem", "label": "Enxaqueca", "quote": "Hipótese de enxaqueca sem aura; manter diário de crises.", "expected": {"certainty": "suspected"}},
+    {"kind": "problem", "label": "Diabetes mellitus tipo 2", "quote": "Diabetes tipo 2 diagnosticado em 2019, em uso de metformina.", "expected": {"clinicalStatus": "active", "certainty": "confirmed"}},
+    {"kind": "problem", "label": "Hipotireoidismo", "quote": "Investigar hipotireoidismo; TSH solicitado.", "expected": {"certainty": "suspected"}},
+    {"kind": "problem", "label": "Pneumonia", "quote": "Pneumonia em 2020, tratada com antibiótico, sem sequelas.", "expected": {"clinicalStatus": "resolved", "certainty": "confirmed"}},
+    {"kind": "medication", "label": "Omeprazol", "quote": "Faz uso de omeprazol por conta própria quando tem azia.", "expected": {"medicationUse": "reported"}},
+    {"kind": "medication", "label": "Losartana", "quote": "Prescrita losartana 50 mg, um comprimido ao dia.", "expected": {"medicationUse": "prescribed"}},
+    {"kind": "medication", "label": "Chá de camomila", "quote": "Refere tomar chá de camomila para dormir.", "expected": {"medicationUse": "reported"}},
+    {"kind": "medication", "label": "Atorvastatina", "quote": "Iniciada atorvastatina 20 mg à noite.", "expected": {"medicationUse": "prescribed"}},
+    {"kind": "procedure", "label": "Colecistectomia", "quote": "Colecistectomia videolaparoscópica em 2015.", "expected": {"eventStatus": "completed"}},
+    {"kind": "procedure", "label": "Colonoscopia", "quote": "Colonoscopia agendada para março.", "expected": {"eventStatus": "planned"}},
+    {"kind": "procedure", "label": "Fisioterapia", "quote": "Encaminhado para fisioterapia; ainda não iniciou.", "expected": {"eventStatus": "planned"}},
+    {"kind": "immunization", "label": "Vacina contra influenza", "quote": "Vacina contra influenza aplicada em abril deste ano.", "expected": {"eventStatus": "completed"}}
+  ]
+}
