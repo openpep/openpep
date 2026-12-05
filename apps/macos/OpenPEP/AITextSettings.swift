@@ -120,6 +120,44 @@ enum AITextSettings {
             ?? defaultConsultationSummaryProvider
     }
 
+    /// Coding of IPS problems and procedures by a decision model. Off until the doctor turns it on:
+    /// the labels of problems and procedures go to the decision provider.
+    static let decisionCodingKey = "openpep.ai.decision.ips-coding"
+    /// Uses TypeSafe Jev instead of the OpenAI Decisions API. A separate recipient, off by default.
+    static let decisionJevKey = "openpep.ai.decision.jev-enabled"
+
+    /// The English search terms come from the OpenAI text model, so coding also needs it on.
+    static func decisionProvider(_ defaults: UserDefaults = .standard) -> DecisionProvider? {
+        guard defaults.bool(forKey: enabledKey), defaults.bool(forKey: decisionCodingKey) else { return nil }
+        return defaults.bool(forKey: decisionJevKey) ? .jev : .openAI
+    }
+
+    @MainActor
+    static func configuredDecision(state: String, questions: [DecisionQuestion]) async throws -> DecisionResult {
+        guard let provider = decisionProvider() else { throw AITextSettingsIssue.decisionDisabled }
+        let key = provider == .jev ? try jevKey() : try apiKey()
+        let result = try await DecisionService().decide(state: state, questions: questions, provider: provider, apiKey: key)
+        try Task.checkCancellation()
+        guard decisionProvider() == provider else { throw AITextSettingsIssue.changed }
+        return result
+    }
+
+    /// Codes the labels with the configured decision model, or returns nothing when it is off.
+    @MainActor
+    static func configuredSNOMEDCodings(_ items: [SNOMEDDecisionCoder.Item]) async throws -> [String: PatientIPSCoding] {
+        guard decisionProvider() != nil, let terms = PatientIPSTerminology.bundled else { return [:] }
+        return try await SNOMEDDecisionCoder(terminology: terms).code(items,
+            bridge: { items in try await SNOMEDDecisionCoder.englishTerms(for: items) },
+            decide: { state, questions in try await configuredDecision(state: state, questions: questions) })
+    }
+
+    @MainActor
+    private static func jevKey() throws -> String {
+        guard let data = try IntegrationCredentialStore().read(account: JevKeyInput.account),
+              let key = String(data: data, encoding: .utf8) else { throw AITextSettingsIssue.missingJevKey }
+        return key
+    }
+
     @MainActor
     private static func apiKey() throws -> String {
         guard let data = try IntegrationCredentialStore().read(account: OpenAIKeyInput.account),
@@ -131,7 +169,7 @@ enum AITextSettings {
 }
 
 enum AITextSettingsIssue: LocalizedError {
-    case disabled, summaryDisabled, transcriptionDisabled, missingKey, changed
+    case disabled, summaryDisabled, transcriptionDisabled, missingKey, changed, decisionDisabled, missingJevKey
     var errorDescription: String? {
         switch self {
         case .disabled: "Ative o processamento de texto pela OpenAI em Configurações para gerar. O texto local continua disponível."
@@ -139,6 +177,8 @@ enum AITextSettingsIssue: LocalizedError {
         case .transcriptionDisabled: "Ative o envio de áudio à OpenAI antes de iniciar a transcrição ao vivo."
         case .missingKey: "Guarde uma chave OpenAI em Configurações antes de gerar."
         case .changed: "A configuração de IA mudou durante a geração. O resultado não foi aplicado."
+        case .decisionDisabled: "Ative a codificação por modelo de decisão na Configuração rápida."
+        case .missingJevKey: "Guarde a chave TypeSafe na Configuração rápida para usar o Jev."
         }
     }
 }

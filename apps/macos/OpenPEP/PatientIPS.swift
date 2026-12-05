@@ -121,7 +121,7 @@ struct PatientIPSFactGroup: Identifiable {
 
     static func sameEvidence(_ lhs: PatientWikiFact, _ rhs: PatientWikiFact) -> Bool {
         guard lhs.patientID == rhs.patientID, lhs.source == rhs.source,
-              lhs.mappingVersion == rhs.mappingVersion, lhs.terminology == rhs.terminology else { return false }
+              lhs.mappingVersion == rhs.mappingVersion, lhs.identityTerminology == rhs.identityTerminology else { return false }
         var left = lhs.draft, right = rhs.draft
         // A social domain identifies the topic even when the AI rewords its label.
         // Other kinds require the same label to avoid grouping distinct diagnoses.
@@ -169,7 +169,7 @@ enum PatientIPSFormValidation {
         do {
             if var fact = original {
                 fact.draft = draft
-                fact.terminology = PatientIPSTerminology.bundled?.match(label: draft.label, kind: draft.kind)
+                fact.terminology = PatientIPSTerminology.retained(fact.terminology, from: original?.draft, for: draft)
                 try fact.validate()
             } else {
                 var diagnostic: PatientWikiFactBindingDiagnostic?
@@ -239,7 +239,7 @@ enum PatientIPSReviewService {
             guard !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw PatientIPSInputIssue.invalid("Preencha a observação do médico para explicar o que foi ajustado.")
             }
-            fact.terminology = PatientIPSTerminology.bundled?.match(label: fact.draft.label, kind: fact.draft.kind)
+            fact.terminology = PatientIPSTerminology.retained(original.terminology, from: original.draft, for: fact.draft)
         }
         try fact.validate()
         let stamp = ISO8601DateFormatter().string(from: Date())

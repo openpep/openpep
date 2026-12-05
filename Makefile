@@ -59,6 +59,7 @@ mac-bench: check-mac-environment
 		-skipPackageUpdates \
 		-parallel-testing-enabled NO \
 		-only-testing:OpenPEPTests/AIBenchmarkTests \
+		-only-testing:OpenPEPTests/SNOMEDDecisionCoderTests \
 		CODE_SIGNING_ALLOWED=NO
 
 license-check:

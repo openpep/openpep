@@ -129,3 +129,18 @@ enum OpenAIKeyInput {
         return key
     }
 }
+
+enum JevKeyInput {
+    static let account = "typesafe.api-key"
+
+    /// Syntax check only; TypeSafe does not document a key prefix.
+    static func normalized(_ input: String) throws -> String {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (16...512).contains(key.utf8.count),
+              key.utf8.allSatisfy({ byte in
+                  (65...90).contains(byte) || (97...122).contains(byte) ||
+                  (48...57).contains(byte) || byte == 45 || byte == 95 || byte == 46
+              }) else { throw IntegrationCredentialIssue.invalidAPIKey }
+        return key
+    }
+}
