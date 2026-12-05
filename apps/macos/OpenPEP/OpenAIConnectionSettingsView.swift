@@ -68,7 +68,7 @@ struct OpenAIConnectionSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Permitir perguntas sobre todos os pacientes", isOn: $allowsRecordsSearch)
                     .disabled(!allowsText || !allowsAssistant)
-                Text("Numa pergunta sobre vários pacientes, são enviados à OpenAI o nome e a data de nascimento de todos os pacientes ativos e os registros consolidados que contêm os termos da pergunta. Rascunhos e arquivados não são enviados.")
+                Text("O Assistente responde perguntas sobre o prontuário deixando a OpenAI lê-lo com ferramentas somente de leitura: durante a resposta, ela pode receber o nome e a data de nascimento dos pacientes ativos, as páginas das wikis e de conceitos e os registros consolidados de qualquer paciente ativo, inclusive o que ainda não foi revisado. Cada pergunta leva também os últimos pedidos e respostas desta conversa, até você começar uma nova. Rascunhos e arquivados não são enviados. Desligada, uma pergunta vai sozinha e só sobre um paciente.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Permitir pesquisa na web", isOn: $allowsWebSearch)
                     .disabled(!allowsText || !allowsAssistant)
