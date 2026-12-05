@@ -85,6 +85,7 @@ struct PatientWikiExportView: View {
     @State private var approvalInProgress = false
     @State private var currentExpectedReviews: Data?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.authenticateDeviceOwner) private var authenticate
     @FocusedValue(\.openPEPSettings) private var openSettings
 
     init(summary: PatientWikiSummary, context: PatientWikiContext,
@@ -118,8 +119,8 @@ struct PatientWikiExportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Prévia do IPS").font(.title2)
-            Text("Confira o recorte completo antes de uma única aprovação. Os dados ainda são propostas da IA até essa ação.")
+            Text("Publicar o IPS").font(.title2)
+            Text("Marque as propostas que deseja aceitar. A publicação grava uma nova versão do IPS com todas as informações aceitas; as versões anteriores são preservadas. Para tirar uma informação já aceita, retire-a na revisão do IPS.")
             if summary.omittedFactCount > 0 {
                 Text("Dados não incluídos no IPS: \(summary.omittedFactCount). Confira as fontes.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -149,14 +150,16 @@ struct PatientWikiExportView: View {
                                     Text("Rejeitada anteriormente · marque para reconsiderar explicitamente")
                                         .font(.caption).foregroundStyle(.secondary)
                                 } else if previousDecision == .accepted {
-                                    Text("Decisão anterior preservada").font(.caption).foregroundStyle(.secondary)
+                                    Text("Aceita · entra na publicação").font(.caption).foregroundStyle(.secondary)
                                 } else {
                                     Text("Proposta nova").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
                         .toggleStyle(.checkbox)
-                        .disabled(!fact.matches(context.entries) || !canWrite || approvalInProgress)
+                        // Accepted facts are always published; withdrawing one is a reviewed retirement.
+                        .disabled(!fact.matches(context.entries) || !canWrite || approvalInProgress
+                                  || previousDecision == .accepted)
                         .accessibilityLabel("Incluir \(fact.draft.label) no recorte do IPS")
                         DisclosureGroup("Ver trecho original") {
                             Text(fact.draft.quote).textSelection(.enabled)
@@ -166,7 +169,7 @@ struct PatientWikiExportView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("A aprovação registra o conjunto escolhido para o IPS. A assinatura digital ICP-Brasil ainda não está disponível nesta versão.")
+            Text("Publicar pede a autenticação deste Mac e registra você como responsável pela versão. A assinatura digital ICP-Brasil ainda não está disponível nesta versão.")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("Créditos de terminologia") {
                 Text("This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc.")
@@ -175,10 +178,12 @@ struct PatientWikiExportView: View {
             }.font(.caption).foregroundStyle(.secondary)
             HStack {
                 if approvalInProgress { ProgressView().controlSize(.small) }
-                Button("Aprovar e exportar IPS…", systemImage: "checkmark.seal") { export(ips: true) }
+                Button("Publicar versão do IPS", systemImage: "checkmark.seal") { publish() }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canApprove)
-                Button("Exportar wiki OKF…") { export(ips: false) }
+                Button("Exportar IPS publicado…") { exportPublished() }
+                    .disabled(approvalInProgress)
+                Button("Exportar wiki OKF…") { exportWiki() }
                     .disabled(summary.sourceFingerprint != context.fingerprint || approvalInProgress)
                 Spacer()
                 Button("Fechar") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -197,19 +202,62 @@ struct PatientWikiExportView: View {
         })
     }
 
-    private func export(ips: Bool) {
+    private func chooseDestination() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         panel.prompt = "Escolher destino"
-        guard panel.runModal() == .OK, let parent = panel.url else { return }
-        guard !approvalInProgress else { return }
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    /// Records the new acceptances, then publishes every accepted fact as the next version.
+    private func publish() {
+        guard canApprove else { return }
+        approvalInProgress = true
+        issue = nil
+        let author = reviewer, history = historyContext
+        Task { @MainActor in
+            var approvalSaved = false
+            defer { approvalInProgress = false }
+            do {
+                try await authenticate("Publicar versão do IPS no OpenPEP")
+                let vaultAccess = history.authorizationURL.startAccessingSecurityScopedResource()
+                defer { if vaultAccess { history.authorizationURL.stopAccessingSecurityScopedResource() } }
+                let approved = try approveSelection()
+                approvalSaved = true
+                currentExpectedReviews = approved.data
+                let publication = try await Task.detached {
+                    try PatientIPSActions.publish(historyContext: history, author: author)
+                }.value
+                issue = "IPS publicado: versão \(publication.version)."
+            } catch {
+                issue = approvalSaved
+                    ? "As decisões foram salvas, mas a versão não foi publicada. " + error.localizedDescription
+                    : error.localizedDescription
+            }
+        }
+    }
+
+    /// Copies the latest stored version; nothing is rebuilt from the wiki.
+    private func exportPublished() {
+        guard !approvalInProgress, let parent = chooseDestination() else { return }
+        let parentAccess = parent.startAccessingSecurityScopedResource()
+        defer { if parentAccess { parent.stopAccessingSecurityScopedResource() } }
+        do {
+            let destination = try PatientIPSActions.exportLatest(historyContext: historyContext, to: parent)
+            NSWorkspace.shared.activateFileViewerSelecting([destination])
+            issue = "IPS publicado exportado."
+        } catch { issue = error.localizedDescription }
+    }
+
+    private func exportWiki() {
+        guard !approvalInProgress, let parent = chooseDestination() else { return }
         approvalInProgress = true
         let parentAccess = parent.startAccessingSecurityScopedResource()
         let vaultAccess = historyContext.authorizationURL.startAccessingSecurityScopedResource()
-        var approvalSaved = false
         defer {
             if parentAccess { parent.stopAccessingSecurityScopedResource() }
             if vaultAccess { historyContext.authorizationURL.stopAccessingSecurityScopedResource() }
@@ -222,28 +270,9 @@ struct PatientWikiExportView: View {
                 throw VaultValidationIssue(rule: "wiki.export_destination", path: parent.path,
                     message: "Escolha uma pasta fora do cofre clínico para exportar.")
             }
-            let approved: (reviews: PatientWikiReviews, data: Data?)
-            if ips {
-                approved = try approveSelection()
-                approvalSaved = !selectedIDs.isEmpty
-                currentExpectedReviews = approved.data
-            } else { approved = (reviews, currentExpectedReviews) }
-            let files: [String: Data]
-            if ips {
-                let ipsData = try PatientWikiExport.ips(
-                    context: context, reviews: approved.reviews,
-                    author: reviewer, selectedIDs: selectedIDs,
-                    omittedFactCount: summary.omittedFactCount)
-                var readme = "FHIR R4 4.0.1 / IPS 2.0.1. Recorte revisado de problemas, medicamentos, procedimentos, alergias, exames, imunizações e estilo de vida.\n"
-                if summary.omittedFactCount > 0 {
-                    readme += "Dados não incluídos no IPS: \(summary.omittedFactCount). As fontes permanecem separadas deste recorte.\n"
-                }
-                readme += "Dados ausentes não são negativos clínicos. Textos sem códigos permanecem textuais.\n"
-                readme += "Não constitui integração validada com RNDS ou outro receptor.\n"
-                readme += "Assinatura digital ICP-Brasil não está disponível nesta versão.\n"
-                files = ["ips.json": ipsData, "LEIA-ME.txt": Data(readme.utf8)]
-            } else { files = try PatientWikiExport.okf(summary: summary, context: context) }
-            let destination = parent.appending(path: "OpenPEP-\(ips ? "IPS" : "Wiki-OKF")-" + UUID().uuidString)
+            let files = try PatientWikiExport.okf(summary: summary, context: context)
+            let expected = currentExpectedReviews
+            let destination = parent.appending(path: "OpenPEP-Wiki-OKF-" + UUID().uuidString)
             try PatientWikiExport.write(files, to: destination) {
                 let store = PatientWikiStore()
                 let saved = try store.load(for: context.patient)
@@ -251,17 +280,11 @@ struct PatientWikiExportView: View {
                 let (_, reviewsData) = try store.loadReviews(for: context.patient)
                 guard latest.fingerprint == context.fingerprint,
                       saved.summary?.persistedData == summary.persistedData,
-                      reviewsData == approved.data else { throw PatientAIIssue.changed }
+                      reviewsData == expected else { throw PatientAIIssue.changed }
             }
             NSWorkspace.shared.activateFileViewerSelecting([destination])
-            issue = ips ? "IPS aprovado e exportado." : "Wiki exportada."
-        } catch {
-            if approvalSaved && ips {
-                issue = "Revisão salva; a exportação não foi concluída. " + error.localizedDescription
-            } else {
-                issue = error.localizedDescription
-            }
-        }
+            issue = "Wiki exportada."
+        } catch { issue = error.localizedDescription }
     }
 
     private func approveSelection() throws -> (reviews: PatientWikiReviews, data: Data?) {
@@ -269,7 +292,9 @@ struct PatientWikiExportView: View {
         return try PatientWikiApproval.approve(summary: summary, context: context,
             historyContext: historyContext, reviews: reviews,
             expectedReviews: currentExpectedReviews, proposals: proposals,
-            selectedIDs: selectedIDs, reviewer: reviewer) {
+            // Only new acceptances are written; earlier ones keep their review records.
+            selectedIDs: selectedIDs.filter { id in reviews.records.last { $0.fact.id == id }?.decision != .accepted },
+            reviewer: reviewer) {
                 let latestSaved = try store.load(for: context.patient)
                 return try PatientWikiContext.load(context: historyContext,
                     corrections: latestSaved.corrections?.markdown ?? "")

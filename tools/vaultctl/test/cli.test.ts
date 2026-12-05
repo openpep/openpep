@@ -312,6 +312,26 @@ test("validates a registered patient without exposing its fields", async () => {
   }
 });
 
+test("validates the published IPS written by the app and fails on an edited version", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "openpep-vaultctl-ips-"));
+  try {
+    const source = await materializeEmptyVault(temporary);
+    const patientID = "pt_0198f5c2-0000-7000-8000-000000000001";
+    await materializePatient(source, patientID);
+    const ips = join(source, "patients", patientID, "ips");
+    await cp(join(repositoryRoot, "fixtures/ips-artifact-v1/valid/ips"), ips, { recursive: true });
+    const valid = captureIo();
+    assert.equal(await runVaultctl(["validate", source, "--json"], valid.io), 0);
+    assert.match(valid.stdout, /"ips\.version_valid"/);
+    await writeFile(join(ips, "versions", "v0002.json"), "{}");
+    const edited = captureIo();
+    assert.equal(await runVaultctl(["validate", source, "--json"], edited.io), 1);
+    assert.match(edited.stdout, /"ips\.hash_mismatch"/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test("validates a registered appointment without exposing patient or link fields", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "openpep-vaultctl-appointment-"));
   try {

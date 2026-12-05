@@ -83,10 +83,10 @@ struct PatientWikiReviewView: View {
                 Button("Concluir revisão") { completed = true }
                     .disabled(reviews == nil || saving || facts.isEmpty)
                 Menu {
-                    Button("Preparar exportação…") { showingExport = true }
+                    Button("Publicar ou exportar…") { showingExport = true }
                         .disabled(!canReview)
                 } label: { Image(systemName: "square.and.arrow.up") }
-                .help("Exportar IPS")
+                .help("Publicar ou exportar o IPS")
             }
             HStack {
                 Text(facts.isEmpty ? "Nenhum item disponível para revisão" : pendingCount == 0 ? "Sem propostas pendentes" : "\(pendingCount) itens a revisar")

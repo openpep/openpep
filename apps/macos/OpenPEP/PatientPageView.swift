@@ -90,6 +90,10 @@ struct PatientPageView<Actions: View>: View {
                         highlighted: Set(pointedRecords), onAsk: onAsk)
                         .id(context.patientID)
                 case .ips:
+                    // The published version first; the review of AI proposals follows.
+                    PatientIPSCardView(patient: patient, context: context, canWrite: canWrite)
+                        .id(context.patientID)
+                        .padding([.horizontal, .top], 24)
                     PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
                                     isEmbedded: true)
                         .id(context.patientID)

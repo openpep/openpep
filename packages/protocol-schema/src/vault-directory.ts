@@ -9,6 +9,7 @@ import {
   validateComplementaryNoteMarkdown,
 } from "./complementary-note.js";
 import { ProtocolValidationError } from "./errors.js";
+import { verifyIpsArtifact } from "./ips-artifact.js";
 import {
   bindAppointmentManifestToFile,
   readAppointmentManifest,
@@ -74,6 +75,9 @@ const requiredPatientDirectories = [
   "raw",
   "wiki",
 ] as const;
+
+// Optional patient entries: the published IPS, created by its first publication.
+const optionalPatientDirectories = ["ips"] as const;
 
 const knownRootEntries = new Set([
   "vault.yaml",
@@ -711,11 +715,14 @@ async function inspectPatient(
 
   if (!items.some((candidate) => candidate.status === "blocked")) {
     items.push(...await inspectComplementaryNotes(root, patientID));
+    items.push(...await inspectIps(root, patientID));
   }
 
   for (const entry of entries) {
     if (entry.name !== "patient.yaml" && !requiredPatientDirectories.includes(
       entry.name as typeof requiredPatientDirectories[number],
+    ) && !optionalPatientDirectories.includes(
+      entry.name as typeof optionalPatientDirectories[number],
     )) {
       items.push(item(
         "patient",
@@ -789,6 +796,42 @@ async function inspectComplementaryNotes(
     }
   }
   return items;
+}
+
+// The published IPS is a versioned clinical artifact: its versions must match the
+// append-only validations log exactly.
+async function inspectIps(
+  root: string,
+  patientID: string,
+): Promise<VaultInspectionItem[]> {
+  const relativeDirectory = `patients/${patientID}/ips`;
+  const directory = join(root, relativeDirectory);
+  const metadata = await metadataOrNull(directory);
+  if (metadata === null) return [];
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
+    return [item(
+      "artifact",
+      metadata.isSymbolicLink() ? "blocked" : "invalid",
+      relativeDirectory,
+      metadata.isSymbolicLink() ? "filesystem.symlink" : "filesystem.directory",
+      "ips deve ser um diretório sem link simbólico",
+      patientID,
+    )];
+  }
+  try {
+    const verification = await verifyIpsArtifact(directory, relativeDirectory);
+    return verification.versions.map((version) => item(
+      "artifact",
+      "valid",
+      `${relativeDirectory}/versions/${version}`,
+      "ips.version_valid",
+      "versão publicada do IPS conferida com as validações",
+      patientID,
+    ));
+  } catch (error) {
+    return protocolItems(error, "artifact", "invalid", relativeDirectory)
+      .map((candidate) => ({ ...candidate, path: relativeDirectory, patient_id: patientID }));
+  }
 }
 
 async function firstSymbolicLink(

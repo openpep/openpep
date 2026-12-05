@@ -117,6 +117,13 @@ struct SyntheticReleaseSeederTests {
         #expect(reviews.records.allSatisfy {
           $0.decision == .accepted && $0.reviewer == SyntheticPatientWikiResponses.reviewer
         })
+        // The demo reviewer published the accepted facts as IPS v0001 through the real publisher.
+        let ips = try #require(patient.ips.publication)
+        #expect(ips.version == 1 && ips.publishedBy == SyntheticPatientWikiResponses.reviewer)
+        #expect(ips.items.count == expectedFacts.count)
+        #expect(!PatientIPSArtifact.hasUnpublishedChanges(ips, context: try PatientWikiContext.load(
+          context: PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
+            vaultURL: seeded.url, authorizationURL: seeded.url), corrections: ""), reviews: reviews))
       }
       #expect(SyntheticPatientWikiResponses.responses.count == SyntheticPatientScenarios.patients.count)
 
@@ -180,6 +187,8 @@ struct SyntheticReleaseSeederTests {
         let wiki = try PatientWikiStore().load(for: patient)
         #expect(wiki.summaryIssue == nil)
         #expect(wiki.summary?.sources.count ?? 0 >= 3)
+        #expect(patient.ips.publication?.data
+          == seeded.patients.first { $0.patientID == patient.patientID }?.ips.publication?.data)
       }
       for query in queries {
         #expect(restoredIndex.search(query) == sourceIndex.search(query))
