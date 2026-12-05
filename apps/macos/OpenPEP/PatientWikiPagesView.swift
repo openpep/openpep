@@ -8,6 +8,11 @@ struct PatientWikiPageNavigation: Equatable, Sendable {
     private(set) var current = PatientWikiPagePath.index
     private(set) var history: [String] = []
 
+    /// Starts at `page` with the index to go back to, or at the index.
+    init(start page: String? = nil) {
+        if let page { open(page) }
+    }
+
     mutating func open(_ path: String) {
         guard path != current else { return }
         history.append(current)
@@ -65,8 +70,24 @@ struct PatientWikiPagesView: View {
     let sourceEntries: [String: PatientHistoryEntry]
     let findings: [PatientWikiLintFinding]?
     let onOpenSource: (PatientHistoryEntry) -> Void
-    @State private var navigation = PatientWikiPageNavigation()
+    /// Vault concept pages that list this patient, computed by code; the patient's pages are not changed.
+    let concepts: [VaultConceptLink]
+    let onOpenConcept: ((String) -> Void)?
+    @State private var navigation: PatientWikiPageNavigation
     @State private var showsFindings = false
+
+    init(pages: [PatientWikiPage], sourceEntries: [String: PatientHistoryEntry], findings: [PatientWikiLintFinding]?,
+         onOpenSource: @escaping (PatientHistoryEntry) -> Void, initialPage: String? = nil,
+         concepts: [VaultConceptLink] = [], onOpenConcept: ((String) -> Void)? = nil) {
+        self.pages = pages
+        self.sourceEntries = sourceEntries
+        self.findings = findings
+        self.onOpenSource = onOpenSource
+        self.concepts = concepts
+        self.onOpenConcept = onOpenConcept
+        let start = initialPage.flatMap { path in pages.contains { $0.path == path } ? path : nil }
+        _navigation = State(initialValue: PatientWikiPageNavigation(start: start))
+    }
 
     private var page: PatientWikiPage? {
         pages.first { $0.path == navigation.current } ?? pages.first { $0.path == PatientWikiPagePath.index }
@@ -93,6 +114,7 @@ struct PatientWikiPagesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
                 .id(page.path)
+                conceptsView(for: page)
             }
             findingsView
         }
@@ -126,6 +148,26 @@ struct PatientWikiPagesView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHint("Os links abrem outra página da wiki ou a fonte citada.")
+    }
+
+    /// On the index, every concept of the patient; on another page, the concepts that point to it.
+    static func conceptLinks(_ concepts: [VaultConceptLink], on page: String) -> [VaultConceptLink] {
+        page == PatientWikiPagePath.index ? concepts : concepts.filter { $0.page == page }
+    }
+
+    @ViewBuilder private func conceptsView(for page: PatientWikiPage) -> some View {
+        let links = Self.conceptLinks(concepts, on: page.path)
+        if let onOpenConcept, !links.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Conceitos do prontuário").font(.caption.weight(.semibold))
+                ForEach(links, id: \.path) { link in
+                    Button(link.title) { onOpenConcept(link.path) }
+                        .buttonStyle(.link)
+                        .accessibilityHint("Abre a página do conceito, com os pacientes que o têm na wiki.")
+                }
+                Text("Listas calculadas pelo aplicativo a partir das wikis.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder private var findingsView: some View {

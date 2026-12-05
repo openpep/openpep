@@ -42,6 +42,39 @@ struct PatientWikiPagesViewTests {
         #expect(navigation.current == "index.md" && navigation.history.isEmpty)
     }
 
+    @MainActor
+    @Test("a reader opened on a page goes back to the index; concepts show on the index and their page")
+    func startPageAndConcepts() {
+        var navigation = PatientWikiPageNavigation(start: "problemas/cefaleia.md")
+        #expect(navigation.current == "problemas/cefaleia.md" && navigation.history == ["index.md"])
+        navigation.back()
+        #expect(navigation.current == "index.md")
+        #expect(PatientWikiPageNavigation(start: "index.md").history.isEmpty)
+        let concepts = [
+            VaultConceptLink(path: "problemas/snomed-25064002.md", title: "Headache (finding)", kind: .problems,
+                             page: "problemas/cefaleia.md"),
+            VaultConceptLink(path: "medicamentos/losartana.md", title: "Losartana", kind: .medications, page: "summary.md"),
+        ]
+        #expect(PatientWikiPagesView.conceptLinks(concepts, on: "index.md") == concepts)
+        #expect(PatientWikiPagesView.conceptLinks(concepts, on: "problemas/cefaleia.md") == [concepts[0]])
+        #expect(PatientWikiPagesView.conceptLinks(concepts, on: "medicamentos/outra.md").isEmpty)
+    }
+
+    @MainActor
+    @Test("a reader given a page of this wiki opens on it, and on the index otherwise")
+    func readerStartsOnPage() async throws {
+        for (start, text) in [("problemas/cefaleia.md", "Episódios sintéticos"), ("problemas/ausente.md", "narrativa atual")] {
+            let view = PatientWikiPagesView(pages: pages, sourceEntries: [:], findings: nil, onOpenSource: { _ in },
+                                            initialPage: start)
+            let hosting = NSHostingView(rootView: view.frame(width: 640, height: 480).environment(\.colorScheme, .light))
+            hosting.frame = NSRect(x: 0, y: 0, width: 640, height: 480)
+            let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = hosting
+            defer { window.contentView = nil; window.orderOut(nil) }
+            _ = try await textView(containing: text, in: hosting)
+        }
+    }
+
     @Test("only links to pages in this wiki and verified sources become links")
     func inlineLinks() {
         let text = PatientWikiPagesView.blocks(pages[2].markdown).compactMap { block -> String? in
