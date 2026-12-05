@@ -162,6 +162,47 @@ struct PatientWikiJobsTests {
         #expect(status.message == "Falha sintética do provedor.")
     }
 
+    @Test("a published wiki, a rejection and reopening the vault rebuild the concept pages")
+    func publicationRebuildsConcepts() async throws {
+        let fixture = try JobsFixture()
+        defer { fixture.remove() }
+        let response = ##"{"overview":{"text":"Resumo sintético de teste.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"# Índice\n\n- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"# Resumo\n\nTexto sintético. [F1]","sources":["F1"]}],"facts":[{"kind":"problem","label":"Pressão arterial","text":"Pressão documentada.","source":"F1","quote":"Pressão 120/80 mmHg.","date":"","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"","value":"","unit":"","method":"","observationStatus":"unknown"}]}"##
+        let requester = ScriptedWikiRequester(responses: [response])
+        let jobs = fixture.jobs(requester)
+        defer { jobs.setVault(nil, authorization: nil) }
+        let concept = fixture.vault.url.appending(path: "wiki/conceitos/problemas/pressao-arterial.md")
+        try fixture.finalizeNote(1)
+        // Opening the vault built nothing: no patient has a wiki yet.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(jobs.conceptRevision == 0)
+        #expect(!FileManager.default.fileExists(atPath: fixture.vault.url.appending(path: "wiki").path))
+
+        jobs.enqueue(fixture.history, patientURL: fixture.patient.url, mode: .update)
+        try await wikiWaitUntil { !jobs.isBusy(fixture.patient.url) && jobs.conceptRevision == 1 }
+        let header = try conceptHeader(try PatientWikiStore().tree(at: concept.deletingLastPathComponent()
+            .deletingLastPathComponent()), "problemas/pressao-arterial.md")
+        #expect(header.backlinks.map(\.patientID) == [fixture.patient.patientID])
+
+        // Rejecting the fact is a review write: the concept page goes away.
+        let patient = try #require(try VaultReader().open(fixture.vault.url).patients.first)
+        let summary = try #require(try PatientWikiStore().load(for: patient).summary)
+        let fact = try #require(summary.proposals.first)
+        try PatientWikiStore().saveReview(PatientWikiReview(fact: fact, decision: .rejected, reviewer: "Revisora Sintética",
+            reviewedAt: "2026-09-02T10:00:00Z"), for: patient, expectedData: nil, validateSources: {})
+        try await wikiWaitUntil { jobs.conceptRevision == 2 }
+        #expect(!FileManager.default.fileExists(atPath: concept.path))
+        #expect(jobs.conceptIssue == nil)
+
+        // Pages missing when the vault opens again are rebuilt, without any model call.
+        let wiki = fixture.vault.url.appending(path: "wiki")
+        try FileManager.default.removeItem(at: wiki)
+        jobs.setVault(nil, authorization: nil)
+        jobs.setVault(fixture.vault.url, authorization: fixture.vault.url)
+        try await wikiWaitUntil { jobs.conceptRevision == 3 }
+        #expect(FileManager.default.fileExists(atPath: wiki.appending(path: "conceitos/index.md").path))
+        #expect(await requester.calls() == 1)
+    }
+
     @Test("a background run waits while the professional edits the IPS")
     func holdDefersABackgroundRun() async throws {
         let fixture = try JobsFixture()
