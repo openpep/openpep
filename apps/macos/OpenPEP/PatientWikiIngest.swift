@@ -78,6 +78,10 @@ enum PatientWikiIngest {
         let known = Set(summary.sources.map { $0.id + "|" + $0.path })
         let added = context.entries.filter { !known.contains($0.id + "|" + $0.source) }
         guard !added.isEmpty else { return .rebuild("cobertura alterada") }
+        // An addendum amends a note the pages already cite: those pages and facts must be read again.
+        guard !added.contains(where: { $0.source.hasPrefix("content/notes/addenda/") }) else {
+            return .rebuild("adendo a nota citada")
+        }
         let entries = previous + added
         guard entries.count <= 1_000 else { return .rebuild("fontes demais") }
         let pages = all.filter { $0.path != PatientWikiPagePath.summary }

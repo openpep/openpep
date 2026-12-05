@@ -106,7 +106,7 @@ struct PatientWikiView: View {
                 if let summary = saved?.summary, let sources {
                     PatientWikiReviewView(summary: summary, sourceContext: sources,
                         historyContext: context, canWrite: canWrite && !invalidated && sources.writingAllowed
-                            && !sources.patient.isArchived && !busy,
+                            && !sources.patient.isArchived && job.phase != .running,
                         onEditingChange: { editingIPS = $0 })
                 }
                 if let summary = saved?.summary {
@@ -154,8 +154,9 @@ struct PatientWikiView: View {
             // Recheck external changes without disabling an unchanged editor.
             refreshID = UUID()
         }
+        // Only a change seen during the job reloads; a failed job is not retried by its own end.
         .onChange(of: busy) { _, running in
-            if !running { refreshID = UUID() }
+            if !running && invalidated { refreshID = UUID() }
         }
         .onChange(of: editingIPS) { _, editing in jobs.hold(patient.url, editing) }
         .onDisappear { jobs.hold(patient.url, false) }
