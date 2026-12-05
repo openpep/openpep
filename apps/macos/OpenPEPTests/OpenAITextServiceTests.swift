@@ -72,6 +72,32 @@ struct OpenAITextServiceTests {
         #expect(item["additionalProperties"] as? Bool == false)
     }
 
+    @Test("only the wiki request gets 32768 output tokens, a 400k-character answer and 180 seconds")
+    func wikiRequestLimits() async throws {
+        let long = String(repeating: "x", count: 150_000)
+        for (format, tokens, timeout) in [(OpenAITextResponseFormat.patientWiki, 32_768, 180.0),
+                                          (.patientOverview, 8_192, 60.0), (nil, 8_192, 60.0)] {
+            let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.responsesEnvelope(text: long))
+            let service = OpenAITextService(transport: transport)
+            if format == .patientWiki {
+                #expect(try await service.respond(input: "Sintético", instructions: "Sintético", model: "gpt-5.6-sol",
+                    apiKey: "sk-synthetic", responseFormat: format).text.count == 150_000)
+            } else {
+                await #expect(throws: OpenAITextIssue.responseTooLarge) {
+                    try await service.respond(input: "Sintético", instructions: "Sintético", model: "gpt-5.6-sol",
+                        apiKey: "sk-synthetic", responseFormat: format)
+                }
+            }
+            let request = try #require(await transport.requests().first)
+            let body = try #require(request.httpBody)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(json["max_output_tokens"] as? Int == tokens, "\(String(describing: format))")
+            #expect(request.timeoutInterval == timeout, "\(String(describing: format))")
+        }
+        #expect(OpenAITextService.Limits.for(.patientWiki).responseCharacters == 400_000)
+        #expect(OpenAITextService.Limits.for(.progressiveSummary) == .standard)
+    }
+
     @Test("wiki transport requires citations and complete structured evidence fields")
     func wikiSchema() async throws {
         let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.completedResponse)
