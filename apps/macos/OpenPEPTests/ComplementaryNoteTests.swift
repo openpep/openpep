@@ -350,6 +350,87 @@ struct ComplementaryNoteTests {
         }
     }
 
+    @Test("generation follows notes in force, then legacy corrections; superseded and altered notes stay out")
+    func generationInputFollowsActiveNotes() throws {
+        try withVault { vault, initial in
+            _ = try ClinicalDraftCreator().create(in: initial, identity: draftIdentity, startedAt: fixedDate)
+            var patient = try #require(try VaultReader().open(vault.url).patients.first)
+            _ = try ClinicalFinalizer().finalize(
+                patient: patient, encounter: patient.encounters[0],
+                identity: FinalizationIdentity(eventID: "evt_0198f5d4-0000-7000-8000-000000000001"),
+                finalizedAt: fixedDate.addingTimeInterval(300)
+            )
+            let context = PatientHistoryContext(patientID: initial.patientID, patientName: "Paciente",
+                                                vaultURL: vault.url, authorizationURL: vault.url)
+            let before = try PatientWikiContext.load(context: context, corrections: "Correção antiga sintética.")
+            #expect(before.input.hasSuffix("não criam diagnóstico confirmado):\nCorreção antiga sintética."))
+
+            patient = try #require(try VaultReader().open(vault.url).patients.first)
+            let writer = ClinicalComplementaryNoteWriter()
+            let rejection = try writer.add(patient: patient, identity: identity(1), kind: .rejeicao,
+                refersTo: draftIdentity.encounterID, supersedes: nil,
+                body: "Retirada: varfarina 5 mg ao dia não é medicamento deste paciente.",
+                createdAt: fixedDate.addingTimeInterval(400))
+            let replaced = try writer.add(patient: patient, identity: identity(2), kind: .correcao, refersTo: nil,
+                supersedes: nil, body: "Peso habitual sintético de 70 kg.", createdAt: fixedDate.addingTimeInterval(500))
+            patient = try #require(try VaultReader().open(vault.url).patients.first)
+            _ = try writer.add(patient: patient, identity: identity(3), kind: .correcao, refersTo: nil,
+                supersedes: replaced.metadata.complementaryID, body: "Peso habitual sintético de 72 kg.",
+                createdAt: fixedDate.addingTimeInterval(600))
+            let damaged = try writer.add(patient: patient, identity: identity(4), kind: .informacao, refersTo: nil,
+                supersedes: nil, body: "Informação que será adulterada.", createdAt: fixedDate.addingTimeInterval(700))
+            try Data("Nota adulterada.\n".utf8).write(to: damaged.url, options: [.atomic])
+
+            let wiki = try PatientWikiContext.load(context: context, corrections: "Correção antiga sintética.")
+            let block = """
+                Correções humanas (orientações separadas; não criam diagnóstico confirmado):
+                [\(rejection.metadata.complementaryID)] Rejeição · 2026-08-31 · refere-se a consulta de 2026-08-31: \
+                Retirada: varfarina 5 mg ao dia não é medicamento deste paciente.
+
+                [\(identity(3).complementaryID)] Correção · 2026-08-31: Peso habitual sintético de 72 kg.
+
+                Correção antiga sintética.
+                """
+            #expect(wiki.input.hasSuffix(block))
+            #expect(!wiki.input.contains("70 kg") && !wiki.input.contains("adulterada"))
+            #expect(wiki.fingerprint != before.fingerprint)
+            // The same block reaches answers about the patient, under the existing heading.
+            let answers = try PatientAIContext.load(context: context, corrections: "Correção antiga sintética.")
+            #expect(answers.input.hasSuffix("Correções humanas (preservar):\n" + block.split(separator: "\n", maxSplits: 1)[1]))
+
+            // A withdrawal is not an entry: its text cannot be bound as evidence for the withdrawn fact.
+            #expect(wiki.entries.filter(\.isComplementary).isEmpty)
+            for source in (1...(wiki.entries.count + 1)).map({ "F\($0)" }) {
+                let draft = PatientWikiFactDraft(kind: .medication, label: "Varfarina", text: "Varfarina 5 mg ao dia.",
+                                                 source: source, quote: "varfarina 5 mg ao dia")
+                #expect(throws: (any Error).self) { _ = try PatientWikiFact.bind([draft], to: wiki) }
+            }
+        }
+    }
+
+    @Test("without notes, the corrections text and the fingerprint are unchanged")
+    func legacyCorrectionsPassThroughWithoutNotes() throws {
+        try withVault { _, patient in
+            #expect(PatientAIContext.complementaryCorrections(patient: patient, legacy: " \n") == " \n")
+            #expect(PatientAIContext.complementaryCorrections(patient: patient, legacy: "Antiga.") == "Antiga.")
+        }
+    }
+
+    @Test("the recorder writes several notes against the reopened patient")
+    func recorderWritesBatch() throws {
+        try withVault { vault, patient in
+            let context = PatientHistoryContext(patientID: patient.patientID, patientName: "Paciente",
+                                                vaultURL: vault.url, authorizationURL: vault.url)
+            let written = try ComplementaryNoteRecorder.write([
+                .init(kind: .rejeicao, refersTo: nil, supersedes: nil, body: "Primeira retirada sintética."),
+                .init(kind: .rejeicao, refersTo: nil, supersedes: nil, body: "Segunda retirada sintética."),
+            ], context: context, at: fixedDate)
+            #expect(written.count == 2)
+            let notes = try #require(try VaultReader().open(vault.url).patients.first).complementaryNotes
+            #expect(notes.compactMap(\.verified) == written)
+        }
+    }
+
     private var fixedDate: Date { Date(timeIntervalSince1970: 1_788_177_600) }
 
     private var draftIdentity: ClinicalDraftCreationIdentity {

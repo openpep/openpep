@@ -271,37 +271,6 @@ struct PatientWikiSourceText: NSViewRepresentable {
     }
 }
 
-struct PatientWikiCorrectionConfirmationView: View {
-    let markdown: String
-    let onCancel: () -> Void
-    let onConfirm: (Set<Int>) -> Void
-    @State private var selected: Set<Int> = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Conferir correções incorporadas").font(.headline)
-            Text("Confira o resumo atualizado e marque somente as linhas que ele incorporou. As demais continuam orientando as próximas atualizações.")
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(markdown.components(separatedBy: "\n").enumerated()), id: \.offset) { index, line in
-                        if !line.trimmingCharacters(in: .whitespaces).isEmpty {
-                            Toggle(line, isOn: Binding(get: { selected.contains(index) }, set: { checked in
-                                if checked { selected.insert(index) } else { selected.remove(index) }
-                            })).toggleStyle(.checkbox)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            HStack {
-                Button("Cancelar", action: onCancel).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Confirmar incorporação e remover selecionadas") { onConfirm(selected) }
-                    .disabled(selected.isEmpty)
-            }
-        }.padding(24).frame(minWidth: 520, minHeight: 320)
-    }
-}
-
 struct PatientWikiSummaryView: View {
     let summary: PatientWikiSummary
     let sourceEntries: [String: PatientHistoryEntry]

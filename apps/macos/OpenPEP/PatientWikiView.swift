@@ -30,15 +30,12 @@ struct PatientWikiView: View {
     @State private var invalidated = false
     @State private var verifiedFingerprint: String?
     @State private var sourcePreview: PatientHistoryEntry?
-    @State private var correctionConfirmation: CorrectionConfirmation?
-    @State private var showingCorrectionConfirmation = false
+    @State private var noteDraft: ComplementaryNoteDraft?
+    @State private var savingNote = false
+    @State private var noteIssue: String?
+    @Environment(\.authenticateDeviceOwner) private var authenticate
     @State private var showingCoverage = false
     @State private var editingIPS = false
-
-    private struct CorrectionConfirmation {
-        let summaryData: Data
-        let corrections: PatientWikiCorrections
-    }
 
     private static let wikiLogger = Logger(subsystem: "org.openpep.OpenPEP", category: "PatientWiki")
 
@@ -58,7 +55,6 @@ struct PatientWikiView: View {
         self.textRequester = textRequester
     }
 
-    private var dirtyCorrections: Bool { corrections != (saved?.corrections?.markdown ?? "") }
     private var stale: Bool { saved?.summary?.sourceFingerprint != sources?.fingerprint }
     private var needsGeneration: Bool {
         Self.needsGeneration(
@@ -104,7 +100,7 @@ struct PatientWikiView: View {
                 if let summary = saved?.summary, let sources {
                     PatientWikiReviewView(summary: summary, sourceContext: sources,
                         historyContext: context, canWrite: canWrite && !invalidated && sources.writingAllowed
-                            && !sources.patient.isArchived && task == nil && !dirtyCorrections,
+                            && !sources.patient.isArchived && task == nil,
                         onEditingChange: { editingIPS = $0 })
                 }
                 if let summary = saved?.summary {
@@ -126,21 +122,7 @@ struct PatientWikiView: View {
                         }
                     }
                 }
-                DisclosureGroup("Correções e orientações do médico") {
-                    Text("As correções ficam preservadas até você confirmar quais foram incorporadas. Notas finais permanecem intactas.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    TextEditor(text: $corrections).frame(minHeight: 100)
-                        .accessibilityLabel("Correções do resumo")
-                        .disabled(!canWrite || task != nil || loading || saved?.correctionsIssue != nil)
-                    HStack {
-                        Button("Salvar correções", action: saveCorrections)
-                            .disabled(!canWrite || !dirtyCorrections || task != nil || loading || saved?.correctionsIssue != nil)
-                        if currentCorrectionConfirmation != nil {
-                            Button("Conferir correções incorporadas…") { showingCorrectionConfirmation = true }
-                                .disabled(!canWrite || dirtyCorrections || task != nil || loading || invalidated)
-                        }
-                    }
-                }
+                DisclosureGroup("Notas complementares do médico") { complementaryNotesSection }
             }
             .task(id: patient.url.path + refreshID.uuidString) {
             do {
@@ -161,16 +143,10 @@ struct PatientWikiView: View {
         .onChange(of: task == nil) { _, idle in
             if idle && invalidated { refreshID = UUID() }
         }
-        .onChange(of: dirtyCorrections) { _, dirty in
-            if !dirty && invalidated { refreshID = UUID() }
-        }
         .onDisappear { task?.cancel() }
-        .sheet(isPresented: $showingCorrectionConfirmation) {
-            if let confirmation = correctionConfirmation {
-                PatientWikiCorrectionConfirmationView(markdown: confirmation.corrections.markdown,
-                    onCancel: { showingCorrectionConfirmation = false },
-                    onConfirm: { removeConfirmedCorrections($0, confirmation: confirmation) })
-            }
+        .sheet(item: $noteDraft) { draft in
+            ComplementaryNoteEditor(draft: draft, saving: savingNote, issue: noteIssue,
+                onCancel: { noteDraft = nil }, onSave: recordNote)
         }
         .sheet(item: $sourcePreview) { entry in
             VStack(alignment: .leading, spacing: 14) {
@@ -179,15 +155,6 @@ struct PatientWikiView: View {
                 Button("Fechar") { sourcePreview = nil }.keyboardShortcut(.cancelAction)
             }.padding(24).frame(minWidth: 600, minHeight: 450)
         }
-    }
-
-    private var currentCorrectionConfirmation: CorrectionConfirmation? {
-        guard let confirmation = correctionConfirmation,
-              confirmation.summaryData == saved?.summary?.persistedData,
-              confirmation.corrections.persistedData == saved?.corrections?.persistedData,
-              !invalidated, !loading, let sources, sources.writingAllowed, !sources.patient.isArchived,
-              sources.fingerprint == saved?.summary?.sourceFingerprint else { return nil }
-        return confirmation
     }
 
     private var newSourceCount: Int {
@@ -204,7 +171,7 @@ struct PatientWikiView: View {
 
     private var canGenerateIPS: Bool {
         canWrite && !invalidated && sources?.writingAllowed == true && sources?.patient.isArchived == false && allowsText
-            && !dirtyCorrections && task == nil && !loading && sources?.entries.isEmpty == false
+            && task == nil && !loading && sources?.entries.isEmpty == false
             && saved?.summaryIssue == nil && saved?.correctionsIssue == nil
     }
 
@@ -223,12 +190,11 @@ struct PatientWikiView: View {
                 } else if loading {
                     ProgressView("Conferindo fontes locais…").controlSize(.small)
                 }
-                if invalidated && !dirtyCorrections && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
+                if invalidated && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
                 Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise", action: generate)
                     .disabled(!canGenerateIPS)
             }
             if !allowsText { Text("Ative a IA de texto em Configurações para gerar.").font(.caption).foregroundStyle(.secondary) }
-            if dirtyCorrections { Text("Salve as correções antes de atualizar.").font(.caption).foregroundStyle(.secondary) }
         }
     }
 
@@ -241,43 +207,84 @@ struct PatientWikiView: View {
                 if task != nil { ProgressView("Gerando IPS…").controlSize(.small) }
                 else if loading { ProgressView("Conferindo fontes locais…").controlSize(.small) }
                 if task != nil { Button("Cancelar") { task?.cancel() } }
-                if invalidated && !dirtyCorrections && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
+                if invalidated && !loading && task == nil { Button("Verificar fontes", action: retryLoad) }
             }
             if !allowsText { Text("Ative a IA de texto em Configurações para gerar.").font(.caption).foregroundStyle(.secondary) }
             else if !autoWiki && (invalidated || needsGeneration) {
                 Text("Atualização automática desativada. Atualize pelo botão acima.").font(.caption).foregroundStyle(.secondary)
             }
-            if dirtyCorrections { Text("Salve as correções antes de atualizar.").font(.caption).foregroundStyle(.secondary) }
         }
     }
 
-    private func removeConfirmedCorrections(_ lineIndices: Set<Int>, confirmation: CorrectionConfirmation) {
-        let granted = context.authorizationURL.startAccessingSecurityScopedResource()
-        defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
-        do {
-            let vault = try VaultReader().open(context.vaultURL)
-            guard canWrite, !dirtyCorrections, task == nil, vault.writingAllowed,
-                  let currentPatient = vault.patients.first(where: { $0.patientID == patient.patientID }),
-                  !currentPatient.isArchived,
-                  currentCorrectionConfirmation != nil,
-                  let generatedFingerprint = saved?.summary?.sourceFingerprint else { throw PatientAIIssue.changed }
-            _ = try PatientWikiStore().removeConfirmedCorrectionLines(for: currentPatient,
-                lineIndices: lineIndices, generatedSummaryData: confirmation.summaryData,
-                usedCorrectionsData: confirmation.corrections.persistedData,
-                validateSources: {
-                    let latest = try PatientWikiContext.load(context: context, corrections: confirmation.corrections.markdown)
-                    guard latest.writingAllowed, !latest.patient.isArchived,
-                          latest.fingerprint == generatedFingerprint else { throw PatientAIIssue.changed }
-                })
-            saved = try PatientWikiStore().load(for: patient)
-            corrections = saved?.corrections?.markdown ?? ""
-            correctionConfirmation = nil
-            showingCorrectionConfirmation = false
-            issue = "Correções confirmadas removidas. As demais foram preservadas."
-            invalidate()
-        } catch {
-            showingCorrectionConfirmation = false
-            issue = "As correções não foram removidas. " + error.localizedDescription
+    private var canWriteNotes: Bool {
+        canWrite && !savingNote && task == nil && sources?.writingAllowed == true && sources?.patient.isArchived == false
+    }
+
+    @ViewBuilder private var complementaryNotesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Corrija a wiki e o IPS por nota complementar: ela fica no prontuário, prevalece sobre a IA e é seguida em toda reconstrução.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !corrections.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Correções antigas, ainda usadas pela IA").font(.callout.weight(.semibold))
+                    Text(corrections).font(.callout).textSelection(.enabled)
+                    Button("Converter em nota complementar…") {
+                        noteIssue = nil
+                        noteDraft = ComplementaryNoteDraft(title: "Converter correções antigas", kind: .correcao,
+                                                           body: corrections, isFixed: true)
+                    }.disabled(!canWriteNotes || saved?.correctionsIssue != nil)
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+            }
+            Button("Registrar nota complementar…", systemImage: "square.and.pencil") {
+                noteIssue = nil
+                noteDraft = ComplementaryNoteDraft(title: "Registrar nota complementar", kind: .correcao, body: "")
+            }.disabled(!canWriteNotes)
+            ComplementaryNoteList(notes: sources?.patient.complementaryNotes ?? [], canWrite: canWriteNotes) { note in
+                noteIssue = nil
+                noteDraft = ComplementaryNoteDraft(title: "Substituir nota complementar", kind: note.metadata.kind,
+                                                   body: note.body, supersedes: note.metadata.complementaryID)
+            }
+        }
+    }
+
+    /// Authenticates, writes one note and, for a conversion, clears the old corrections file
+    /// only if it still holds exactly the converted text.
+    private func recordNote(_ draft: ComplementaryNoteDraft) {
+        guard canWriteNotes else { return }
+        let legacyData = draft.isFixed ? saved?.corrections?.persistedData : nil
+        if draft.isFixed, draft.body != corrections || legacyData == nil { return }
+        savingNote = true
+        noteIssue = nil
+        let context = context, patient = patient
+        Task { @MainActor in
+            defer { savingNote = false }
+            do {
+                try await authenticate("Registrar nota complementar no OpenPEP")
+                let request = ComplementaryNoteRecorder.Request(kind: draft.kind, refersTo: nil,
+                    supersedes: draft.supersedes, body: draft.body)
+                try await Task.detached { _ = try ComplementaryNoteRecorder.write([request], context: context) }.value
+                noteDraft = nil
+                if let legacyData {
+                    do {
+                        try await Task.detached {
+                            let granted = context.authorizationURL.startAccessingSecurityScopedResource()
+                            defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
+                            _ = try PatientWikiStore().saveCorrections(for: patient, markdown: "", expectedData: legacyData)
+                        }.value
+                        issue = "Correções antigas convertidas em nota complementar."
+                    } catch {
+                        issue = "A nota complementar foi registrada, mas as correções antigas mudaram e foram mantidas. "
+                            + error.localizedDescription
+                    }
+                } else {
+                    issue = "Nota complementar registrada. A próxima atualização do IPS a seguirá."
+                }
+                invalidate()
+            } catch {
+                noteIssue = "A nota não foi registrada. " + error.localizedDescription
+            }
         }
     }
 
@@ -314,7 +321,7 @@ struct PatientWikiView: View {
 
     @MainActor
     private func load() async {
-        guard !dirtyCorrections, task == nil else { return }
+        guard task == nil else { return }
         let previousFingerprint = verifiedFingerprint
         let updatesAfterChange = invalidated
         loading = sources == nil || invalidated
@@ -351,23 +358,8 @@ struct PatientWikiView: View {
         }
     }
 
-    private func saveCorrections() {
-        let granted = context.authorizationURL.startAccessingSecurityScopedResource()
-        defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
-        do {
-            guard try VaultReader().open(context.vaultURL).writingAllowed else { throw PatientAIIssue.changed }
-            _ = try PatientWikiStore().saveCorrections(for: patient, markdown: corrections,
-                expectedData: saved?.corrections?.persistedData)
-            saved = try PatientWikiStore().load(for: patient)
-            corrections = saved?.corrections?.markdown ?? ""
-            correctionConfirmation = nil
-            issue = "Correções salvas. Atualize o resumo para incorporá-las."
-            invalidate()
-        } catch { issue = error.localizedDescription }
-    }
-
     private func generate() {
-        guard task == nil, canWrite, allowsText, !dirtyCorrections,
+        guard task == nil, canWrite, allowsText,
               sources?.writingAllowed == true, sources?.patient.isArchived == false else { return }
         let expectedSummary = saved?.summary?.persistedData
         let expectedCorrections = saved?.corrections?.persistedData
@@ -375,7 +367,6 @@ struct PatientWikiView: View {
         let attemptID = UUID().uuidString.lowercased()
         let attemptStarted = DispatchTime.now().uptimeNanoseconds
         issue = nil
-        correctionConfirmation = nil
         task = Task { @MainActor in
             var generationDiagnostic: PatientWikiGenerationDiagnostic?
             var factDiagnostic: PatientWikiFactBindingDiagnostic?
@@ -465,7 +456,7 @@ struct PatientWikiView: View {
                             ?? Self.safeErrorCode(error))
                     throw error
                 }
-                let published = try PatientWikiStore().saveSummary(for: current.patient,
+                _ = try PatientWikiStore().saveSummary(for: current.patient,
                     input: PatientWikiSummaryInput(markdown: generation.markdown, sourceFingerprint: captured.fingerprint,
                         model: result.model, generatedAt: ISO8601DateFormatter().string(from: Date()),
                         sources: captured.entries.map { PatientWikiSource(id: $0.id, path: $0.source,
@@ -482,10 +473,6 @@ struct PatientWikiView: View {
                     })
                 saved = try PatientWikiStore().load(for: current.patient)
                 sources = current
-                if let usedData = expectedCorrections, !correctionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    correctionConfirmation = CorrectionConfirmation(summaryData: published.persistedData,
-                        corrections: PatientWikiCorrections(markdown: correctionText, persistedData: usedData))
-                }
                 Self.logAttempt(attemptID, phase: "published", started: attemptStarted,
                     sourceCount: attemptSourceCount, inputBytes: attemptInputBytes,
                     responseBytes: attemptResponseBytes)
