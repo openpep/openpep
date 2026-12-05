@@ -87,6 +87,13 @@ struct PatientIPSArtifactTests {
 
             let reopened = try #require(try VaultReader().open(vault.url).patients.first)
             #expect(reopened.ips == .published(second))
+            // The same bytes are the golden fixture read by protocol-schema and vaultctl.
+            let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent().appending(path: "fixtures/ips-artifact-v1/valid/ips")
+            for path in ["versions/v0001.json", "versions/v0002.json", "validations.ndjson"] {
+                #expect(try Data(contentsOf: setup.patientURL.appending(path: "ips/" + path))
+                        == Data(contentsOf: fixture.appending(path: path)), "\(path)")
+            }
             _ = history
         }
     }

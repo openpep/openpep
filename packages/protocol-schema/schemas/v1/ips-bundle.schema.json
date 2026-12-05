@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openpep.org/schemas/v1/ips-bundle.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. Shape of a stored IPS version only; it is not an HL7 FHIR or IPS conformance check. The first entry's resource must also match #/$defs/composition.",
+  "title": "OpenPEP stored IPS Bundle",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "uuidIdentifier": {
+      "type": "object",
+      "required": [
+        "system",
+        "value"
+      ],
+      "properties": {
+        "system": {
+          "const": "urn:ietf:rfc:3986"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "composition": {
+      "type": "object",
+      "required": [
+        "resourceType",
+        "identifier",
+        "meta",
+        "status",
+        "subject",
+        "author",
+        "date",
+        "title",
+        "section"
+      ],
+      "properties": {
+        "resourceType": {
+          "const": "Composition"
+        },
+        "identifier": {
+          "$ref": "#/$defs/uuidIdentifier"
+        },
+        "meta": {
+          "type": "object",
+          "required": [
+            "profile"
+          ],
+          "properties": {
+            "profile": {
+              "type": "array",
+              "contains": {
+                "const": "http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips|2.0.1"
+              }
+            }
+          }
+        },
+        "status": {
+          "const": "final"
+        },
+        "date": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "relatesTo": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "targetIdentifier"
+            ],
+            "properties": {
+              "code": {
+                "const": "replaces"
+              },
+              "targetIdentifier": {
+                "$ref": "#/$defs/uuidIdentifier"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "section": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "code",
+              "text"
+            ],
+            "properties": {
+              "code": {
+                "type": "object",
+                "required": [
+                  "coding"
+                ],
+                "properties": {
+                  "coding": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "system",
+                        "code"
+                      ],
+                      "properties": {
+                        "system": {
+                          "const": "http://loinc.org"
+                        },
+                        "code": {
+                          "enum": [
+                            "11450-4",
+                            "48765-2",
+                            "10160-0",
+                            "11348-0",
+                            "8716-3",
+                            "30954-2",
+                            "47519-4",
+                            "11369-6",
+                            "29762-2"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "title": true,
+              "text": true
+            }
+          }
+        },
+        "subject": true,
+        "author": true,
+        "title": true
+      }
+    }
+  },
+  "type": "object",
+  "required": [
+    "resourceType",
+    "type",
+    "id",
+    "identifier",
+    "timestamp",
+    "meta",
+    "entry"
+  ],
+  "properties": {
+    "resourceType": {
+      "const": "Bundle"
+    },
+    "type": {
+      "const": "document"
+    },
+    "language": {
+      "const": "pt-BR"
+    },
+    "id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "identifier": {
+      "$ref": "#/$defs/uuidIdentifier"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "profile"
+      ],
+      "properties": {
+        "profile": {
+          "type": "array",
+          "contains": {
+            "const": "http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips|2.0.1"
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": [
+          "fullUrl",
+          "resource"
+        ],
+        "properties": {
+          "fullUrl": {
+            "type": "string",
+            "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "resource": {
+            "type": "object",
+            "required": [
+              "resourceType",
+              "id"
+            ],
+            "properties": {
+              "resourceType": {
+                "not": {
+                  "enum": [
+                    "Provenance",
+                    "DocumentReference"
+                  ]
+                }
+              },
+              "id": true
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
