@@ -58,7 +58,7 @@
     content/notes/addenda/*.md  <span>adendos</span>
     raw/AAAA/MM/asset_&lt;id&gt;.pdf <span>documentos e exames</span>
     raw/AAAA/MM/*.meta.md       <span>ficha: SHA-256 e origem</span>
-    wiki/                       <span>fatos revisados, derivados</span>
+    wiki/                       <span>páginas da IA, log e revisões</span>
     ips/versions/v0001.json     <span>IPS publicado, uma versão por arquivo</span>
     .openpep/audit.ndjson       <span>SHA-256 das notas finais</span></code></pre>
         </div>
@@ -69,7 +69,7 @@
           </article>
           <article class="arch-card">
             <h3>Derivado</h3>
-            <p>Índices e o resumo da wiki. São reconstruídos a partir das fontes e nunca viram fonte. Apagá-los não perde informação.</p>
+            <p>Índices e as páginas da wiki. São reconstruídos a partir das fontes e nunca viram fonte. Apagá-los não perde informação.</p>
           </article>
           <article class="arch-card">
             <h3>Correção por adendo</h3>
@@ -129,7 +129,7 @@
             <ul class="status-list">
               <li><span class="status status-done">Implementado</span>Transcrição local da Apple ou pela OpenAI, inclusive em telemedicina.</li>
               <li><span class="status status-done">Implementado</span>Resumo progressivo da consulta, inserido no rascunho só após revisão, com a origem registrada.</li>
-              <li><span class="status status-done">Implementado</span>Wiki por paciente: fatos com evidência literal e perguntas ao histórico com as fontes citadas.</li>
+              <li><span class="status status-done">Implementado</span>Wiki por paciente em páginas ligadas, escritas pela IA a partir das fontes, com links e fontes conferidos pelo app; fatos com evidência literal e perguntas ao histórico com as fontes citadas.</li>
               <li><span class="status status-done">Implementado</span>Assistente (⌘J): abre paciente e histórico, responde sobre o paciente e prepara a abertura de um documento, sem redigir conteúdo clínico.</li>
             </ul>
           </div>
@@ -141,7 +141,6 @@
               <li><span class="status status-direction">Direção</span>Preparar receita, pedido de exame, atestado e adendo como rascunhos prontos para revisão.</li>
               <li><span class="status status-planned">Planejado</span>Cuidado contínuo: quem precisa de retorno, exame a acompanhar, contato sugerido. Envio externo só com autorização.</li>
               <li><span class="status status-proposal">Proposta</span>Agentes com permissões por escopo (ler, preparar, propor), por meio de um servidor MCP local. O agente nunca finaliza nem assina.</li>
-              <li><span class="status status-proposal">Proposta</span>Wiki no modelo LLM Wiki: páginas ligadas por links, escritas pela IA, reconstruíveis e corrigidas pelo profissional por nota complementar.</li>
               <li><span class="status status-proposal">Proposta</span>Modelos de decisão para codificar o IPS, revisar a wiki e filtrar pacientes, com probabilidade e limiar medidos.</li>
             </ul>
           </div>
