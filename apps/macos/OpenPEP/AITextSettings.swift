@@ -71,7 +71,7 @@ enum AITextSettings {
     /// The same consent, model and key as `configuredRequest`, for a request whose model reads with tools.
     @MainActor
     static func configuredToolRequest(input: String, instructions: String, tools: [OpenAITextTool],
-                                      limits: OpenAIToolLoopLimits,
+                                      limits: OpenAIToolLoopLimits, history: [OpenAIConversationTurn] = [],
                                       onToolCall progress: OpenAITextService.ToolProgress? = nil) async throws -> OpenAIToolLoopResult {
         guard UserDefaults.standard.bool(forKey: enabledKey) else {
             throw AITextSettingsIssue.disabled
@@ -83,7 +83,7 @@ enum AITextSettings {
         }
         try Task.checkCancellation()
         let result = try await OpenAITextService().respondWithTools(input: input, instructions: instructions,
-            model: model, apiKey: key, tools: tools, limits: limits, onToolCall: progress)
+            model: model, apiKey: key, tools: tools, history: history, limits: limits, onToolCall: progress)
         try Task.checkCancellation()
         guard UserDefaults.standard.bool(forKey: enabledKey),
               (UserDefaults.standard.string(forKey: modelKey) ?? defaultModel) == model else {

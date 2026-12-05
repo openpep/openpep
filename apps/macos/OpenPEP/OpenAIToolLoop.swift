@@ -84,6 +84,13 @@ struct OpenAIToolArguments: Equatable, Sendable {
     }
 }
 
+/// An earlier exchange the app resends before the question, since `store: false` keeps nothing with
+/// the provider: the professional's text and the final answer, never tool outputs.
+struct OpenAIConversationTurn: Equatable, Sendable {
+    let user: String
+    let assistant: String
+}
+
 struct OpenAIToolLoopLimits: Equatable, Sendable {
     /// Requests in one loop; the last one has tools turned off, so the model must answer.
     var maximumRounds = 8

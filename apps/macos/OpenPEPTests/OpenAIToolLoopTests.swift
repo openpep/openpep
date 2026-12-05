@@ -70,6 +70,35 @@ struct OpenAIToolLoopTests {
         #expect(third.count == 7 && third[6]["call_id"] as? String == "call_c" && third[6]["output"] as? String == "texto de F3")
     }
 
+    /// Earlier turns go before the question in every round, as plain user and assistant messages.
+    @Test func historyIsResentFirstInEveryRoundWithStoreOff() async throws {
+        let transport = ScriptedTransport([
+            .ok(Self.calls([("call_a", "ler", #"{"id":"F1","inicio":null}"#)])),
+            .ok(Self.message("Resposta final.")),
+        ])
+        let history = [OpenAIConversationTurn(user: "Pergunta anterior sintética", assistant: "Resposta anterior sintética"),
+                       OpenAIConversationTurn(user: "Segunda pergunta sintética", assistant: "Segunda resposta sintética")]
+        _ = try await OpenAITextService(transport: transport).respondWithTools(input: "Pergunta sintética",
+            instructions: "Instrução sintética", model: "synthetic-model", apiKey: "sk-synthetic", tools: [tool()],
+            history: history)
+        let bodies = try await transport.bodies()
+        #expect(bodies.count == 2)
+        for body in bodies {
+            #expect(body["store"] as? Bool == false)
+            let input = try #require(body["input"] as? [[String: Any]])
+            #expect(input.prefix(5).map { $0["role"] as? String } == ["user", "assistant", "user", "assistant", "user"])
+            #expect(input.prefix(5).map { $0["content"] as? String } == ["Pergunta anterior sintética",
+                "Resposta anterior sintética", "Segunda pergunta sintética", "Segunda resposta sintética", "Pergunta sintética"])
+        }
+        // History counts toward the input limit.
+        let long = [OpenAIConversationTurn(user: String(repeating: "a", count: 499_990), assistant: "b")]
+        await #expect(throws: OpenAITextIssue.inputTooLong) {
+            _ = try await OpenAITextService(transport: ScriptedTransport([])).respondWithTools(input: "Pergunta sintética",
+                instructions: "Instrução sintética", model: "synthetic-model", apiKey: "sk-synthetic", tools: [tool()],
+                history: long)
+        }
+    }
+
     @Test func theLastRoundTurnsToolsOffAndAToolCallThereFails() async throws {
         let answered = ScriptedTransport([
             .ok(Self.calls([("call_a", "ler", #"{"id":"F1","inicio":null}"#)])),
