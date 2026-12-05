@@ -70,7 +70,8 @@ struct PatientIPSArtifactTests {
             #expect(published["composition_identifier"] as? String == first.compositionIdentifier)
             #expect(PatientAIContext.digest(firstData) == first.sha256)
 
-            let second = try publisher.publish(context: setup.context, reviews: setup.reviews([0, 1]),
+            // v0002 adds a decision-coded problem and a procedure kept only in the section narrative.
+            let second = try publisher.publish(context: setup.context, reviews: setup.reviews([0, 1, 2, 3]),
                 summary: setup.summary, author: author, publishedAt: fixedDate.addingTimeInterval(900))
             #expect(second.version == 2 && second.url.lastPathComponent == "v0002.json")
             #expect(try Data(contentsOf: first.url) == firstData)
@@ -80,10 +81,16 @@ struct PatientIPSArtifactTests {
             #expect(second.previousCompositionIdentifier == first.compositionIdentifier)
             #expect(second.compositionIdentifier != first.compositionIdentifier)
             let after = try validationLines(vault)
-            #expect(after.count == 5 && after.prefix(2).map { $0["version"] as? String } == ["v0001.json", "v0001.json"])
-            #expect(after[4]["previous_sha256"] as? String == first.sha256 && after[4]["sha256"] as? String == second.sha256)
-            let medication = try #require(after[2...3].first { $0["item_key"] as? String == setup.facts[1].id })
+            #expect(after.count == 7 && after.prefix(2).map { $0["version"] as? String } == ["v0001.json", "v0001.json"])
+            #expect(after[6]["previous_sha256"] as? String == first.sha256 && after[6]["sha256"] as? String == second.sha256)
+            let medication = try #require(after[2...5].first { $0["item_key"] as? String == setup.facts[1].id })
             #expect(medication["section"] as? String == "10160-0" && medication["terminology"] == nil)
+            let procedure = try #require(after[2...5].first { $0["item_key"] as? String == setup.facts[3].id })
+            #expect(procedure["narrative_only"] as? Bool == true && procedure["resource"] == nil)
+            #expect(procedure["section"] as? String == "47519-4")
+            #expect((procedure["terminology"] as? [String: Any])?["code"] as? String == "38102005")
+            let decided = try #require(after[2...5].first { $0["item_key"] as? String == setup.facts[2].id })
+            #expect((decided["terminology"] as? [String: Any])?["probability"] as? Double == 0.8)
 
             let reopened = try #require(try VaultReader().open(vault.url).patients.first)
             #expect(reopened.ips == .published(second))
@@ -276,10 +283,14 @@ struct PatientIPSArtifactTests {
             #expect(throws: VaultValidationIssue.self) {
                 _ = try PatientIPSActions.exportLatest(historyContext: history, to: vault.url.appending(path: "patients"))
             }
-            // Nothing changed since: a second publication would be identical in content.
+            // Nothing changed since: a second publication would be an identical, undeletable version.
             let context = try PatientWikiContext.load(context: history, corrections: "")
             #expect(!PatientIPSArtifact.hasUnpublishedChanges(publication, context: context,
                                                               reviews: try store.loadReviews(for: context.patient).0))
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try PatientIPSActions.publish(historyContext: history, author: author, at: fixedDate.addingTimeInterval(700))
+            }
+            #expect(!FileManager.default.fileExists(atPath: setup.patientURL.appending(path: "ips/versions/v0002.json").path))
         }
     }
 
@@ -370,7 +381,7 @@ struct PatientIPSArtifactTests {
         var patient = try #require(try VaultReader().open(vault.url).patients.first)
         _ = try ClinicalDraftSaver().save(encounter: patient.encounters[0], patientID: patient.patientID,
             body: "Hipertensão arterial crônica em acompanhamento.\nRelata varfarina 5 mg ao dia.\n"
-                + "Pressão alta sintética em acompanhamento.\n",
+                + "Pressão alta sintética em acompanhamento.\nColecistectomia realizada em 2020-02-03.\n",
             updatedAt: fixedDate.addingTimeInterval(60))
         patient = try #require(try VaultReader().open(vault.url).patients.first)
         _ = try ClinicalFinalizer().finalize(patient: patient, encounter: patient.encounters[0],
@@ -389,6 +400,8 @@ struct PatientIPSArtifactTests {
             .init(kind: .problem, label: "Pressão alta sintética", text: "Em acompanhamento.", source: "F1",
                   quote: "Pressão alta sintética em acompanhamento.", clinicalStatus: "active",
                   certainty: "confirmed", ips: .init(course: "chronic")),
+            .init(kind: .procedure, label: "Colecistectomia", text: "Procedimento documentado.", source: "F1",
+                  quote: "Colecistectomia realizada em 2020-02-03.", date: "2020-02-03", ips: .init(eventStatus: "completed")),
         ]
         let facts = try PatientWikiFact.bind(drafts, to: context,
             codings: ["Pressão alta sintética": try decisionCoding("59621000", probability: 0.8)])

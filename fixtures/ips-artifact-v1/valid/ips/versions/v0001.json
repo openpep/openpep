@@ -43,7 +43,7 @@
             },
             "entry" : [
               {
-                "reference" : "urn:uuid:90c2ca3e-8602-8218-9cb3-fb87d5ad59cc"
+                "reference" : "urn:uuid:7055ce2c-59c5-8c6e-a8a1-f63331b385d8"
               }
             ],
             "text" : {
@@ -177,7 +177,7 @@
       }
     },
     {
-      "fullUrl" : "urn:uuid:90c2ca3e-8602-8218-9cb3-fb87d5ad59cc",
+      "fullUrl" : "urn:uuid:7055ce2c-59c5-8c6e-a8a1-f63331b385d8",
       "resource" : {
         "clinicalStatus" : {
           "coding" : [
@@ -198,7 +198,7 @@
           ],
           "text" : "Hipertensão arterial"
         },
-        "id" : "90c2ca3e-8602-8218-9cb3-fb87d5ad59cc",
+        "id" : "7055ce2c-59c5-8c6e-a8a1-f63331b385d8",
         "language" : "pt-BR",
         "meta" : {
           "profile" : [

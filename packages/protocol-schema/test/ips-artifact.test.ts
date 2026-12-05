@@ -34,7 +34,11 @@ test("reads both versions written by the macOS app and binds them to the log", a
   assert.ok(v2.practitioners.has("Dra. Sintética"));
   const result = await verifyIpsArtifact(new URL(".", fixture).pathname);
   assert.deepEqual(result.versions, ["v0001.json", "v0002.json"]);
-  assert.deepEqual(result.records.map((record) => record.type), ["item", "published", "item", "item", "published"]);
+  assert.deepEqual(result.records.map((record) => record.type),
+    ["item", "published", "item", "item", "item", "item", "published"]);
+  // The fixture covers a decision coding with its probability and a narrative-only item.
+  assert.ok(result.records.some((record) => record.type === "item" && record.terminology?.probability === 0.8));
+  assert.ok(result.records.some((record) => record.type === "item" && record.narrative_only === true));
 });
 
 test("rejects Bundle shapes outside the stored IPS", async () => {
@@ -55,7 +59,7 @@ test("rejects Bundle shapes outside the stored IPS", async () => {
     [variant((bundle) => { composition(bundle).meta = { profile: ["http://example.org/Composition"] }; }), "schema.contains"],
     [variant((bundle) => { composition(bundle).relatesTo = [{ code: "appends", targetIdentifier: composition(bundle).identifier }]; }), "schema.const"],
     [variant((bundle) => { composition(bundle).section[1].code.coding[0].code = "11348-0"; }), "ips.required_sections"],
-    [variant((bundle) => { composition(bundle).section.splice(1, 1); }), "schema.minItems"],
+    [variant((bundle) => { composition(bundle).section.length = 2; }), "schema.minItems"],
     [variant((bundle) => { composition(bundle).section[0].code.coding[0].code = "46264-8"; }), "schema.enum"],
     [variant((bundle) => { composition(bundle).section[0].emptyReason = { text: "x" }; }), "ips.section_entries"],
     [variant((bundle) => {

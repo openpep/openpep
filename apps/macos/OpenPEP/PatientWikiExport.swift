@@ -131,7 +131,9 @@ struct PatientWikiExport {
             try fact.validate()
             guard let review = reviews.records.last(where: { $0.fact.id == fact.id }) else { throw PatientAIIssue.changed }
             let draft = fact.draft
+            // A blank line only ever separates items in a section narrative.
             let text = factDescription(fact, note: review.note)
+                .replacingOccurrences(of: "\n(?:[ \t\r]*\n)+", with: "\n", options: .regularExpression)
             let section: String
             var resource: [String: Any] = ["subject": ref(patientURL), "text": narrative(text)]
             switch draft.kind {
