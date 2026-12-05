@@ -13,10 +13,17 @@ verificada agora. Siga [CONTRIBUTING.md](CONTRIBUTING.md).
 - Preserve os avisos de licença, procedência e atribuição. Dependências novas
   precisam de versão, licença e justificativa antes da adoção.
 - Use somente dados e identificadores sintéticos. Nunca exponha credenciais.
-- O filesystem clínico local é a fonte soberana. Uma projeção operacional deve
-  ser reconstruível; a recepção web não pode acessar conteúdo clínico.
-- IA produz propostas até validação profissional. Corrija nota final somente
-  por adendo. Não altere silenciosamente permissões de acesso ou envio de dados.
+- O filesystem clínico local é a fonte soberana: notas, adendos, notas
+  complementares, documentos importados e validações do IPS. Projeções, como a
+  wiki, devem ser reconstruíveis a partir dela, não necessariamente idênticas;
+  a recepção web não pode acessar conteúdo clínico.
+- A wiki é interpretação autônoma da IA; o profissional a corrige por nota
+  complementar nas fontes, para que a reconstrução não repita o erro. Registro
+  clínico, documentos e o IPS continuam propostas até validação profissional.
+  Corrija nota final somente por adendo.
+- Não altere silenciosamente permissões de acesso ou envio de dados. Novos
+  destinatários de dados e execuções sem o profissional presente exigem
+  interruptor explícito.
 - Não declare segurança, integridade, interoperabilidade ou imutabilidade sem
   testes que sustentem exatamente a garantia.
 - Execute os testes relacionados e os gates obrigatórios antes do merge.
