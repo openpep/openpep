@@ -217,11 +217,12 @@ struct PatientWikiFactsTests {
         #expect(approved.reviews.decision(for: fact) == .accepted)
         #expect(approved.reviews.records.last?.reviewer == "Médico do Solo")
 
-        let ips = try PatientWikiExport.ips(context: context, reviews: approved.reviews,
-            author: "Médico do Solo", selectedIDs: [fact.id])
-        let text = String(decoding: ips, as: UTF8.self)
+        // The source id left the Bundle with Provenance; validations.ndjson records it per item.
+        let ips = try PatientWikiExport.ipsDocument(context: context, reviews: approved.reviews,
+            author: "Médico do Solo", timestamp: "2026-09-08T12:03:00Z", version: 1, previousCompositionIdentifier: nil)
+        let text = String(decoding: ips.data, as: UTF8.self)
         #expect(text.contains("72"))
-        #expect(text.contains(fact.source.id))
+        #expect(ips.items.map(\.fact.id) == [fact.id] && ips.items[0].fact.source.id == fact.source.id)
     }
 
     @Test("IPS snapshots preserve unknowns, provisional diagnoses and reviewed evidence")
@@ -243,13 +244,14 @@ struct PatientWikiFactsTests {
         let entries = try #require(bundle["entry"] as? [[String: Any]])
         let resources = entries.compactMap { $0["resource"] as? [String: Any] }
         #expect(resources.first?["resourceType"] as? String == "Composition")
-        #expect(resources.filter { $0["resourceType"] as? String == "Provenance" }.count == facts.count)
+        // The lean Bundle carries no evidence; it moved to ips/validations.ndjson.
+        #expect(!resources.contains { ["Provenance", "DocumentReference"].contains($0["resourceType"] as? String ?? "") })
         #expect(String(decoding: data, as: UTF8.self).contains("provisional"))
         #expect(!String(decoding: data, as: UTF8.self).contains("confirmed"))
         let minimal = try PatientWikiExport.ips(context: context,
             reviews: PatientWikiReviews(patientID: patientID), author: "Profissional Sintético")
         #expect(String(decoding: minimal, as: UTF8.self).components(separatedBy: "emptyReason").count == 4)
-        // Synthetic validation artifacts for the external pinned HL7 validator.
+        // Synthetic artifacts for manual inspection; no HL7 validator runs in this repository.
         try data.write(to: URL(fileURLWithPath: "/tmp/openpep-ips-synthetic-full.json"), options: .atomic)
         try minimal.write(to: URL(fileURLWithPath: "/tmp/openpep-ips-synthetic-empty.json"), options: .atomic)
     }
@@ -293,7 +295,9 @@ struct PatientWikiFactsTests {
         #expect(!FileManager.default.fileExists(atPath: interrupted.path))
     }
 
-    @Test("conflicting accepted values require an explicit selection and unknown selections fail")
+    // Every accepted fact is published, so there is no partial selection: a conflict blocks
+    // publication until the professional retires one of the versions.
+    @Test("conflicting accepted values block the IPS until one of them is rejected")
     func selectionAndConflicts() throws {
         let context = try context(text: "Peso 72 kg. Peso 73 kg.")
         var second = weight(); second.value = "73"; second.quote = "Peso 73 kg."
@@ -301,13 +305,11 @@ struct PatientWikiFactsTests {
         let reviews = PatientWikiReviews(patientID: patientID, records: facts.map { review($0) })
         #expect(PatientWikiFact.conflictingIDs(in: facts).count == 2)
         #expect(throws: (any Error).self) { try PatientWikiExport.ips(context: context, reviews: reviews, author: "Sintético") }
-        #expect(throws: (any Error).self) {
-            try PatientWikiExport.ips(context: context, reviews: reviews, author: "Sintético", selectedIDs: ["inexistente"])
-        }
-        let data = try PatientWikiExport.ips(context: context, reviews: reviews, author: "Sintético", selectedIDs: [facts[0].id])
-        #expect(String(decoding: data, as: UTF8.self).contains("não foram incluídos"))
         var rejected = reviews; rejected.records.append(review(facts[1], decision: .rejected))
         #expect(PatientWikiFact.conflictingIDs(in: rejected.accepted(in: context)).isEmpty)
+        let data = try PatientWikiExport.ips(context: context, reviews: rejected, author: "Sintético")
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(text.contains("\"value\" : 72") && !text.contains("\"value\" : 73"))
     }
 
     @Test("local document checks reject dangling references and duplicate fullUrls")

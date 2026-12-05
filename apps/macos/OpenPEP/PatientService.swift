@@ -28,6 +28,8 @@ struct PatientSummary: Equatable, Sendable {
     let trashedEncounters: [EncounterSummary]
     /// Patient-level professional records that correct the AI wiki and IPS.
     let complementaryNotes: [ComplementaryNoteStatus]
+    /// The published IPS versions; damage there marks only the IPS as altered.
+    let ips: PatientIPSArtifactStatus
 
     init(
         patientID: String,
@@ -37,7 +39,8 @@ struct PatientSummary: Equatable, Sendable {
         encounters: [EncounterSummary],
         trashedRawAssets: [RawAssetSummary] = [],
         trashedEncounters: [EncounterSummary] = [],
-        complementaryNotes: [ComplementaryNoteStatus] = []
+        complementaryNotes: [ComplementaryNoteStatus] = [],
+        ips: PatientIPSArtifactStatus = .none
     ) {
         self.patientID = patientID
         self.url = url
@@ -47,6 +50,7 @@ struct PatientSummary: Equatable, Sendable {
         self.trashedRawAssets = trashedRawAssets
         self.trashedEncounters = trashedEncounters
         self.complementaryNotes = complementaryNotes
+        self.ips = ips
     }
 
     var rawAssetCount: Int { rawAssets.count }
@@ -346,6 +350,8 @@ struct UnavailablePatientSummary: Equatable, Sendable {
 enum PatientLayout {
     static let directories = [".openpep", "content", "raw", "wiki"]
     static let manifest = "patient.yaml"
+    /// Optional: created by the first IPS publication and verified by `PatientIPSInspector`.
+    static let ips = "ips"
 }
 
 enum SyntheticRawFixtureContract {
@@ -1109,7 +1115,7 @@ struct PatientVaultInspector {
 
         let entries = try children(of: patientURL)
         let entryNames = Set(entries.map(\.lastPathComponent))
-        let allowedEntries = Set(PatientLayout.directories + [PatientLayout.manifest])
+        let allowedEntries = Set(PatientLayout.directories + [PatientLayout.manifest, PatientLayout.ips])
         guard Set(PatientLayout.directories).isSubset(of: entryNames), entryNames.isSubset(of: allowedEntries) else {
             throw issue("patient.layout", patientID, "A estrutura do paciente não corresponde ao MAC-002.")
         }
@@ -1189,7 +1195,8 @@ struct PatientVaultInspector {
             trashedRawAssets: trashedRawAssets,
             trashedEncounters: trashedEncounters,
             complementaryNotes: try FinalizationInspector(fileManager: fileManager)
-                .complementaryNotes(patientURL: patientURL, patientID: patientID)
+                .complementaryNotes(patientURL: patientURL, patientID: patientID),
+            ips: PatientIPSInspector(fileManager: fileManager).status(patientURL: patientURL)
         )
     }
 

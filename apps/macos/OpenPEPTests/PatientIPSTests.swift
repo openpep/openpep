@@ -198,7 +198,11 @@ struct PatientIPSTests {
         let resources = try #require(bundle["entry"] as? [[String: Any]]).compactMap { $0["resource"] as? [String: Any] }
         let condition = try #require(resources.first { $0["resourceType"] as? String == "Condition" })
         let coding = try #require((condition["code"] as? [String: Any])?["coding"] as? [[String: String]])
-        #expect(coding.first?["code"] == "38341003" && coding.first?["version"] == nil)
+        // Requested annotation: the bundled IPS subset URI as Coding.version, the display and the label as text.
+        #expect(coding.first?["code"] == "38341003" && coding.first?["version"] == PatientIPSTerminology.version)
+        #expect(coding.first?["system"] == PatientIPSTerminology.system
+                && coding.first?["display"] == PatientIPSTerminology.bundled?.names["38341003"])
+        #expect((condition["code"] as? [String: Any])?["text"] as? String == "Hipertensão arterial")
         #expect(String(decoding: data, as: UTF8.self).contains(PatientIPSTerminology.version))
         #expect(!resources.contains { ["Immunization", "Procedure"].contains($0["resourceType"] as? String ?? "") })
         let social = resources.filter { $0["resourceType"] as? String == "Observation" }
