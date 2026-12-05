@@ -127,6 +127,8 @@ enum VaultLayout {
 
     static let knownRootEntries = Set([
         "vault.yaml", "operations", "patients", "appointments", "indexes", "backups", "recovery", "recordings", "README.txt",
+        // Vault-level wiki written by the app (concept pages); readers only require a directory.
+        "wiki",
     ]).union(SNCREnvironment.allCases.map(\.registryFilename))
 
     static let readme = """
@@ -313,7 +315,7 @@ struct VaultReader {
                 )
             }
             if VaultLayout.knownRootEntries.contains(entry.lastPathComponent) {
-                if ["recovery", "recordings"].contains(entry.lastPathComponent), values.isDirectory != true {
+                if ["recovery", "recordings", "wiki"].contains(entry.lastPathComponent), values.isDirectory != true {
                     return VaultRootInspection(
                         writingAllowed: false,
                         unmanagedPaths: unmanagedPaths.sorted(),
