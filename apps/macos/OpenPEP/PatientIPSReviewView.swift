@@ -35,6 +35,8 @@ struct PatientWikiReviewView: View {
     var showingExport: Binding<Bool> = .constant(false)
     @State private var reviews: PatientWikiReviews?
     @State private var expectedData: Data?
+    /// Item keys of the last export; nil before the first one.
+    @State private var exported: Set<String>?
     @State private var issue: String?
     @State private var saving = false
     @State private var revision = 0
@@ -66,7 +68,7 @@ struct PatientWikiReviewView: View {
 
     var body: some View {
         let board = PatientIPSBoard.make(facts: facts.filter { reviews?.decision(for: $0) != .rejected },
-                                         reviews: reviews, context: sourceContext)
+                                         reviews: reviews, context: sourceContext, exported: exported)
         let retired = facts.filter { reviews?.decision(for: $0) == .rejected }
         VStack(alignment: .leading, spacing: 12) {
             if reviewer.isEmpty {
@@ -268,6 +270,13 @@ struct PatientWikiReviewView: View {
             Button { openLine = open ? nil : line.id } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(line.label).fontWeight(.medium)
+                        .overlay(alignment: .topLeading) {
+                            // A small dot, outside the text: new or changed since the last export, to check.
+                            if line.isNew {
+                                Circle().fill(.tint).frame(width: 6, height: 6).offset(x: -10, y: 6)
+                                    .help("Novo ou alterado desde a última exportação")
+                            }
+                        }
                     if let qualifier = line.qualifier { Text("(\(qualifier))").foregroundStyle(.secondary) }
                     if !line.detail.isEmpty { Text("· " + line.detail).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 4)
@@ -281,7 +290,8 @@ struct PatientWikiReviewView: View {
                 .opacity(line.included ? 1 : 0.55)
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel(line.label + (line.detail.isEmpty ? "" : ", " + line.detail))
+                .accessibilityLabel(line.label + (line.detail.isEmpty ? "" : ", " + line.detail)
+                                    + (line.isNew ? ", novo desde a última exportação" : ""))
                 .accessibilityValue(open ? "Expandido" : "Recolhido")
             if open { lineDetail(line) }
         }.padding(.vertical, 2)
@@ -450,10 +460,12 @@ struct PatientWikiReviewView: View {
             let result = try await Task.detached {
                 let access = authorization.startAccessingSecurityScopedResource()
                 defer { if access { authorization.stopAccessingSecurityScopedResource() } }
-                return try PatientWikiStore().loadReviews(for: patient)
+                let last = PatientIPSInspector().publications(patientURL: patient.url).last
+                return (try PatientWikiStore().loadReviews(for: patient), last.map { Set($0.items.compactMap(\.itemKey)) })
             }.value
             try Task.checkCancellation()
-            (reviews, expectedData) = result
+            (reviews, expectedData) = result.0
+            exported = result.1
         } catch is CancellationError { }
         catch { reviews = nil; issue = "As revisões não puderam ser lidas. " + error.localizedDescription }
     }
