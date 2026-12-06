@@ -26,41 +26,140 @@ struct PatientWikiPageNavigation: Equatable, Sendable {
     }
 }
 
-/// Inline text of a wiki page: [F#] opens the source, a link to another page of this wiki opens
-/// it, and any other link is plain text. Links are resolved against the pages in memory only.
+/// Inline text of a wiki page as the doctor reads it. The [F#] markers stay in the stored page (the
+/// checks and the export rely on them) but are not shown: a date in the text opens the source cited
+/// for it, a link to another page of this wiki opens it, and any other link is plain text. Links are
+/// resolved against the pages in memory only.
 enum PatientWikiPageText {
     static let sourceScheme = "openpep-source"
     static let pageScheme = "openpep-page"
-    private static let pattern = PatientWikiMarkdown.citationPattern + "|" + PatientWikiMarkdown.linkPattern
+    private static let datePattern = #"(?<![0-9/])([0-3][0-9]/[01][0-9]/[0-9]{4})(?![0-9/])"#
+    private static let pattern = PatientWikiMarkdown.citationPattern + "|" + PatientWikiMarkdown.linkPattern + "|" + datePattern
 
-    static func attributed(_ text: String, page: String, pages: [String], activeLabels: Set<String>) -> AttributedString {
-        guard let expression = try? NSRegularExpression(pattern: pattern) else { return PatientWikiInlineText.parsed(text) }
-        var result = AttributedString()
+    private enum Token {
+        case text(String)
+        case citation(String)
+        case page(title: String, target: String)
+        case date(String)
+    }
+
+    /// `sourceDates` maps each verified source label ("F2") to its day as written in the text
+    /// ("29/11/2026"); a label missing from it is not opened.
+    static func attributed(_ text: String, page: String, pages: [String], sourceDates: [String: String]) -> AttributedString {
+        let tokens = tokens(text)
+        let targets = dateTargets(tokens, sourceDates: sourceDates)
+        // The paragraph is parsed as Markdown once, with a placeholder in place of each link, so that
+        // emphasis around a link ("**07/09/2026:**") still closes; each placeholder then takes its
+        // link with the emphasis around it.
+        var source = ""
+        var links: [(placeholder: Character, link: AttributedString)] = []
+        for (index, token) in tokens.enumerated() {
+            switch token {
+            case let .text(value):
+                // A hidden marker takes the space before it, so "pé [F4]. No" reads "pé. No".
+                var value = value
+                if index + 1 < tokens.count, case .citation = tokens[index + 1] {
+                    while value.last?.isWhitespace == true { value.removeLast() }
+                }
+                if source.isEmpty { while value.first?.isWhitespace == true { value.removeFirst() } }
+                source += value
+            case .citation:
+                continue
+            case let .page(title, target):
+                var link = PatientWikiInlineText.parsed(title)
+                if let resolved = PatientWikiPagePath.resolve(target, from: page), let position = pages.firstIndex(of: resolved) {
+                    link.link = URL(string: "\(pageScheme)://\(position)")
+                    link.inlinePresentationIntent = .stronglyEmphasized
+                }
+                links.append((placeholder(links.count), link))
+                source.append(links[links.count - 1].placeholder)
+            case let .date(value):
+                var date = AttributedString(value)
+                if let label = targets[index] { date.link = URL(string: "\(sourceScheme)://\(label)") }
+                links.append((placeholder(links.count), date))
+                source.append(links[links.count - 1].placeholder)
+            }
+        }
+        var result = PatientWikiInlineText.parsed(source)
+        for (mark, link) in links {
+            guard let start = result.characters.firstIndex(of: mark) else { continue }
+            let range = start..<result.characters.index(after: start)
+            var piece = link
+            if let emphasis = result[range].inlinePresentationIntent {
+                for run in piece.runs {
+                    piece[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(emphasis)
+                }
+            }
+            result.replaceSubrange(range, with: piece)
+        }
+        return result
+    }
+
+    /// A character from Unicode's private use area, which wiki text does not contain.
+    private static func placeholder(_ index: Int) -> Character {
+        Character(Unicode.Scalar(UInt32(0xE000 + index % 0x1900))!)
+    }
+
+    /// The source a date opens, decided by code: a cited source of the same day anywhere in the
+    /// paragraph, else the first source cited after the date in the same sentence, else none.
+    static func dateSources(_ text: String, sourceDates: [String: String]) -> [String: String] {
+        let tokens = tokens(text)
+        var result: [String: String] = [:]
+        for (index, label) in dateTargets(tokens, sourceDates: sourceDates) {
+            if case let .date(value) = tokens[index] { result[value] = label }
+        }
+        return result
+    }
+
+    private static func dateTargets(_ tokens: [Token], sourceDates: [String: String]) -> [Int: String] {
+        let cited = tokens.compactMap { token -> String? in
+            if case let .citation(label) = token, sourceDates[label] != nil { label } else { nil }
+        }
+        var result: [Int: String] = [:]
+        for (index, token) in tokens.enumerated() {
+            guard case let .date(value) = token else { continue }
+            if let sameDay = cited.first(where: { sourceDates[$0] == value }) {
+                result[index] = sameDay
+                continue
+            }
+            for later in tokens[(index + 1)...] {
+                if case let .text(value) = later, value.contains(". ") || value.hasSuffix(".") { break }
+                if case let .citation(label) = later, sourceDates[label] != nil {
+                    result[index] = label
+                    break
+                }
+            }
+        }
+        return result
+    }
+
+    private static func tokens(_ text: String) -> [Token] {
+        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [.text(text)] }
+        var tokens: [Token] = []
         var cursor = text.startIndex
         for match in expression.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let range = Range(match.range, in: text) else { continue }
-            if cursor < range.lowerBound { result += PatientWikiInlineText.parsed(String(text[cursor..<range.lowerBound])) }
+            if cursor < range.lowerBound { tokens.append(.text(String(text[cursor..<range.lowerBound]))) }
             cursor = range.upperBound
             if let number = Range(match.range(at: 1), in: text) {
-                let label = "F" + text[number]
-                var marker = AttributedString("[\(label)]")
-                if activeLabels.contains(label) {
-                    marker.link = URL(string: "\(sourceScheme)://\(label)")
-                } else {
-                    marker.foregroundColor = .secondary
-                }
-                result += marker
+                tokens.append(.citation("F" + text[number]))
             } else if let title = Range(match.range(at: 2), in: text), let target = Range(match.range(at: 3), in: text) {
-                var link = PatientWikiInlineText.parsed(String(text[title]))
-                if let resolved = PatientWikiPagePath.resolve(String(text[target]), from: page),
-                   let index = pages.firstIndex(of: resolved) {
-                    link.link = URL(string: "\(pageScheme)://\(index)")
-                }
-                result += link
+                tokens.append(.page(title: String(text[title]), target: String(text[target])))
+            } else if let date = Range(match.range(at: 4), in: text) {
+                tokens.append(.date(String(text[date])))
             }
         }
-        if cursor < text.endIndex { result += PatientWikiInlineText.parsed(String(text[cursor...])) }
-        return result
+        if cursor < text.endIndex { tokens.append(.text(String(text[cursor...]))) }
+        return tokens
+    }
+
+    /// The day of each verified source as the text writes it, in the doctor's time zone.
+    static func sourceDates(_ entries: [String: PatientHistoryEntry], timeZone: TimeZone = .current) -> [String: String] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "pt_BR")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "dd/MM/yyyy"
+        return entries.compactMapValues { $0.date.map(formatter.string(from:)) }
     }
 }
 
@@ -158,7 +257,11 @@ struct PatientWikiPagesView: View {
     @ViewBuilder private func blockView(_ block: Block, page: PatientWikiPage) -> some View {
         switch block {
         case let .heading(level, text):
-            Text(PatientWikiInlineText.parsed(PatientWikiMarkdown.plainLinks(text)))
+            let title = Self.headingTitle(text, level: level, page: page.path)
+            if level == 1, title == Self.fullSummaryTitle {
+                Divider().padding(.top, 14).padding(.bottom, 6)
+            }
+            Text(PatientWikiInlineText.parsed(PatientWikiMarkdown.plainLinks(title)))
                 .font(level == 1 ? .title3.weight(.semibold) : .headline)
                 .padding(.top, level == 1 ? 0 : 4)
         case let .item(text):
@@ -171,9 +274,22 @@ struct PatientWikiPagesView: View {
         }
     }
 
+    static let fullSummaryTitle = "Resumo completo"
+
+    /// The overview page keeps the headings the generation writes on disk; the reader names them
+    /// for what they are: the case in one line, then the full summary.
+    static func headingTitle(_ text: String, level: Int, page: String) -> String {
+        guard level == 1, page == PatientWikiPagePath.summary else { return text }
+        switch PatientSearch.normalize(text).lowercased() {
+        case "resumo breve": return "O caso em uma linha"
+        case "resumo": return fullSummaryTitle
+        default: return text
+        }
+    }
+
     private func inline(_ text: String, page: PatientWikiPage) -> some View {
         PatientWikiSourceText(attributedText: PatientWikiPageText.attributed(text, page: page.path,
-            pages: pages.map(\.path), activeLabels: Set(sourceEntries.keys))) { url in
+            pages: pages.map(\.path), sourceDates: sourceDates), linkStyle: .quiet) { url in
             if url.scheme == PatientWikiPageText.pageScheme, let index = url.host.flatMap(Int.init), pages.indices.contains(index) {
                 navigation.open(pages[index].path)
             } else if url.scheme == PatientWikiPageText.sourceScheme, let label = url.host?.uppercased(),
@@ -182,8 +298,10 @@ struct PatientWikiPagesView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHint("Os links abrem outro assunto ou a fonte citada.")
+        .accessibilityHint("Os assuntos em negrito abrem outra página; as datas abrem o registro de origem.")
     }
+
+    private var sourceDates: [String: String] { PatientWikiPageText.sourceDates(sourceEntries) }
 
     /// On the overview and the index, every concept of the patient shared with someone else; on
     /// another page, the shared concepts that point to it.
