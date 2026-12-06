@@ -117,7 +117,7 @@ struct PatientWikiReviewView: View {
                 initialNote: target.fact.flatMap { reviews?.latestReview(for: $0)?.note } ?? "",
                 canSave: canReview, saving: saving, issue: issue,
                 onCancel: { editing = nil },
-                onSave: { draft, note, decision in persist(target: target, draft: draft, note: note, decision: decision) })
+                onSave: { draft, note, decision, cid in persist(target: target, draft: draft, note: note, decision: decision, cid: cid) })
         }
         .sheet(isPresented: $showingUnrecordedRetirements) {
             VStack(alignment: .leading, spacing: 14) {
@@ -300,6 +300,9 @@ struct PatientWikiReviewView: View {
     private func lineDetail(_ line: PatientIPSBoard.Line) -> some View {
         let members = line.members.sorted { $0.draft.date > $1.draft.date }
         return VStack(alignment: .leading, spacing: 8) {
+            if let cid = line.primary.classification {
+                Text("CID-10 \(cid.code) · \(cid.display)").font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             ForEach(members) { fact in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(fact.ipsDetail).font(.callout)
@@ -398,7 +401,7 @@ struct PatientWikiReviewView: View {
     }
 
     private func persist(target: PatientIPSEditTarget, draft: PatientWikiFactDraft, note: String,
-                         decision: PatientWikiReview.Decision) {
+                         decision: PatientWikiReview.Decision, cid: PatientIPSCoding? = nil) {
         guard canReview else { return }
         saving = true; issue = nil
         let expected = expectedData, author = reviewer
@@ -430,11 +433,12 @@ struct PatientWikiReviewView: View {
                     defer { if access { historyContext.authorizationURL.stopAccessingSecurityScopedResource() } }
                     if let original = target.fact {
                         var edited = original; edited.draft = draft
+                        if let cid { edited.classification = cid }
                         try PatientIPSReviewService.save(original: original, edited: edited, decision: decision, note: note,
                             summary: summary, context: sourceContext, historyContext: historyContext,
                             expectedReviews: expected, reviewer: author)
                     } else {
-                        try PatientIPSReviewService.add(draft: draft, decision: decision, note: note,
+                        try PatientIPSReviewService.add(draft: draft, classification: cid, decision: decision, note: note,
                             summary: summary, context: sourceContext, historyContext: historyContext,
                             expectedReviews: expected, reviewer: author)
                     }
@@ -484,14 +488,16 @@ struct PatientIPSFactEditor: View {
     let saving: Bool
     let issue: String?
     let onCancel: () -> Void
-    let onSave: (PatientWikiFactDraft, String, PatientWikiReview.Decision) -> Void
+    /// The last value is the CID-10 the professional chose, nil to keep the automatic one.
+    let onSave: (PatientWikiFactDraft, String, PatientWikiReview.Decision, PatientIPSCoding?) -> Void
     @State private var draft: PatientWikiFactDraft
+    @State private var cidQuery: String
     @State private var details: PatientIPSDetails
     @State private var note: String
 
     init(target: PatientIPSEditTarget, context: PatientWikiContext, initialNote: String,
          canSave: Bool, saving: Bool, issue: String?, onCancel: @escaping () -> Void,
-         onSave: @escaping (PatientWikiFactDraft, String, PatientWikiReview.Decision) -> Void) {
+         onSave: @escaping (PatientWikiFactDraft, String, PatientWikiReview.Decision, PatientIPSCoding?) -> Void) {
         self.target = target; self.context = context; self.canSave = canSave; self.saving = saving
         self.issue = issue; self.onCancel = onCancel; self.onSave = onSave
         let kinds: [PatientIPSSection: PatientWikiFactKind] = [.problems: .problem, .medications: .medication,
@@ -499,6 +505,7 @@ struct PatientIPSFactEditor: View {
         let value = target.fact?.draft ?? .init(kind: kinds[target.section]!, label: "", text: "", source: "F1", quote: "")
         _draft = State(initialValue: value); _details = State(initialValue: value.ips ?? .init())
         _note = State(initialValue: initialNote)
+        _cidQuery = State(initialValue: target.fact?.classification?.code ?? "")
         if target.section == .socialHistory && value.ips == nil {
             _details = State(initialValue: .init(socialDomain: "tobacco"))
         }
@@ -529,6 +536,15 @@ struct PatientIPSFactEditor: View {
                         Picker("Evolução", selection: $details.course) {
                             Text("Não informada").tag("unknown")
                             Text("Crônico").tag("chronic"); Text("Recorrente").tag("recurrent"); Text("Atual").tag("current")
+                        }
+                        TextField("CID-10 (código ou nome)", text: $cidQuery)
+                        if let chosen = chosenCID {
+                            Text("\(chosen.code) · \(chosen.display)").font(.callout).foregroundStyle(.secondary)
+                        } else if !cidQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                            ForEach(PatientCID10.search(cidQuery), id: \.code) { entry in
+                                Button("\(entry.code) · \(entry.title)") { cidQuery = entry.code }
+                                    .buttonStyle(.link).lineLimit(1)
+                            }
                         }
                     }
                     if draft.kind == .medication {
@@ -591,7 +607,7 @@ struct PatientIPSFactEditor: View {
             } else if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
             HStack {
                 if target.fact != nil {
-                    Button("Está errado", role: .destructive) { onSave(target.fact!.draft, note, .rejected) }
+                    Button("Está errado", role: .destructive) { onSave(target.fact!.draft, note, .rejected, nil) }
                         .disabled(!canSave || saving)
                 }
                 Spacer()
@@ -611,12 +627,29 @@ struct PatientIPSFactEditor: View {
         return edited
     }
 
+    /// The typed code, when the catalog has it.
+    private var chosenCID: PatientIPSCoding? {
+        PatientCID10.coding(code: cidQuery.trimmingCharacters(in: .whitespaces), mapping: PatientCID10.professional)
+    }
+
+    /// The professional's CID-10, or nil when the field is empty or keeps the code already attached.
+    private var professionalCID: PatientIPSCoding? {
+        guard draft.kind == .problem, let chosen = chosenCID else { return nil }
+        if chosen.code == target.fact?.classification?.code, target.fact?.classification?.mapping != PatientCID10.professional {
+            return nil
+        }
+        return chosen
+    }
+
     private var validationMessage: String? {
-        PatientIPSFormValidation.message(draft: editedDraft, original: target.fact, note: note, context: context)
+        if draft.kind == .problem, !cidQuery.trimmingCharacters(in: .whitespaces).isEmpty, chosenCID == nil {
+            return "Escolha um CID-10 da lista ou deixe o campo vazio."
+        }
+        return PatientIPSFormValidation.message(draft: editedDraft, original: target.fact, note: note, context: context)
     }
 
     private func submit(_ decision: PatientWikiReview.Decision) {
         guard validationMessage == nil else { return }
-        onSave(editedDraft, note, decision)
+        onSave(editedDraft, note, decision, professionalCID)
     }
 }
