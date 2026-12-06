@@ -372,10 +372,12 @@ extension AssistantResultsLayoutTests {
             case .summary:
                 // The seeded demo has subject pages: the reader opens on the overview, with the subjects aside.
                 #expect(labels.contains("Assuntos") && labels.contains("Visão geral") && labels.contains("1 assunto"))
-                #expect(!labels.contains("Confirme ou ajuste cada informação") && !labels.localizedCaseInsensitiveContains("wiki"))
+                #expect(!labels.contains("Aprovar e exportar") && !labels.localizedCaseInsensitiveContains("wiki"))
             case .records: #expect(labels.contains("Opções de leitura"))
             case .ips:
-                #expect(labels.contains("Confirme ou ajuste cada informação") && !labels.contains("Assuntos"))
+                #expect(labels.contains("Medicamentos") && labels.contains("Alergias não informadas") && !labels.contains("Assuntos"))
+                // Export, versions and approval sit behind one icon; no status block above the boxes.
+                #expect(!labels.contains("não aprovado") && !labels.contains("Aprovar e exportar") && !labels.contains("Dados não incluídos"))
             }
             if section == .ips {
                 // The section button already names the IPS: no second frame title on the page.
@@ -392,6 +394,30 @@ extension AssistantResultsLayoutTests {
                 try #require(bitmap.representation(using: .png, properties: [:]))
                     .write(to: directory.appending(path: "patient-page-\(section.rawValue).png"))
             }
+        }
+        // An exported version, picked from the export icon, reads alone with a way back to the current IPS.
+        let latest = try #require(PatientIPSInspector().publications(patientURL: patient.url).last)
+        let versionHost = NSHostingView(rootView: PatientIPSVersionView(patient: patient, context: context,
+            selectedVersion: .constant(latest.version))
+            .frame(width: 1000).preferredColorScheme(.light).background(Color(nsColor: .windowBackgroundColor)))
+        let versionWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        versionWindow.contentView = versionHost; versionWindow.appearance = NSAppearance(named: .aqua); versionWindow.orderFront(nil)
+        defer { versionWindow.orderOut(nil) }
+        try await Task.sleep(for: .seconds(1))
+        versionHost.layoutSubtreeIfNeeded()
+        let versionBitmap = try #require(versionHost.bitmapImageRepForCachingDisplay(in: versionHost.bounds))
+        versionHost.cacheDisplay(in: versionHost.bounds, to: versionBitmap)
+        let versionRequest = VNRecognizeTextRequest()
+        versionRequest.recognitionLevel = .accurate; versionRequest.recognitionLanguages = ["pt-BR"]
+        try VNImageRequestHandler(cgImage: #require(versionBitmap.cgImage)).perform([versionRequest])
+        let versionLabels = (versionRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            .joined(separator: " ").precomposedStringWithCanonicalMapping
+        #expect(versionLabels.contains("IPS versão \(latest.version)") && versionLabels.contains("Voltar ao IPS atual")
+                && versionLabels.contains("Exportar cópia") && versionLabels.contains("Medicamentos"))
+        if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
+            try #require(versionBitmap.representation(using: .png, properties: [:]))
+                .write(to: URL(fileURLWithPath: output).appending(path: "patient-page-ips-version.png"))
         }
     }
 
@@ -431,7 +457,7 @@ extension AssistantResultsLayoutTests {
             #expect(labels.contains(patientID == nil ? "Escolha um paciente" : "Visão geral"))
             if patientID != nil {
                 // A patient opened here shows the full summary to read, not the IPS review.
-                #expect(labels.contains("Assuntos") && !labels.contains("Confirme ou ajuste cada informação"))
+                #expect(labels.contains("Assuntos") && !labels.contains("Aprovar e exportar"))
             }
             #expect(try PatientWikiStore().load(for: patient).summary?.persistedData == before)
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {

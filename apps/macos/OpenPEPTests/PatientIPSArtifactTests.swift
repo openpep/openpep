@@ -389,6 +389,16 @@ struct PatientIPSArtifactTests {
                                                                    at: fixedDate.addingTimeInterval(600))
             #expect(publication.version == 1)
             #expect(Set(publication.items.compactMap(\.itemKey)) == [setup.facts[0].id, setup.facts[1].id])
+            // The boxes on screen hold what the exported file holds, one short line per entry.
+            let approvedReviews = try store.loadReviews(for: setup.context.patient).0
+            let board = PatientIPSBoard.make(facts: approvedReviews.current(for: rebuilt, in: setup.context),
+                                             reviews: approvedReviews, context: setup.context)
+            let card = PatientIPSCard.make(publication, isLatest: true, patientName: "Paciente", age: nil)
+            for (key, code) in [("problems", "11450-4"), ("medications", "10160-0")] {
+                #expect(board.box(key).lines.map(\.label) == card.grid.first { $0.id == code }?.lines.map(\.label))
+            }
+            #expect(board.box("medications").lines.map(\.detail) == ["5 mg · 1 vez/dia · Via oral"])
+            #expect(board.box("problems").lines.allSatisfy { $0.included && $0.qualifier == nil && $0.detail.isEmpty })
             // Exporting again with nothing changed reuses the version instead of writing a duplicate.
             let again = try PatientIPSActions.approveCurrent(historyContext: history, author: author,
                                                              at: fixedDate.addingTimeInterval(700))

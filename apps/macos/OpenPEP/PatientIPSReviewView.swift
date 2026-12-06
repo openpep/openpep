@@ -31,16 +31,19 @@ struct PatientWikiReviewView: View {
     let historyContext: PatientHistoryContext
     let canWrite: Bool
     var onEditingChange: (Bool) -> Void = { _ in }
+    /// Opened from the export icon beside "Reconstruir".
+    var showingExport: Binding<Bool> = .constant(false)
     @State private var reviews: PatientWikiReviews?
     @State private var expectedData: Data?
     @State private var issue: String?
-    @State private var showingExport = false
-    @State private var onlyPending = false
     @State private var saving = false
     @State private var revision = 0
     @State private var editing: PatientIPSEditTarget?
-    @State private var completed = false
-    @State private var expandedSections: Set<PatientIPSSection> = [.problems]
+    /// The line opened to show its details and actions.
+    @State private var openLine: String?
+    /// The folded group opened under "Também".
+    @State private var openOther: String?
+    @State private var wrongLine: PatientIPSBoard.Line?
     @State private var showingUnrecordedRetirements = false
     @Environment(\.authenticateDeviceOwner) private var authenticate
 
@@ -52,10 +55,6 @@ struct PatientWikiReviewView: View {
     private var facts: [PatientWikiFact] {
         PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: sourceContext)
     }
-    private func isPending(_ fact: PatientWikiFact) -> Bool {
-        PatientIPSReviewState.isPending(fact, reviews: reviews, context: sourceContext)
-    }
-    private var pendingCount: Int { facts.filter(isPending).count }
     /// Retirements kept only in review.json: they do not reach a rebuild until recorded as notes.
     private var unrecordedRetirements: [PatientWikiReview] {
         reviews.map { ComplementaryNotes.unrecordedRetirements(reviews: $0, statuses: sourceContext.patient.complementaryNotes) } ?? []
@@ -66,31 +65,12 @@ struct PatientWikiReviewView: View {
     private var reloadID: String { sourceContext.patient.patientID + sourceContext.fingerprint + PatientAIContext.digest(summary.persistedData) + String(revision) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("IPS").font(.title2.bold())
-                    Text("Confirme ou ajuste cada informação.").font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Concluir revisão") { completed = true }
-                    .disabled(reviews == nil || saving || facts.isEmpty)
-                Menu {
-                    Button("Exportar wiki OKF…") { showingExport = true }
-                } label: { Image(systemName: "square.and.arrow.up") }
-                .help("Exportar a wiki. O IPS é aprovado e exportado no cartão acima.")
-            }
-            HStack {
-                Text(facts.isEmpty ? "Nenhum item disponível para revisão" : pendingCount == 0 ? "Sem propostas pendentes" : "\(pendingCount) itens a revisar")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Picker("Exibir", selection: $onlyPending) {
-                    Text("Tudo").tag(false)
-                    Text("A revisar").tag(true)
-                }.pickerStyle(.segmented).frame(maxWidth: 210)
-            }
+        let board = PatientIPSBoard.make(facts: facts.filter { reviews?.decision(for: $0) != .rejected },
+                                         reviews: reviews, context: sourceContext)
+        let retired = facts.filter { reviews?.decision(for: $0) == .rejected }
+        VStack(alignment: .leading, spacing: 12) {
             if reviewer.isEmpty {
-                Text("Configure seu nome profissional nos ajustes do Solo para confirmar informações.")
+                Text("Configure seu nome profissional nos ajustes do Solo para ajustar o IPS.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             if !unrecordedRetirements.isEmpty {
@@ -100,14 +80,26 @@ struct PatientWikiReviewView: View {
                 Text("Retiradas guardadas só na revisão não orientam a reconstrução do IPS.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if summary.omittedFactCount > 0 {
-                Text("Dados não incluídos no IPS: \(summary.omittedFactCount). Confira os documentos.")
-                    .font(.callout).foregroundStyle(.secondary)
+            allergyBox(board.box("allergies"))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), alignment: .top)], alignment: .leading, spacing: 12) {
+                box(board.box("problems"))
+                box(board.box("medications"))
             }
-            VStack(spacing: 12) {
-                ForEach(PatientIPSSection.allCases) { section in sectionView(section) }
+            others(board)
+            HStack(alignment: .top) {
+                if !retired.isEmpty {
+                    DisclosureGroup("Marcados como errados (\(retired.count))") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(retired) { fact in
+                                Button { issue = nil; editing = .init(section: fact.ipsSection, fact: fact) } label: {
+                                    Text(fact.draft.label).strikethrough().frame(maxWidth: .infinity, alignment: .leading)
+                                }.buttonStyle(.plain).help("Reconsiderar")
+                            }
+                        }.padding(.top, 4)
+                    }.font(.callout).foregroundStyle(.secondary)
+                }
             }
-            if saving { ProgressView("Salvando revisão…").controlSize(.small) }
+            if saving { ProgressView("Salvando…").controlSize(.small) }
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .task(id: reloadID) { await load() }
@@ -150,85 +142,102 @@ struct PatientWikiReviewView: View {
                 }
             }.padding(24).frame(minWidth: 560, idealWidth: 640, minHeight: 420)
         }
-        .sheet(isPresented: $showingExport, onDismiss: { revision += 1 }) {
+        .sheet(isPresented: showingExport, onDismiss: { revision += 1 }) {
             PatientWikiExportView(summary: summary, context: sourceContext, historyContext: historyContext,
                 expectedReviews: expectedData)
         }
-        .alert(pendingCount == 0 ? "Revisão concluída" : "Ainda há itens a revisar", isPresented: $completed) {
-            Button("Voltar ao IPS", role: .cancel) { }
+        .confirmationDialog("Marcar \(wrongLine?.label ?? "") como errado?", isPresented: Binding(
+            get: { wrongLine != nil }, set: { if !$0 { wrongLine = nil } }), titleVisibility: .visible) {
+            Button("Marcar como errado", role: .destructive) {
+                if let line = wrongLine { markWrong(line) }
+                wrongLine = nil
+            }
+            Button("Cancelar", role: .cancel) { wrongLine = nil }
         } message: {
-            Text(pendingCount == 0
-                ? "As decisões estão salvas. Indicações revisadas continuam sendo indicações, não registros de realização."
-                : "\(pendingCount) itens continuam pendentes. As decisões já registradas foram preservadas.")
+            Text("Sai do IPS e vira nota complementar, para a IA não repetir o erro ao refazer o resumo. Pede a autenticação deste Mac.")
         }
     }
 
-    private func sectionView(_ section: PatientIPSSection) -> some View {
-        let all = facts.filter { section.contains($0.draft.kind) }
-        let visible = all.filter { !onlyPending || isPending($0) }
-            .sorted { !$0.isPlanned && $1.isPlanned }
-        let expanded = expandedSections.contains(section)
-        let pending = all.filter(isPending).count
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Button {
-                    if expanded { expandedSections.remove(section) }
-                    else { expandedSections.insert(section) }
-                } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.caption.weight(.semibold)).frame(width: 12, height: 24)
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Label(section.title, systemImage: section.symbol).font(.headline)
-                                Spacer(minLength: 12)
-                                Text(pending > 0 ? "\(pending) a revisar" : all.isEmpty ? "Não informado" : "Sem pendências")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if !expanded {
-                                Text(sectionSummary(visible, section: section, hasFacts: !all.isEmpty))
-                                    .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-                        }
-                    }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel("\(expanded ? "Recolher" : "Expandir") \(section.title)")
-                    .accessibilityValue("\(expanded ? "Expandido" : "Recolhido"), \(pending) itens a revisar")
-                Button { issue = nil; editing = .init(section: section, fact: nil) } label: {
-                    Image(systemName: "plus").frame(width: 24, height: 24)
-                }.buttonStyle(.borderless).disabled(!canReview)
-                    .accessibilityLabel("Adicionar em \(section.title)")
+    // MARK: Boxes
+
+    private func header(_ box: PatientIPSBoard.Box, tint: Color? = nil) -> some View {
+        HStack(spacing: 6) {
+            Label(box.title, systemImage: box.symbol).font(.headline).foregroundStyle(tint ?? .primary)
+            Spacer(minLength: 8)
+            addButton(box)
+        }
+    }
+
+    /// Red only for a real allergy. "Nega alergias" reads as a plain line; nothing recorded is a small
+    /// alert, because not informed is not the same as denied.
+    @ViewBuilder private func allergyBox(_ box: PatientIPSBoard.Box) -> some View {
+        if box.lines.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text("Alergias não informadas").foregroundStyle(.secondary)
+                    .help("Sem registro não significa ausência de alergias.")
+                addButton(box)
+                Spacer()
+            }.font(.callout)
+        } else if !box.lines.contains(where: \.isAllergy) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: box.symbol).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) { ForEach(box.lines) { line in lineView(line) } }
+                addButton(box)
+                Spacer()
             }
-            if expanded {
-                Divider()
-                if visible.isEmpty {
-                    Text(all.isEmpty ? "Não informado" : "Nenhum item a revisar")
-                        .foregroundStyle(.secondary).font(.callout).padding(.vertical, 8)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                header(box, tint: .red)
+                ForEach(box.lines) { line in lineView(line) }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func addButton(_ box: PatientIPSBoard.Box) -> some View {
+        Button { issue = nil; editing = .init(section: PatientIPSBoard.editorSection(box.id), fact: nil) } label: {
+            Image(systemName: "plus").frame(width: 22, height: 22)
+        }.buttonStyle(.borderless).disabled(!canReview)
+            .accessibilityLabel("Incluir em \(box.title)").help("Incluir um item")
+    }
+
+    private func box(_ box: PatientIPSBoard.Box) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header(box)
+            if box.lines.isEmpty { Text("Nenhum registrado").foregroundStyle(.secondary) }
+            ForEach(box.lines) { line in
+                if line.id != box.lines.first?.id { Divider() }
+                lineView(line)
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(.background, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary))
+    }
+
+    /// The folded groups: one chip each, opened one at a time.
+    @ViewBuilder private func others(_ board: PatientIPSBoard) -> some View {
+        let present = PatientIPSBoard.others.map(board.box).filter { !$0.lines.isEmpty }
+        if !present.isEmpty {
+            HStack(spacing: 14) {
+                Text("Também:").foregroundStyle(.secondary)
+                ForEach(present) { other in
+                    Button { openOther = openOther == other.id ? nil : other.id } label: {
+                        Label("\(other.title.lowercased()) \(other.lines.count)", systemImage: other.symbol)
+                    }.buttonStyle(.link)
+                        .accessibilityValue(openOther == other.id ? "Expandido" : "Recolhido")
                 }
-                let groups = PatientIPSFactGroup.make(all, reviews: reviews).filter { group in
-                    !onlyPending || ([group.primary] + group.alternatives).contains(where: isPending)
-                }
-                ForEach(groups) { group in
-                    if group.id != groups.first?.id { Divider() }
-                    factRow(group.primary)
-                    if !group.alternatives.isEmpty {
-                        DisclosureGroup("Outras redações da mesma fonte · \(group.alternatives.filter(isPending).count) a revisar") {
-                            Text("A versão confirmada foi preservada. Confirmar outra redação substitui a anterior.")
-                                .font(.caption).foregroundStyle(.secondary)
-                            ForEach(group.alternatives) { fact in factRow(fact).padding(.top, 8) }
-                        }.font(.callout)
-                    }
-                }
-                if section == .allergies && all.isEmpty {
-                    Text("Sem registro não significa ausência de alergias.").font(.caption).foregroundStyle(.secondary)
-                }
-                if section == .results { PatientWikiCharts(facts: visible) }
-                if section == .immunizations {
+            }.font(.callout)
+        }
+        if let key = openOther, let other = present.first(where: { $0.id == key }) {
+            VStack(alignment: .leading, spacing: 6) {
+                self.box(other)
+                if key == "results" { PatientWikiCharts(facts: other.lines.flatMap(\.members)) }
+                if key == "immunizations" {
                     let reminders = PatientIPSPrevention.reminders(birthDate: sourceContext.patient.record?.birthDate,
-                        accepted: reviews?.accepted(in: sourceContext) ?? [])
+                        accepted: other.lines.filter(\.included).flatMap(\.members))
                     if !reminders.isEmpty {
                         DisclosureGroup("Conferir prevenção por idade") {
                             VStack(alignment: .leading, spacing: 10) {
@@ -245,83 +254,117 @@ struct PatientWikiReviewView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                                 Link(PatientIPSPrevention.version, destination: PatientIPSPrevention.source).font(.caption)
                             }.padding(.top, 6)
-                        }
+                        }.font(.callout)
                     }
                 }
-                if section == .results || section == .immunizations {
-                    Text(section == .results
-                         ? "Rastreamentos: confira histórico, idade e fatores de risco."
-                         : "Confira a carteira e as indicações conforme idade e perfil.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if !expanded && section == .allergies && all.isEmpty {
-                Text("Sem registro não significa ausência de alergias.").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary))
     }
 
-    private func sectionSummary(_ visible: [PatientWikiFact], section: PatientIPSSection, hasFacts: Bool) -> String {
-        guard !visible.isEmpty else { return hasFacts ? "Nenhum item a revisar" : "Sem informações registradas" }
-        let included = PatientIPSFactGroup.make(visible, reviews: reviews).map(\.primary)
-            .filter { reviews?.decision(for: $0) != .rejected }
-        guard !included.isEmpty else { return "Itens retirados · expanda para reconsiderar" }
-        let preview = included.prefix(3).map { fact in
-            if section == .socialHistory {
-                return fact.draft.label + ": " + fact.draft.text.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            }
-            if section == .medications { return fact.draft.label + " · " + fact.ipsDetail }
-            return fact.draft.label + (fact.isPlanned ? " (indicação)" : "")
-        }.joined(separator: "; ")
-        return preview + (included.count > 3 ? " · +\(included.count - 3) itens" : "")
-    }
-
-    private func factRow(_ fact: PatientWikiFact) -> some View {
-        let decision = reviews?.decision(for: fact)
-        let current = fact.matches(sourceContext.entries)
-        let accepted = decision == .accepted && current
-        // Checked means it goes into the next export: a proposal nobody touched goes in, an unchecked one stays out.
-        let included = current && decision != .pending && decision != .rejected
-        return HStack(alignment: .top, spacing: 10) {
-            Button { issue = nil; editing = .init(section: fact.ipsSection, fact: fact) } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(fact.draft.label).font(.body.weight(.semibold))
-                            .strikethrough(decision == .rejected)
-                        if fact.draft.kind == .problem {
-                            Text((fact.draft.ips ?? .init()).courseText).font(.caption).foregroundStyle(.secondary)
-                        }
+    /// One line; clicking it opens the details and the actions below it.
+    private func lineView(_ line: PatientIPSBoard.Line) -> some View {
+        let open = openLine == line.id
+        return VStack(alignment: .leading, spacing: 6) {
+            Button { openLine = open ? nil : line.id } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(line.label).fontWeight(.medium)
+                    if let qualifier = line.qualifier { Text("(\(qualifier))").foregroundStyle(.secondary) }
+                    if !line.detail.isEmpty { Text("· " + line.detail).foregroundStyle(.secondary).lineLimit(1) }
+                    Spacer(minLength: 4)
+                    if !line.included {
+                        Text("fora da exportação").font(.caption).foregroundStyle(.secondary)
+                    } else if line.sourceChanged || line.hasConflict {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                            .help(line.hasConflict ? "Versões divergentes" : "Fonte alterada")
                     }
-                    Text(fact.ipsDetail).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                    if [.procedure, .result, .screening, .immunization].contains(fact.draft.kind) {
-                        Text((fact.draft.ips ?? .init()).eventText).font(.caption.weight(.medium))
-                    }
-                    Text(!current ? "Fonte alterada · revisão pendente" : accepted ? "Confirmado"
-                        : decision == .rejected ? "Retirado · clique para reconsiderar"
-                        : decision == .pending ? "Desmarcado · fica fora da exportação" : "Proposta · entra na exportação")
-                        .font(.caption).foregroundStyle(accepted ? Color.accentColor : .secondary)
-                    if let note = reviews?.latestReview(for: fact)?.note, !note.isEmpty {
-                        Label(note, systemImage: "text.bubble").font(.callout).lineLimit(2)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Revisar \(fact.draft.label)")
-            Button {
-                if decision == .rejected || (fact.isPlanned && !included) {
-                    issue = nil; editing = .init(section: fact.ipsSection, fact: fact)
-                } else {
-                    persist(target: .init(section: fact.ipsSection, fact: fact), draft: fact.draft,
-                        note: reviews?.latestReview(for: fact)?.note ?? "", decision: included ? .pending : .accepted)
                 }
-            } label: {
-                Image(systemName: included ? "checkmark.circle.fill" : fact.isPlanned ? "ellipsis.circle" : "checkmark.circle")
-                    .font(.title3).frame(minWidth: 32, minHeight: 32)
-            }.buttonStyle(.borderless).disabled(!canReview || !current)
-                .accessibilityLabel(included ? "Desmarcar \(fact.draft.label)" : "Marcar \(fact.draft.label)")
-                .help(included ? "Desmarcar: fica fora da exportação"
-                      : fact.isPlanned ? "Avaliar indicação" : "Marcar: entra na exportação")
+                .opacity(line.included ? 1 : 0.55)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel(line.label + (line.detail.isEmpty ? "" : ", " + line.detail))
+                .accessibilityValue(open ? "Expandido" : "Recolhido")
+            if open { lineDetail(line) }
+        }.padding(.vertical, 2)
+    }
+
+    private func lineDetail(_ line: PatientIPSBoard.Line) -> some View {
+        let members = line.members.sorted { $0.draft.date > $1.draft.date }
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(members) { fact in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fact.ipsDetail).font(.callout)
+                    if let entry = sourceContext.entries.first(where: { $0.id == fact.source.id && $0.source == fact.source.path }) {
+                        Text("Fonte: " + entry.title + " · " + entry.displayDate).font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Fonte alterada · confira antes de exportar").font(.caption).foregroundStyle(.orange)
+                    }
+                    if let note = reviews?.latestReview(for: fact)?.note, !note.isEmpty {
+                        Label(note, systemImage: "text.bubble").font(.caption)
+                    }
+                    if line.hasConflict {
+                        Button("Editar esta versão…") { issue = nil; editing = .init(section: fact.ipsSection, fact: fact) }
+                            .buttonStyle(.link).font(.caption).disabled(!canReview)
+                    }
+                }
+            }
+            if line.hasConflict {
+                Text("Há versões divergentes deste item. Edite ou retire a que não vale antes de exportar.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            HStack(spacing: 8) {
+                Button("Editar…") { issue = nil; editing = .init(section: line.primary.ipsSection, fact: line.primary) }
+                Button(line.included ? "Deixar fora" : "Incluir na exportação") { setIncluded(line, !line.included) }
+                    .help(line.included ? "O item continua aqui, mas não entra na próxima exportação." : "O item volta a entrar na próxima exportação.")
+                Button("Está errado…", role: .destructive) { wrongLine = line }
+            }.controlSize(.small).disabled(!canReview)
+        }
+        .padding(.leading, 12).padding(.bottom, 4)
+    }
+
+    private func setIncluded(_ line: PatientIPSBoard.Line, _ included: Bool) {
+        decide(line.members, decision: included ? .accepted : .pending)
+    }
+
+    /// Writes the complementary notes first, with one authentication, then retires every item of the line.
+    private func markWrong(_ line: PatientIPSBoard.Line) {
+        guard canReview else { return }
+        let requests = line.members.filter {
+            ComplementaryNotes.retirementNote(for: $0, in: sourceContext.patient.complementaryNotes) == nil
+        }.map { ComplementaryNotes.retirementRequest(for: $0, context: sourceContext, note: reviews?.latestReview(for: $0)?.note ?? "") }
+        decide(line.members, decision: .rejected, notes: requests)
+    }
+
+    private func decide(_ facts: [PatientWikiFact], decision: PatientWikiReview.Decision,
+                        notes: [ComplementaryNoteRecorder.Request] = []) {
+        guard canReview else { return }
+        saving = true; issue = nil
+        let expected = expectedData, author = reviewer, history = historyContext
+        let summary = summary, context = sourceContext
+        Task { @MainActor in
+            var notesWritten = false
+            do {
+                if !notes.isEmpty {
+                    try await authenticate("Registrar nota complementar no OpenPEP")
+                    try await Task.detached { _ = try ComplementaryNoteRecorder.write(notes, context: history) }.value
+                    notesWritten = true
+                }
+                try await Task.detached {
+                    let access = history.authorizationURL.startAccessingSecurityScopedResource()
+                    defer { if access { history.authorizationURL.stopAccessingSecurityScopedResource() } }
+                    try PatientIPSReviewService.decide(facts, decision: decision, summary: summary, context: context,
+                        historyContext: history, expectedReviews: expected, reviewer: author)
+                }.value
+                openLine = nil; revision += 1
+            } catch {
+                issue = notesWritten
+                    ? "A nota complementar foi registrada, mas o IPS não foi atualizado. Tente de novo; a nota não será repetida. "
+                        + error.localizedDescription
+                    : (error as? PatientAIIssue) == .changed
+                    ? "O IPS ou as fontes mudaram enquanto você ajustava. Confira o item atualizado; o que já estava salvo foi preservado."
+                    : error.localizedDescription
+                await load()
+            }
+            saving = false
         }
     }
 
@@ -525,11 +568,6 @@ struct PatientIPSFactEditor: View {
                                let entry = context.entries.first(where: { $0.id == source.id && $0.source == source.path }) {
                                 Text(entry.title + " · " + entry.displayDate).font(.caption).foregroundStyle(.secondary)
                             }
-                            if let terminology = target.fact?.terminology {
-                                Text("Termo associado: " + terminology.display
-                                     + (terminology.probability.map { " · escolhido por modelo de decisão, probabilidade \(Int(($0 * 100).rounded()))%" } ?? ""))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
                         }
                     }
                 }.formStyle(.grouped)
@@ -541,13 +579,13 @@ struct PatientIPSFactEditor: View {
             } else if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
             HStack {
                 if target.fact != nil {
-                    Button("Retirar proposta", role: .destructive) { onSave(target.fact!.draft, note, .rejected) }
+                    Button("Está errado", role: .destructive) { onSave(target.fact!.draft, note, .rejected) }
                         .disabled(!canSave || saving)
                 }
                 Spacer()
                 Button("Cancelar", action: onCancel).keyboardShortcut(.cancelAction).disabled(saving)
-                Button("Salvar ajuste") { submit(.pending) }.disabled(!canSave || saving || validationMessage != nil)
-                Button(details.eventStatus == "planned" ? "Confirmar avaliação" : "Confirmar") { submit(.accepted) }
+                // Saving keeps the item in the next export; leaving it out is done on the line.
+                Button("Salvar") { submit(.accepted) }
                     .buttonStyle(.borderedProminent).disabled(!canSave || saving || validationMessage != nil)
             }
         }.padding(24).frame(minWidth: 600, idealWidth: 650, minHeight: 620)

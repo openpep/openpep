@@ -98,6 +98,8 @@ struct PatientPageView<Actions: View>: View {
     var onAsk: ((String) -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
     @State private var copiedCPF = false
+    /// The IPS version shown: nil or 0 is the current one, with its editable boxes.
+    @State private var ipsVersion: Int?
     @State private var ipsRefresh = UUID()
     @State private var summaryAvailability: PatientSummaryAvailability?
     @State private var summaryChecked = false
@@ -144,14 +146,7 @@ struct PatientPageView<Actions: View>: View {
                         highlighted: Set(pointedRecords), onAsk: onAsk)
                         .id(context.patientID)
                 case .ips:
-                    // The published version first; the review of AI proposals follows.
-                    PatientIPSCardView(patient: patient, context: context, canWrite: canWrite)
-                        .id(context.patientID)
-                        .padding([.horizontal, .top], 24)
-                    PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
-                                    isEmbedded: true, part: .ips)
-                        .id(context.patientID)
-                        .padding(24)
+                    ipsSection
                 }
             }
             .frame(maxWidth: 1200, alignment: .leading)
@@ -191,6 +186,16 @@ struct PatientPageView<Actions: View>: View {
             .receive(on: RunLoop.main)) { change in
                 if PatientClinicalChange.matches(change, patientURL: patient.url) { ipsRefresh = UUID() }
             }
+    }
+
+    /// The current IPS as editable boxes; an exported version, when picked from the export icon, takes their place.
+    @ViewBuilder private var ipsSection: some View {
+        PatientIPSVersionView(patient: patient, context: context, selectedVersion: $ipsVersion)
+            .id(context.patientID)
+        PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
+                        isEmbedded: true, part: .ips, ipsVersion: $ipsVersion)
+            .id(context.patientID)
+            .padding(24)
     }
 
     @ViewBuilder private func sectionSubtitle(_ item: PatientPageSection) -> some View {

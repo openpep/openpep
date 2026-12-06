@@ -46,8 +46,6 @@ struct PatientIPSCard: Equatable {
         Set(current.map(\.id)).symmetricDifference(publication.items.compactMap(\.itemKey)).count
     }
 
-    static let currentVersionLine = "IPS atual · proposta da wiki, ainda não aprovada · a aprovação acontece ao exportar"
-
     /// The general known-absence concept ("no known allergy"); narrower claims are listed as items.
     private static let knownAbsence = "716186003"
     private static let titles: [(code: String, title: String)] = [
@@ -172,92 +170,170 @@ struct PatientIPSCard: Equatable {
     }
 }
 
-/// The compact IPS card on the patient page. It shows the current wiki proposal, built in memory,
-/// and every stored version read only. Approval happens once, when the professional exports.
-struct PatientIPSCardView: View {
+/// The IPS export as one icon beside "Reconstruir": approving the current IPS, earlier versions,
+/// the wiki export and the terminology credits all live in its menu, out of the reading.
+struct PatientIPSExportMenu: View {
     let patient: PatientSummary
     let context: PatientHistoryContext
     let canWrite: Bool
+    /// 0 or nil is the current IPS; another number opens that exported version, read only.
+    @Binding var selectedVersion: Int?
+    var onExportWiki: () -> Void = {}
     @State private var publications: [PatientIPSPublication] = []
-    @State private var preview: Data?
-    /// 0 is the current proposal; nil follows it, or the latest version when there is none.
-    @State private var selectedVersion: Int?
+    @State private var hasCurrent = false
     @State private var pending = 0
-    @State private var expanded: String?
     @State private var busy = false
     @State private var issue: String?
+    @State private var showingCredits = false
     @State private var refresh = UUID()
     @Environment(\.authenticateDeviceOwner) private var authenticate
 
-    private var showsCurrent: Bool {
-        preview != nil && (selectedVersion == 0 || selectedVersion == nil)
-    }
-
-    private var shown: PatientIPSPublication? {
-        publications.first { $0.version == selectedVersion } ?? publications.last
-    }
-
-    private var patientName: String { patient.record?.fullName ?? patient.displayName }
+    private var reviewer: String { PatientWikiProfessionalIdentity.displayName }
 
     var body: some View {
-        Group {
-            if case let .altered(message) = patient.ips {
-                Label("O IPS publicado tem alteração detectada fora do aplicativo e não é exibido. " + message,
-                      systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else if showsCurrent, let preview {
-                card(PatientIPSCard.make(bundle: preview, versionLine: PatientIPSCard.currentVersionLine,
-                                         isEarlier: false, patientName: patientName, age: patient.age()),
-                     publication: nil)
-            } else if let shown {
-                card(PatientIPSCard.make(shown, isLatest: shown.version == publications.last?.version,
-                                         patientName: patientName, age: patient.age()),
-                     publication: shown)
-            } else if let issue {
-                Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+        Menu {
+            Button("Aprovar e exportar…", systemImage: "checkmark.seal") { approveAndExport() }
+                .disabled(!canWrite || busy || !hasCurrent || reviewer.isEmpty)
+            if let latest = publications.last {
+                Text("Última exportação: versão \(latest.version), \(PatientIPSCard.displayDate(latest.publishedAt))"
+                     + (pending > 0 ? " · " + PatientIPSCard.pendingText(pending) : " · sem mudanças"))
+                Menu("Versões exportadas") {
+                    ForEach(publications.reversed(), id: \.version) { item in
+                        Button("Versão \(item.version) · \(PatientIPSCard.displayDate(item.publishedAt))") {
+                            selectedVersion = item.version
+                        }
+                    }
+                }
             }
+            Divider()
+            Button("Exportar wiki OKF…", action: onExportWiki)
+            Button("Créditos de terminologia…") { showingCredits = true }
+        } label: {
+            if busy { ProgressView().controlSize(.small) } else { Image(systemName: "square.and.arrow.up") }
         }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(reviewer.isEmpty ? "Exportar · configure seu nome profissional nos ajustes do Solo para aprovar"
+              : "Exportar · a aprovação do IPS acontece ao exportar")
         .task(id: (patient.ips.publication?.sha256 ?? "") + refresh.uuidString) { await load() }
         .onReceive(NotificationCenter.default.publisher(for: PatientClinicalChange.notification).receive(on: RunLoop.main)) { change in
             if PatientClinicalChange.matches(change, patientURL: patient.url) { refresh = UUID() }
         }
+        .alert("Exportação do IPS", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+            Button("OK") { issue = nil }
+        } message: { Text(issue ?? "") }
+        .sheet(isPresented: $showingCredits) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Créditos de terminologia").font(.title3.weight(.semibold))
+                PatientIPSCredits()
+                HStack { Spacer(); Button("Fechar") { showingCredits = false }.keyboardShortcut(.cancelAction) }
+            }.padding(24).frame(width: 520)
+        }
     }
 
-    /// `publication` is nil for the current proposal.
-    private func card(_ card: PatientIPSCard, publication: PatientIPSPublication?) -> some View {
+    @MainActor private func load() async {
+        let patient = patient, context = context
+        let result = await Task.detached { () -> ([PatientIPSPublication], Bool, Int) in
+            let access = context.authorizationURL.startAccessingSecurityScopedResource()
+            defer { if access { context.authorizationURL.stopAccessingSecurityScopedResource() } }
+            let publications = PatientIPSInspector().publications(patientURL: patient.url)
+            // Reading only: the current IPS follows the wiki and the sources; nothing is written.
+            let store = PatientWikiStore()
+            guard let saved = try? store.load(for: patient), let summary = saved.summary,
+                  let wiki = try? PatientWikiContext.load(context: context, corrections: saved.corrections?.markdown ?? ""),
+                  let reviews = try? store.loadReviews(for: wiki.patient).0 else { return (publications, false, 0) }
+            let current = reviews.exportable(for: summary, in: wiki)
+            return (publications, true, publications.last.map { PatientIPSCard.changes(current: current, since: $0) } ?? 0)
+        }.value
+        publications = result.0
+        hasCurrent = result.1
+        pending = result.2
+        if let selectedVersion, selectedVersion != 0, !publications.contains(where: { $0.version == selectedVersion }) {
+            self.selectedVersion = nil
+        }
+    }
+
+    /// Chooses the destination first, so cancelling writes nothing; then approves, publishes and copies.
+    private func approveAndExport() {
+        guard let parent = PatientIPSExportFlow.chooseDestination(
+            message: "Aprovar pede a autenticação deste Mac e registra você como responsável pela nova versão do IPS. A assinatura digital ICP-Brasil ainda não está disponível.")
+        else { return }
+        busy = true; issue = nil
+        let context = context, patient = patient, author = reviewer
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                try await authenticate("Aprovar e exportar o IPS no OpenPEP")
+                let publication = try await Task.detached {
+                    try PatientIPSActions.approveCurrent(historyContext: context, author: author)
+                }.value
+                let destination = try PatientIPSExportFlow.copy(publication, patient: patient, context: context, to: parent)
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
+                selectedVersion = nil
+                refresh = UUID()
+            } catch { issue = error.localizedDescription }
+        }
+    }
+}
+
+/// An exported IPS version, read only, shown in place of the editable boxes until the professional
+/// goes back to the current IPS. Also the only place that warns about a version altered on disk.
+struct PatientIPSVersionView: View {
+    let patient: PatientSummary
+    let context: PatientHistoryContext
+    @Binding var selectedVersion: Int?
+    @State private var publications: [PatientIPSPublication] = []
+    @State private var expanded: String?
+    @State private var issue: String?
+
+    private var shown: PatientIPSPublication? {
+        guard let selectedVersion, selectedVersion != 0 else { return nil }
+        return publications.first { $0.version == selectedVersion }
+    }
+
+    private var patientName: String { patient.record?.fullName ?? patient.displayName }
+
+    /// The same icons as the boxes of the current IPS, by section code.
+    private static let symbols = ["11450-4": "heart.text.square", "10160-0": "pills", "30954-2": "testtube.2"]
+
+    var body: some View {
+        Group {
+            if case let .altered(message) = patient.ips {
+                Label("O IPS exportado tem alteração detectada fora do aplicativo e não é exibido. " + message,
+                      systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding([.horizontal, .top], 24)
+            } else if let shown {
+                card(PatientIPSCard.make(shown, isLatest: shown.version == publications.last?.version,
+                                         patientName: patientName, age: patient.age()), publication: shown)
+                    .padding([.horizontal, .top], 24)
+            } else {
+                // Something must exist for `.task` to run: an empty group never loads.
+                Color.clear.frame(height: 0)
+            }
+        }
+        .task(id: (patient.ips.publication?.sha256 ?? "") + String(selectedVersion ?? 0)) {
+            let patient = patient, context = context
+            publications = await Task.detached {
+                let access = context.authorizationURL.startAccessingSecurityScopedResource()
+                defer { if access { context.authorizationURL.stopAccessingSecurityScopedResource() } }
+                return PatientIPSInspector().publications(patientURL: patient.url)
+            }.value
+        }
+    }
+
+    private func card(_ card: PatientIPSCard, publication: PatientIPSPublication) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
+            HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(card.title).font(.title3.weight(.semibold))
                     Text(card.versionLine).font(.callout).foregroundStyle(.secondary)
                     if card.isEarlier {
                         Label("Versão anterior · somente leitura", systemImage: "clock.arrow.circlepath")
                             .font(.caption.weight(.medium)).foregroundStyle(.orange)
                     }
-                    if publication == nil, let latest = publications.last {
-                        Text("Última exportação: versão \(latest.version) em \(PatientIPSCard.displayDate(latest.publishedAt))"
-                             + (pending > 0 ? " · " + PatientIPSCard.pendingText(pending) : " · sem mudanças"))
-                            .font(.caption).foregroundStyle(pending > 0 ? .orange : .secondary)
-                    }
                 }
                 Spacer()
-                if publications.count + (preview == nil ? 0 : 1) > 1 {
-                    Picker("Versão", selection: Binding(get: { showsCurrent ? 0 : shown?.version ?? 0 },
-                                                        set: { selectedVersion = $0 })) {
-                        if preview != nil { Text("Atual · não aprovado").tag(0) }
-                        ForEach(publications.reversed(), id: \.version) { item in
-                            Text("Versão \(item.version) · \(PatientIPSCard.displayDate(item.publishedAt))").tag(item.version)
-                        }
-                    }.fixedSize()
-                }
-                if let publication {
-                    Button("Exportar") { export(publication) }.disabled(busy)
-                } else {
-                    Button("Aprovar e exportar…", systemImage: "checkmark.seal") { approveAndExport() }
-                        .disabled(!canWrite || busy || PatientWikiProfessionalIdentity.displayName.isEmpty)
-                        .help("Confirma o IPS atual como uma nova versão publicada e salva uma cópia onde você escolher.")
-                }
-                if busy { ProgressView().controlSize(.small) }
+                Button("Exportar cópia", systemImage: "square.and.arrow.up") { export(publication) }
+                Button("Voltar ao IPS atual") { selectedVersion = nil }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Label("Alergias", systemImage: "allergens").font(.headline)
@@ -265,11 +341,12 @@ struct PatientIPSCardView: View {
                 ForEach(card.allergies) { line in lineView(line) }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+            .background(card.allergies.isEmpty ? Color.secondary.opacity(0.08) : Color.red.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: 8))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .top)], alignment: .leading, spacing: 14) {
                 ForEach(card.grid) { group in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(group.title).font(.headline)
+                        Label(group.title, systemImage: Self.symbols[group.id] ?? "list.bullet").font(.headline)
                         if group.lines.isEmpty { Text(group.emptyText).foregroundStyle(.secondary) }
                         ForEach(group.lines) { line in lineView(line) }
                     }.frame(maxWidth: .infinity, alignment: .topLeading)
@@ -289,16 +366,6 @@ struct PatientIPSCardView: View {
                 }
             }
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
-            VStack(alignment: .leading, spacing: 4) {
-                if publication == nil {
-                    Text("Aprovar pede a autenticação deste Mac e registra você como responsável pela versão. A assinatura digital ICP-Brasil ainda não está disponível nesta versão.")
-                }
-                DisclosureGroup("Créditos de terminologia") {
-                    Text("This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc.")
-                    Link("Licença LOINC", destination: URL(string: "https://loinc.org/license")!)
-                    Link("UCUM — copyright ©1999–2024 Regenstrief Institute, Inc.; licença e ausência de garantias", destination: URL(string: "https://ucum.org/license")!)
-                }
-            }.font(.caption).foregroundStyle(.secondary)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 10))
@@ -312,79 +379,41 @@ struct PatientIPSCardView: View {
         }.font(.callout).textSelection(.enabled)
     }
 
-    @MainActor private func load() async {
-        let patient = patient, context = context
-        let result = await Task.detached { () -> ([PatientIPSPublication], Data?, Int, String?) in
-            let access = context.authorizationURL.startAccessingSecurityScopedResource()
-            defer { if access { context.authorizationURL.stopAccessingSecurityScopedResource() } }
-            let publications = PatientIPSInspector().publications(patientURL: patient.url)
-            // Reading only: the proposal is rebuilt from the wiki and the sources; nothing is written.
-            let current = Result { () throws -> (Data, Int)? in
-                let store = PatientWikiStore()
-                let saved = try store.load(for: patient)
-                guard let summary = saved.summary else { return nil }
-                let wiki = try PatientWikiContext.load(context: context, corrections: saved.corrections?.markdown ?? "")
-                let reviews = try store.loadReviews(for: wiki.patient).0
-                let data = try PatientWikiExport.ipsPreview(context: wiki, reviews: reviews, summary: summary)
-                guard let latest = publications.last else { return (data, 0) }
-                return (data, PatientIPSCard.changes(current: reviews.exportable(for: summary, in: wiki), since: latest))
-            }
-            switch current {
-            case let .success(value): return (publications, value?.0, value?.1 ?? 0, nil)
-            case let .failure(error):
-                return (publications, nil, 0, "Não foi possível montar o IPS atual a partir da wiki. " + error.localizedDescription)
-            }
-        }.value
-        publications = result.0
-        preview = result.1
-        pending = result.2
-        if let message = result.3 { issue = message }
-        if let selectedVersion, selectedVersion != 0, !publications.contains(where: { $0.version == selectedVersion }) {
-            self.selectedVersion = nil
-        }
-    }
-
-    /// Chooses the destination first, so cancelling writes nothing; then approves, publishes and copies.
-    private func approveAndExport() {
-        guard let parent = chooseDestination() else { return }
-        busy = true; issue = nil
-        let context = context, author = PatientWikiProfessionalIdentity.displayName
-        Task { @MainActor in
-            defer { busy = false }
-            do {
-                try await authenticate("Aprovar e exportar o IPS no OpenPEP")
-                let publication = try await Task.detached {
-                    try PatientIPSActions.approveCurrent(historyContext: context, author: author)
-                }.value
-                let destination = try copy(publication, to: parent)
-                NSWorkspace.shared.activateFileViewerSelecting([destination])
-                selectedVersion = nil
-                issue = "IPS aprovado e exportado: versão \(publication.version)."
-                refresh = UUID()
-            } catch { issue = error.localizedDescription }
-        }
-    }
-
     private func export(_ publication: PatientIPSPublication) {
-        guard let parent = chooseDestination() else { return }
+        guard let parent = PatientIPSExportFlow.chooseDestination(message: nil) else { return }
         do {
-            let destination = try copy(publication, to: parent)
+            let destination = try PatientIPSExportFlow.copy(publication, patient: patient, context: context, to: parent)
             NSWorkspace.shared.activateFileViewerSelecting([destination])
-            issue = "Versão \(publication.version) exportada."
+            issue = nil
         } catch { issue = error.localizedDescription }
     }
+}
 
-    private func chooseDestination() -> URL? {
+/// The LOINC and UCUM notices the exported IPS requires; shown on request, not in the reading.
+struct PatientIPSCredits: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc.")
+            Link("Licença LOINC", destination: URL(string: "https://loinc.org/license")!)
+            Link("UCUM — copyright ©1999–2024 Regenstrief Institute, Inc.; licença e ausência de garantias", destination: URL(string: "https://ucum.org/license")!)
+        }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+    }
+}
+
+enum PatientIPSExportFlow {
+    @MainActor static func chooseDestination(message: String?) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "Escolher destino"
+        panel.prompt = message == nil ? "Exportar aqui" : "Aprovar e exportar aqui"
+        if let message { panel.message = message }
         guard panel.runModal() == .OK else { return nil }
         return panel.url
     }
 
-    private func copy(_ publication: PatientIPSPublication, to parent: URL) throws -> URL {
+    static func copy(_ publication: PatientIPSPublication, patient: PatientSummary, context: PatientHistoryContext,
+                     to parent: URL) throws -> URL {
         let parentAccess = parent.startAccessingSecurityScopedResource()
         let vaultAccess = context.authorizationURL.startAccessingSecurityScopedResource()
         defer {

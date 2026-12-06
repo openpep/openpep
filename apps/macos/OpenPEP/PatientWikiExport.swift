@@ -171,11 +171,10 @@ struct PatientWikiExport {
             // A blank line only ever separates items in a section narrative.
             let text = factDescription(fact, note: review.note)
                 .replacingOccurrences(of: "\n(?:[ \t\r]*\n)+", with: "\n", options: .regularExpression)
-            let section: String
+            let section = ipsSectionKey(draft)
             var resource: [String: Any] = ["subject": ref(patientURL), "text": narrative(text)]
             switch draft.kind {
             case .problem:
-                section = draft.clinicalStatus == "resolved" ? "past" : "problems"
                 resource["resourceType"] = "Condition"
                 resource["meta"] = profile("Condition-uv-ips")
                 resource["code"] = clinicalCode(fact)
@@ -189,7 +188,6 @@ struct PatientWikiExport {
                 if !draft.date.isEmpty { resource["recordedDate"] = draft.date }
                 resource["note"] = [["text": draft.text]]
             case .allergy:
-                section = "allergies"
                 resource["resourceType"] = "AllergyIntolerance"
                 resource["meta"] = profile("AllergyIntolerance-uv-ips")
                 resource.removeValue(forKey: "subject")
@@ -202,7 +200,6 @@ struct PatientWikiExport {
                 }
                 resource["note"] = [["text": draft.text]]
             case .medication:
-                section = "medications"
                 let prescribed = draft.medicationUse == "prescribed"
                 resource["resourceType"] = prescribed ? "MedicationRequest" : "MedicationStatement"
                 resource["meta"] = profile(prescribed ? "MedicationRequest-uv-ips" : "MedicationStatement-uv-ips")
@@ -215,7 +212,6 @@ struct PatientWikiExport {
                 let dosage = [draft.dosage, draft.ips?.frequency ?? "", draft.ips?.route ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !dosage.isEmpty { resource[prescribed ? "dosageInstruction" : "dosage"] = [["text": dosage]] }
             case .measurement:
-                section = draft.measurement == "weight" ? "vitals" : "results"
                 resource["resourceType"] = "Observation"
                 resource["meta"] = draft.measurement == "weight"
                     ? ["profile": ["http://hl7.org/fhir/StructureDefinition/bodyweight|4.0.1"]]
@@ -233,7 +229,6 @@ struct PatientWikiExport {
                 resource["performer"] = [["extension": absent, "display": "Executor não informado"]]
                 if !draft.method.isEmpty { resource["method"] = ["text": draft.method] }
             case .socialHistory:
-                section = "social"
                 resource["resourceType"] = "Observation"
                 resource["status"] = "unknown"
                 resource["performer"] = [["extension": absent, "display": "Executor não informado"]]
@@ -254,7 +249,7 @@ struct PatientWikiExport {
             case .procedure, .result, .screening, .immunization:
                 // Narrative preserves performed/unknown/planned states; a structured event
                 // mapping needs its own profile increment. The coding stays in validations.ndjson.
-                section = draft.kind == .procedure ? "procedures" : draft.kind == .immunization ? "immunizations" : "results"
+                break
             }
             for note in groupReviews.compactMap(\.note) where !note.isEmpty {
                 var notes = resource["note"] as? [[String: String]] ?? []
@@ -318,6 +313,21 @@ struct PatientWikiExport {
     /// Accepted facts of one subject become one IPS entry: the same kind and normalized label.
     /// Observations and events (measurements, social history, results, screenings, procedures,
     /// immunizations) stay separate when their dates differ.
+    /// The IPS section (a key of `ipsSections`) an item goes to. The export and the IPS shown on
+    /// the patient page both use it, so an item never sits in one box on screen and another on file.
+    static func ipsSectionKey(_ draft: PatientWikiFactDraft) -> String {
+        switch draft.kind {
+        case .problem: draft.clinicalStatus == "resolved" ? "past" : "problems"
+        case .allergy: "allergies"
+        case .medication: "medications"
+        case .measurement: draft.measurement == "weight" ? "vitals" : "results"
+        case .socialHistory: "social"
+        case .procedure: "procedures"
+        case .immunization: "immunizations"
+        case .result, .screening: "results"
+        }
+    }
+
     static func ipsEntryKey(_ fact: PatientWikiFact) -> String {
         let draft = fact.draft
         let subject = draft.kind.rawValue + "|" + PatientSearch.normalize(draft.label)

@@ -216,6 +216,36 @@ enum PatientIPSReviewService {
         }
     }
 
+    /// One decision for every item behind a line of the IPS, in one write: leaving it out of the
+    /// export (`.pending`), putting it back (`.accepted`) or retiring it (`.rejected`, after its
+    /// complementary notes are written). Nothing about the items themselves changes.
+    static func decide(_ facts: [PatientWikiFact], decision: PatientWikiReview.Decision,
+                       summary: PatientWikiSummary, context: PatientWikiContext,
+                       historyContext: PatientHistoryContext, expectedReviews: Data?, reviewer: String) throws {
+        let store = PatientWikiStore()
+        let (reviews, bytes) = try store.loadReviews(for: context.patient)
+        let available = reviews.candidates(for: summary, in: context) + reviews.outdatedAccepted(in: context)
+        guard !facts.isEmpty, bytes == expectedReviews, context.writingAllowed, !context.patient.isArchived,
+              summary.allowsReview(in: context), facts.allSatisfy(available.contains),
+              !reviewer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              decision == .rejected || facts.allSatisfy({ $0.matches(context.entries) }) else {
+            throw PatientAIIssue.changed
+        }
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let records = facts.map { fact in
+            PatientWikiReview(fact: fact, decision: decision, reviewer: reviewer, reviewedAt: stamp,
+                              note: reviews.latestReview(for: fact)?.note)
+        }
+        try store.saveReviews(records, for: context.patient, expectedData: bytes) {
+            let saved = try store.load(for: context.patient)
+            let current = try PatientWikiContext.load(context: historyContext, corrections: saved.corrections?.markdown ?? "")
+            guard current.patient.patientID == context.patient.patientID, current.writingAllowed,
+                  !current.patient.isArchived, summary.allowsReview(in: current),
+                  saved.summary?.persistedData == summary.persistedData,
+                  decision == .rejected || facts.allSatisfy({ $0.matches(current.entries) }) else { throw PatientAIIssue.changed }
+        }
+    }
+
     static func save(original: PatientWikiFact, edited: PatientWikiFact? = nil,
                      decision: PatientWikiReview.Decision, note: String,
                      summary: PatientWikiSummary, context: PatientWikiContext,

@@ -234,7 +234,7 @@ struct PatientIPSTests {
         #expect(PatientIPSPrevention.reminders(birthDate: "1960-01-01", accepted: [vaccine], on: date)[1].referenceDate == nil)
     }
 
-    @MainActor @Test("native IPS stacks seven cards and expands long lists independently without changing reviews")
+    @MainActor @Test("native IPS shows lean boxes, opens one line at a time and changes no review by looking")
     func nativePreview() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "openpep-ips-preview-" + UUID().uuidString)
         let directory = root.appending(path: patientID)
@@ -293,22 +293,25 @@ struct PatientIPSTests {
             }
         }
         let initialText = try renderedText().compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-        for section in PatientIPSSection.allCases {
-            #expect(initialText.localizedStandardContains(section.title))
+        // Three boxes, one line per medication, the other groups folded, and no code on screen.
+        for title in ["Alergias", "Problemas", "Medicamentos", "Também"] {
+            #expect(initialText.localizedStandardContains(title))
         }
-        let medicationTitle = PatientIPSSection.medications.title
-        try pressCard(medicationTitle)
+        #expect(initialText.localizedStandardContains("Medicamento sintético 4"))
+        #expect(!initialText.contains("SNOMED") && !initialText.contains("LOINC") && !initialText.contains("A revisar"))
+        let medication = "Medicamento sintético 4"
+        try pressCard(medication)
         try await Task.sleep(for: .milliseconds(200))
         hosting.frame.size.height = hosting.fittingSize.height
         hosting.layoutSubtreeIfNeeded()
-        #expect(hosting.fittingSize.height > collapsedHeight + 300)
-        #expect(try renderedText().contains { $0.topCandidates(1).first?.string.contains("Em acompanhamento") == true })
-        try pressCard(medicationTitle)
+        #expect(hosting.fittingSize.height > collapsedHeight + 40)
+        #expect(try renderedText().contains { $0.topCandidates(1).first?.string.contains("Deixar fora") == true })
+        try pressCard(medication)
         try await Task.sleep(for: .milliseconds(200))
         hosting.frame.size.height = hosting.fittingSize.height
         hosting.layoutSubtreeIfNeeded()
         #expect(abs(hosting.fittingSize.height - collapsedHeight) < 2)
-        try pressCard(medicationTitle)
+        try pressCard(medication)
         try await Task.sleep(for: .milliseconds(200))
         hosting.frame.size.height = hosting.fittingSize.height
         hosting.layoutSubtreeIfNeeded()
@@ -320,7 +323,7 @@ struct PatientIPSTests {
         let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(png.count > 10_000 && bitmap.pixelsHigh > 1200)
+        #expect(png.count > 10_000 && bitmap.pixelsHigh > 300)
         try png.write(to: URL(fileURLWithPath: "/tmp/openpep-ips-native.png"))
     }
 
@@ -346,7 +349,7 @@ struct PatientIPSTests {
         let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
         #expect(text.contains("Preencha o nome"))
         #expect(text.contains("Consultar documento selecionado"))
-        #expect(text.contains("Confirmar") && text.contains("Cancelar"))
+        #expect(text.contains("Salvar") && text.contains("Cancelar"))
         #expect(!text.contains("wiki/review.json"))
         try #require(bitmap.representation(using: .png, properties: [:]))
             .write(to: URL(fileURLWithPath: "/tmp/openpep-ips-editor-fix.png"))

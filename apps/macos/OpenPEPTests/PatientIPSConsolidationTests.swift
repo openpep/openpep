@@ -24,6 +24,28 @@ struct PatientIPSConsolidationTests {
         #expect(key(fact(.socialHistory, "Sono", date: "2026-09-01")) != key(fact(.socialHistory, "Sono", date: "2026-10-01")))
     }
 
+    @Test("only a real allergy turns the box red: a denial or a refuted allergy does not")
+    func allergyAbsence() {
+        func fact(_ label: String, kind: PatientWikiFactKind = .allergy, certainty: String = "unknown",
+                  code: String? = nil) -> PatientWikiFact {
+            var draft = PatientWikiFactDraft(kind: kind, label: label, text: "Texto", source: "enc", quote: "Texto")
+            draft.certainty = certainty
+            return PatientWikiFact(patientID: "pt_0198f700-0000-7000-8000-000000000091", draft: draft,
+                source: PatientWikiSource(id: "enc", path: "content/notes/final/x.md", sha256: String(repeating: "a", count: 64)),
+                terminology: code.map { PatientIPSCoding(system: "http://snomed.info/sct", version: "v", code: $0,
+                                                         display: "No known allergy", mapping: "exact") })
+        }
+        #expect(PatientIPSBoard.statesAbsence(fact("Nega alergias")))
+        #expect(PatientIPSBoard.statesAbsence(fact("Nenhuma alergia conhecida")))
+        #expect(PatientIPSBoard.statesAbsence(fact("Alergias", code: "716186003")))
+        #expect(!PatientIPSBoard.statesAbsence(fact("Amendoim")))
+        #expect(PatientIPSBoard.statesAbsence(fact("Nega alergias", certainty: "refuted")))
+        #expect(!PatientIPSBoard.statesAbsence(fact("Nega alergias", kind: .problem)))
+        #expect(PatientIPSBoard.isAllergy(fact("Amendoim")) && PatientIPSBoard.isAllergy(fact("Dipirona", certainty: "suspected")))
+        #expect(!PatientIPSBoard.isAllergy(fact("Nega alergias")) && !PatientIPSBoard.isAllergy(fact("Alergias", code: "716186003")))
+        #expect(!PatientIPSBoard.isAllergy(fact("Alergia a dipirona", certainty: "refuted")))
+    }
+
     @Test("the demo IPS shows one entry per subject, from the latest fact, with every fact's evidence")
     func demoPublication() throws {
         let parent = FileManager.default.temporaryDirectory.appending(path: "openpep-ips-consolidation-\(UUID().uuidString)")
