@@ -40,9 +40,9 @@ struct AssistantToolRun: Equatable, Sendable {
         var parts = ["\(calls.count) \(calls.count == 1 ? "leitura" : "leituras") em \(rounds) \(rounds == 1 ? "rodada" : "rodadas")",
                      "\(patients) \(patients == 1 ? "paciente lido" : "pacientes lidos")",
                      "\(sources) \(sources == 1 ? "fonte lida" : "fontes lidas")"]
-        if pages > 0 { parts.append("\(pages) \(pages == 1 ? "página" : "páginas") da wiki") }
+        if pages > 0 { parts.append("\(pages) \(pages == 1 ? "página" : "páginas") de resumo") }
         if !reads.conceptPages.isEmpty {
-            parts.append("\(reads.conceptPages.count) \(reads.conceptPages.count == 1 ? "conceito" : "conceitos")")
+            parts.append("\(reads.conceptPages.count) \(reads.conceptPages.count == 1 ? "condição" : "condições")")
         }
         if historyTurns > 0 { parts.append("\(historyTurns) \(historyTurns == 1 ? "turno anterior" : "turnos anteriores")") }
         if refusedCalls > 0 { parts.append("\(refusedCalls) \(refusedCalls == 1 ? "chamada recusada" : "chamadas recusadas")") }

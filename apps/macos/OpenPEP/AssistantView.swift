@@ -259,7 +259,7 @@ struct AssistantView: View {
                 }
                 Spacer()
                 if let readWiki, contextLabel != nil, !voice.isActive {
-                    Button("Wiki e IPS", systemImage: "book") {
+                    Button("Resumo e IPS", systemImage: "book") {
                         session.readWiki(using: readWiki, context: .init(patientID: contextPatientID, patientName: contextLabel))
                     }
                     .controlSize(.small)

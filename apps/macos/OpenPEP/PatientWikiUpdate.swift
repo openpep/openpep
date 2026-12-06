@@ -120,7 +120,7 @@ struct PatientWikiUpdater: Sendable {
         guard captured.writingAllowed, !captured.patient.isArchived else { throw PatientAIIssue.changed }
         guard !captured.entries.isEmpty else { throw PatientAIIssue.noSources }
         if let issue = state.snapshot.summaryIssue ?? state.snapshot.correctionsIssue {
-            throw PatientWikiUpdateFailure(message: "A wiki atual não pôde ser lida e não foi substituída. " + issue,
+            throw PatientWikiUpdateFailure(message: "O resumo atual não pôde ser lido e não foi substituído. " + issue,
                                            conflict: false)
         }
         switch decision {
@@ -328,7 +328,7 @@ struct PatientWikiUpdater: Sendable {
         } else {
             text = omitted > 0 ? "IPS atualizado. Dados não incluídos no IPS: \(omitted). Confira as fontes." : "IPS atualizado."
         }
-        if lint > 0 { text += " A conferência da wiki encontrou \(lint) \(lint == 1 ? "aviso" : "avisos")." }
+        if lint > 0 { text += " A conferência do resumo encontrou \(lint) \(lint == 1 ? "aviso" : "avisos")." }
         return text
     }
 

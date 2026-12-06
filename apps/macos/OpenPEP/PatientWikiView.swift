@@ -4,6 +4,14 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// Which part of the generation a screen shows: on the patient page the full summary and the IPS
+/// are separate tabs of the same job; elsewhere one view shows both.
+enum PatientWikiPart: Sendable {
+    case all
+    case summary
+    case ips
+}
+
 struct PatientWikiView: View {
     typealias TextRequester = @MainActor @Sendable (
         _ input: String,
@@ -16,6 +24,7 @@ struct PatientWikiView: View {
     let canWrite: Bool
     var automaticallyUpdates = true
     var isEmbedded = false
+    var part: PatientWikiPart = .all
     var textRequester: TextRequester? = nil
     /// The wiki page to open first, as when following a concept page to this patient.
     var initialPage: String? = nil
@@ -45,7 +54,9 @@ struct PatientWikiView: View {
     private var jobs: PatientWikiJobs { injectedJobs ?? .shared }
     private var job: PatientWikiJobs.Status { jobs.status(for: patient.url) }
     private var busy: Bool { job.phase != .idle }
-    private var jobLabel: String { job.phase == .queued ? "Na fila para atualizar…" : "Gerando IPS…" }
+    private var jobLabel: String { job.phase == .queued ? "Na fila para atualizar…" : "Atualizando resumo e IPS…" }
+    private var showsSummary: Bool { part != .ips }
+    private var showsIPS: Bool { part != .summary }
 
     init(
         patient: PatientSummary,
@@ -53,12 +64,14 @@ struct PatientWikiView: View {
         canWrite: Bool,
         automaticallyUpdates: Bool = true,
         isEmbedded: Bool = false,
+        part: PatientWikiPart = .all,
         textRequester: TextRequester? = nil,
         initialPage: String? = nil,
         concepts: [VaultConceptLink] = [],
         onOpenConcept: ((String) -> Void)? = nil
     ) {
         self.isEmbedded = isEmbedded
+        self.part = part
         self.patient = patient
         self.context = context
         self.canWrite = canWrite
@@ -111,32 +124,50 @@ struct PatientWikiView: View {
                         Text("O resumo aguarda atualização para as instruções atuais.").font(.callout)
                     }
 
+                } else if saved == nil && issue == nil {
+                    // Still reading the folder: no "not written yet" before knowing.
+                    ProgressView().controlSize(.small)
+                } else if part == .summary {
+                    Text("O resumo completo aparece aqui depois da primeira atualização: um assunto por problema, medicamento, alergia ou procedimento, com as fontes citadas.")
+                        .foregroundStyle(.secondary)
                 } else {
                     Text("Problemas, medicamentos, procedimentos, alergias, exames, imunizações e estilo de vida aparecerão aqui para sua revisão.")
                         .foregroundStyle(.secondary)
                 }
-                if let summary = saved?.summary, let sources {
+                if showsIPS, let summary = saved?.summary, let sources {
                     PatientWikiReviewView(summary: summary, sourceContext: sources,
                         historyContext: context, canWrite: canWrite && !invalidated && sources.writingAllowed
                             && !sources.patient.isArchived && job.phase != .running,
                         onEditingChange: { editingIPS = $0 })
                 }
-                if let summary = saved?.summary {
+                if showsSummary, let summary = saved?.summary {
                     if let pages = saved?.pages {
-                        DisclosureGroup("Wiki e fontes", isExpanded: $showsPages) {
+                        if part == .summary {
                             PatientWikiPagesView(pages: pages, sourceEntries: sourceEntries(for: summary),
                                 findings: lint, onOpenSource: { sourcePreview = $0 }, initialPage: initialPage,
                                 concepts: concepts, onOpenConcept: onOpenConcept)
+                        } else {
+                            DisclosureGroup("Resumo completo e fontes", isExpanded: $showsPages) {
+                                PatientWikiPagesView(pages: pages, sourceEntries: sourceEntries(for: summary),
+                                    findings: lint, onOpenSource: { sourcePreview = $0 }, initialPage: initialPage,
+                                    concepts: concepts, onOpenConcept: onOpenConcept)
+                            }
                         }
                     } else {
                         if let pagesIssue = saved?.pagesIssue { Text(pagesIssue).foregroundStyle(.secondary) }
-                        DisclosureGroup("Narrativa e fontes") {
+                        if part == .summary {
+                            // A summary written before the pages: its single narrative, open.
                             PatientWikiSummaryView(summary: summary, sourceEntries: sourceEntries(for: summary),
                                 onOpenSource: { sourcePreview = $0 })
+                        } else {
+                            DisclosureGroup("Narrativa e fontes") {
+                                PatientWikiSummaryView(summary: summary, sourceEntries: sourceEntries(for: summary),
+                                    onOpenSource: { sourcePreview = $0 })
+                            }
                         }
                     }
                 }
-                if saved?.summary?.exclusions != nil {
+                if showsSummary, saved?.summary?.exclusions != nil {
                     Button(showingCoverage ? "Ocultar cobertura das fontes" : "Conferir cobertura das fontes",
                            systemImage: showingCoverage ? "chevron.up" : "doc.text.magnifyingglass") { showingCoverage.toggle() }
                         .accessibilityValue(showingCoverage ? "Expandido" : "Recolhido")
@@ -149,7 +180,12 @@ struct PatientWikiView: View {
                         }
                     }
                 }
-                DisclosureGroup("Notas complementares do médico") { complementaryNotesSection }
+                if part == .ips {
+                    Text("Para corrigir, registre uma nota complementar em Resumo completo: ela vale para o resumo e para o IPS.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    DisclosureGroup("Notas complementares do médico") { complementaryNotesSection }
+                }
             }
             .task(id: patient.url.path + refreshID.uuidString) {
             do {
@@ -209,7 +245,7 @@ struct PatientWikiView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 if let summary = saved?.summary {
-                    Label("IPS por IA · \(Self.displayDate(summary.generatedAt))", systemImage: "sparkles")
+                    Label("\(part == .ips ? "IPS" : "Resumo") por IA · \(Self.displayDate(summary.generatedAt))", systemImage: "sparkles")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -220,8 +256,9 @@ struct PatientWikiView: View {
                     ProgressView("Conferindo fontes locais…").controlSize(.small)
                 }
                 if invalidated && !loading && !busy { Button("Verificar fontes", action: retryLoad) }
-                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise") { generate(.update) }
+                Button(saved?.summary == nil ? "Gerar resumo e IPS" : "Atualizar resumo e IPS", systemImage: "arrow.clockwise") { generate(.update) }
                     .disabled(!canGenerateIPS)
+                    .help("Uma atualização reescreve o resumo completo e as propostas do IPS a partir das fontes.")
                 if saved?.summary != nil {
                     Button("Reconstruir") { generate(.rebuild) }.disabled(!canGenerateIPS)
                 }
@@ -233,7 +270,7 @@ struct PatientWikiView: View {
     private var generationControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Button(saved?.summary == nil ? "Gerar IPS" : "Atualizar IPS", systemImage: "arrow.clockwise") { generate(.update) }
+                Button(saved?.summary == nil ? "Gerar resumo e IPS" : "Atualizar resumo e IPS", systemImage: "arrow.clockwise") { generate(.update) }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canGenerateIPS)
                 if saved?.summary != nil {
@@ -257,7 +294,7 @@ struct PatientWikiView: View {
 
     @ViewBuilder private var complementaryNotesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Corrija a wiki e o IPS por nota complementar: ela fica no prontuário, prevalece sobre a IA e é seguida em toda reconstrução.")
+            Text("Corrija o resumo e o IPS por nota complementar: ela fica no prontuário, prevalece sobre a IA e é seguida em toda reconstrução.")
                 .font(.caption).foregroundStyle(.secondary)
             if !corrections.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -314,7 +351,7 @@ struct PatientWikiView: View {
                             + error.localizedDescription
                     }
                 } else {
-                    issue = "Nota complementar registrada. A próxima atualização do IPS a seguirá."
+                    issue = "Nota complementar registrada. A próxima atualização do resumo e do IPS a seguirá."
                 }
                 invalidate()
             } catch {
@@ -377,7 +414,7 @@ struct PatientWikiView: View {
                 return (saved, sources, findings)
             }.value
             try Task.checkCancellation()
-            if saved?.summary?.persistedData != result.summary?.persistedData
+            if saved == nil || saved?.summary?.persistedData != result.summary?.persistedData
                 || saved?.corrections?.persistedData != result.corrections?.persistedData
                 || saved?.summaryIssue != result.summaryIssue || saved?.correctionsIssue != result.correctionsIssue
                 || saved?.pages != result.pages || saved?.pagesIssue != result.pagesIssue {

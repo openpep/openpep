@@ -19,7 +19,7 @@ struct PatientWikiLifecycleRuntimeTests {
         let hosted = try makeHostingView(fixture: fixture, requester: requester)
         defer { hosted.window.contentView = nil; hosted.window.orderOut(nil) }
 
-        try await pressButton(named: "Atualizar IPS", in: hosted)
+        try await pressButton(named: "Atualizar resumo e IPS", in: hosted)
 
         var generated: PatientWikiSummary?
         for _ in 0..<100 {
@@ -49,7 +49,7 @@ struct PatientWikiLifecycleRuntimeTests {
         let hosted = try makeHostingView(fixture: fixture, requester: requester)
         defer { hosted.window.contentView = nil; hosted.window.orderOut(nil) }
 
-        try await pressButton(named: "Atualizar IPS", in: hosted)
+        try await pressButton(named: "Atualizar resumo e IPS", in: hosted)
         var generated: PatientWikiSummary?
         for _ in 0..<150 {
             generated = try PatientWikiStore().load(for: fixture.patient).summary
@@ -83,7 +83,7 @@ struct PatientWikiLifecycleRuntimeTests {
         let hosted = try makeHostingView(fixture: fixture, requester: requester)
         defer { hosted.window.contentView = nil; hosted.window.orderOut(nil) }
 
-        try await pressButton(named: "Atualizar IPS", in: hosted)
+        try await pressButton(named: "Atualizar resumo e IPS", in: hosted)
 
         for _ in 0..<100 {
             if await requester.calls() == 1 {
@@ -108,7 +108,7 @@ struct PatientWikiLifecycleRuntimeTests {
         let hosted = try makeHostingView(fixture: fixture, requester: requester)
         defer { hosted.window.contentView = nil; hosted.window.orderOut(nil) }
 
-        try await pressButton(named: "Atualizar IPS", in: hosted)
+        try await pressButton(named: "Atualizar resumo e IPS", in: hosted)
         for _ in 0..<150 where await requester.calls() == 0 {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -180,7 +180,7 @@ struct PatientWikiLifecycleRuntimeTests {
         let hosted = try makeHostingView(fixture: fixture, requester: requester)
         defer { hosted.window.contentView = nil; hosted.window.orderOut(nil) }
 
-        try await pressButton(named: "Atualizar IPS", in: hosted)
+        try await pressButton(named: "Atualizar resumo e IPS", in: hosted)
         for _ in 0..<150 where await requester.calls() == 0 {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -200,7 +200,7 @@ struct PatientWikiLifecycleRuntimeTests {
         let hosted = try makeHostingView(fixture: fixture, requester: requester)
         defer { hosted.window.contentView = nil; hosted.window.orderOut(nil) }
 
-        try await pressButton(named: "Atualizar IPS", in: hosted)
+        try await pressButton(named: "Atualizar resumo e IPS", in: hosted)
         for _ in 0..<150 where await requester.calls() == 0 {
             try await Task.sleep(for: .milliseconds(20))
         }

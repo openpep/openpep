@@ -242,7 +242,14 @@ struct PatientWikiSourceText: NSViewRepresentable {
               let layout = view.layoutManager else { return nil }
         container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
-        return CGSize(width: width, height: ceil(layout.usedRect(for: container).height))
+        let height = ceil(layout.usedRect(for: container).height)
+        // Stacks probe several widths. When the final frame equals the current one, AppKit does
+        // not resize the container again, so the text would wrap at the last probe's width and
+        // overlap the next block. Put the container back at the view's own width.
+        if view.bounds.width > 0 {
+            container.containerSize = NSSize(width: view.bounds.width, height: .greatestFiniteMagnitude)
+        }
+        return CGSize(width: width, height: height)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {

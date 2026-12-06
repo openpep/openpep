@@ -21,6 +21,7 @@ struct PatientPagePointer: Equatable, Sendable {
 }
 
 enum PatientPageSection: String, CaseIterable, Identifiable, Sendable {
+    case summary
     case records
     case ips
 
@@ -28,6 +29,7 @@ enum PatientPageSection: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
+        case .summary: "Resumo completo"
         case .records: "Consultas e documentos"
         case .ips: "IPS · resumo internacional"
         }
@@ -35,14 +37,52 @@ enum PatientPageSection: String, CaseIterable, Identifiable, Sendable {
 
     var icon: String {
         switch self {
+        case .summary: "book"
         case .records: "clock.arrow.circlepath"
         case .ips: "cross.case"
         }
     }
 }
 
-/// One page per patient: identification and actions on top, then the records and the IPS,
-/// opened in place. It replaces the separate history and wiki sheets.
+/// What the patient page knows of the full summary before opening it.
+struct PatientSummaryAvailability: Equatable, Sendable {
+    /// Subject pages besides the overview and the index; zero for a single-page summary.
+    let subjects: Int
+    let notes: Int
+
+    /// Whether a full summary was ever written, as pages or as the older single narrative.
+    static func load(patient: PatientSummary, context: PatientHistoryContext) -> Self? {
+        let granted = context.authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
+        guard let saved = try? PatientWikiStore().load(for: patient), saved.summary != nil else { return nil }
+        let subjects = saved.pages?.filter { $0.path != PatientWikiPagePath.index && $0.path != PatientWikiPagePath.summary }.count ?? 0
+        return Self(subjects: subjects, notes: patient.complementaryNotes.count)
+    }
+
+    /// A cheap check for the tab to open: summary.md exists, whatever its state.
+    static func exists(patient: PatientSummary, authorizationURL: URL) -> Bool {
+        let granted = authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { authorizationURL.stopAccessingSecurityScopedResource() } }
+        let url = patient.url.appending(path: "wiki", directoryHint: .isDirectory)
+            .appending(path: PatientWikiPagePath.summary, directoryHint: .notDirectory)
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    var subtitle: String {
+        var parts = [subjects == 0 ? "Narrativa e fontes" : "\(subjects) \(subjects == 1 ? "assunto" : "assuntos")"]
+        if notes > 0 { parts.append("\(notes) \(notes == 1 ? "nota complementar" : "notas complementares")") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The condition list opened over the patient page, on one condition or on all of them.
+struct PatientConditionBrowsing: Identifiable {
+    let id = UUID()
+    let screen: PatientWikiBrowser.Screen
+}
+
+/// One page per patient: identification and actions on top, then the full summary, the records
+/// and the IPS, opened in place. It replaces the separate history and wiki sheets.
 struct PatientPageView<Actions: View>: View {
     let patient: PatientSummary
     let context: PatientHistoryContext
@@ -60,6 +100,13 @@ struct PatientPageView<Actions: View>: View {
     @State private var copiedCPF = false
     @State private var ipsPending: Int?
     @State private var ipsRefresh = UUID()
+    @State private var summaryAvailability: PatientSummaryAvailability?
+    @State private var summaryChecked = false
+    @State private var catalog: VaultConceptCatalog?
+    @State private var conditionBrowsing: PatientConditionBrowsing?
+    @Environment(\.patientWikiJobs) private var injectedJobs
+
+    private var jobs: PatientWikiJobs { injectedJobs ?? .shared }
 
     private var pointedRecords: [String] {
         pointer?.patientID == patient.patientID ? pointer?.recordIDs ?? [] : []
@@ -84,6 +131,14 @@ struct PatientPageView<Actions: View>: View {
                 sectionPicker.padding(.horizontal, 24)
                 Divider().padding(.top, 18)
                 switch section {
+                case .summary:
+                    // Opening the tab does not start an update: that stays with the IPS tab and the switches.
+                    PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: false,
+                                    isEmbedded: true, part: .summary,
+                                    concepts: catalog?.concepts(of: patient.patientID) ?? [],
+                                    onOpenConcept: { conditionBrowsing = PatientConditionBrowsing(screen: .concept($0)) })
+                        .id(context.patientID)
+                        .padding(24)
                 case .records:
                     PatientHistoryView(context: context, onOpen: onOpenEntry, onClose: {}, onAccept: onAccept,
                         isEmbedded: true, patientRevision: patient, onExportEncounter: onExportEncounter,
@@ -95,7 +150,7 @@ struct PatientPageView<Actions: View>: View {
                         .id(context.patientID)
                         .padding([.horizontal, .top], 24)
                     PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
-                                    isEmbedded: true)
+                                    isEmbedded: true, part: .ips)
                         .id(context.patientID)
                         .padding(24)
                 }
@@ -118,6 +173,21 @@ struct PatientPageView<Actions: View>: View {
             let patient = patient, context = context
             let count = try? await Task.detached { try PatientIPSReviewState.pendingCount(patient: patient, context: context) }.value
             ipsPending = count ?? nil
+            summaryAvailability = await Task.detached { PatientSummaryAvailability.load(patient: patient, context: context) }.value
+            summaryChecked = true
+        }
+        // The condition lists follow every rebuild of the summaries; an unreadable tree just hides them.
+        .task(id: context.vaultURL.standardizedFileURL.path + "\n\(jobs.conceptRevision)") {
+            let url = context.vaultURL, access = context.authorizationURL
+            let loaded = try? await Task.detached {
+                let granted = access.startAccessingSecurityScopedResource()
+                defer { if granted { access.stopAccessingSecurityScopedResource() } }
+                return try VaultConceptStore().load(vaultURL: url)
+            }.value
+            if !Task.isCancelled { catalog = loaded }
+        }
+        .sheet(item: $conditionBrowsing) { browsing in
+            PatientWikiBrowser(context: context, start: browsing.screen) { conditionBrowsing = nil }
         }
         .onChange(of: patient) { _, _ in ipsRefresh = UUID() }
         .onReceive(NotificationCenter.default.publisher(for: PatientClinicalChange.notification)
@@ -128,6 +198,9 @@ struct PatientPageView<Actions: View>: View {
 
     @ViewBuilder private func sectionSubtitle(_ item: PatientPageSection) -> some View {
         switch item {
+        case .summary:
+            Text(summaryAvailability?.subtitle ?? (summaryChecked ? "Aparece depois da primeira atualização" : " "))
+                .foregroundStyle(.secondary)
         case .records:
             Text("Consultas, transcrições e documentos").foregroundStyle(.secondary)
         case .ips:
@@ -267,13 +340,16 @@ struct PatientPageView<Actions: View>: View {
             ForEach(PatientPageSection.allCases) { item in
                 let isSelected = section == item
                 Button { section = item } label: {
+                    // Three tabs share the width and wrap their text, so a narrow window with the
+                    // assistant open does not push the page past its edge.
                     VStack(alignment: .leading, spacing: 3) {
                         Label(item.title, systemImage: item.icon).font(.headline)
                         sectionSubtitle(item).font(.caption)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .frame(minWidth: 230, alignment: .leading)
+                    .frame(maxWidth: 300, maxHeight: .infinity, alignment: .topLeading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -283,5 +359,7 @@ struct PatientPageView<Actions: View>: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

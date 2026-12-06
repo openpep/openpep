@@ -3,8 +3,9 @@
 
 import SwiftUI
 
-/// Reads the existing wiki without changing the originating screen or its draft: the patient
-/// wikis and the vault's concept pages, which link to each other.
+/// Reads the existing full summaries without changing the originating screen or its draft: each
+/// patient's summary (the wiki on disk) and the conditions shared between patients (the vault's
+/// concept pages), which link to each other.
 struct PatientWikiBrowser: View {
     enum Screen: Equatable {
         case patients
@@ -16,6 +17,7 @@ struct PatientWikiBrowser: View {
     let vaultURL: URL
     let authorizationURL: URL
     let initialPatientID: String?
+    let initialScreen: Screen
     let onClose: () -> Void
     @State private var vault: VaultSummary?
     @State private var screen: Screen
@@ -34,16 +36,29 @@ struct PatientWikiBrowser: View {
         self.vaultURL = vault.url
         self.authorizationURL = authorizationURL
         self.initialPatientID = initialPatientID
+        initialScreen = Self.start(initialPatientID)
         self.onClose = onClose
-        _screen = State(initialValue: Self.start(initialPatientID))
+        _screen = State(initialValue: initialScreen)
     }
 
-    init(context: PatientHistoryContext, onClose: @escaping () -> Void) {
+    /// Opens on `start`, as on one condition from a patient's summary, or on that patient.
+    init(context: PatientHistoryContext, start: Screen? = nil, onClose: @escaping () -> Void) {
         vaultURL = context.vaultURL
         authorizationURL = context.authorizationURL
         initialPatientID = context.patientID
+        initialScreen = start ?? Self.start(context.patientID)
         self.onClose = onClose
-        _screen = State(initialValue: Self.start(context.patientID))
+        _screen = State(initialValue: initialScreen)
+    }
+
+    /// Opens on `start`, as on every condition from the patient list.
+    init(vault: VaultSummary, authorizationURL: URL, start: Screen, onClose: @escaping () -> Void) {
+        vaultURL = vault.url
+        self.authorizationURL = authorizationURL
+        initialPatientID = nil
+        initialScreen = start
+        self.onClose = onClose
+        _screen = State(initialValue: start)
     }
 
     private static func start(_ patientID: String?) -> Screen {
@@ -70,8 +85,8 @@ struct PatientWikiBrowser: View {
         switch screen {
         case .patients: "Escolha um paciente"
         case .patient: patient?.displayName ?? "Paciente"
-        case .concepts: "Conceitos do prontuário"
-        case let .concept(path): catalog?.pages[path]?.header.title ?? "Conceito"
+        case .concepts: "Por condição"
+        case let .concept(path): catalog?.pages[path]?.header.title ?? "Condição"
         }
     }
 
@@ -81,11 +96,18 @@ struct PatientWikiBrowser: View {
         screen = next
     }
 
+    private var title: String {
+        switch screen {
+        case .patients, .patient: "Resumo completo"
+        case .concepts, .concept: "Outros pacientes"
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Wiki", systemImage: "book.closed").font(.title2.bold())
+                    Label(title, systemImage: "book").font(.title2.bold())
                     Text(subtitle).font(.headline)
                 }
                 Spacer()
@@ -93,7 +115,7 @@ struct PatientWikiBrowser: View {
                     Button("Voltar", systemImage: "chevron.left") { screen = history.removeLast() }
                 }
                 if catalog != nil, screen != .concepts {
-                    Button("Conceitos", systemImage: "square.grid.2x2") { open(.concepts) }
+                    Button("Por condição", systemImage: "square.grid.2x2") { open(.concepts) }
                 }
                 Button("Fechar", action: onClose).keyboardShortcut(.cancelAction)
             }.padding(20)
@@ -102,7 +124,7 @@ struct PatientWikiBrowser: View {
         }
         .frame(minWidth: 700, idealWidth: 900, minHeight: 600, idealHeight: 800)
         .task(id: loadIdentity) {
-            screen = Self.start(initialPatientID)
+            screen = initialScreen
             history = []
             query = ""
             vault = nil
@@ -143,12 +165,12 @@ struct PatientWikiBrowser: View {
     /// Names every patient whose page goes out, before anything is sent, and says when the whole
     /// narrative goes instead of a page about the concept.
     static func synthesisConfirmation(patients: [(name: String, summary: Bool)]) -> String {
-        "Será enviada à OpenAI, o provedor de IA de texto já ativado, a página da wiki de cada um destes pacientes "
-            + "sobre o conceito; quem não tem página própria envia o resumo da wiki: "
+        "Será enviada à OpenAI, o provedor de IA de texto já ativado, a página do resumo completo de cada um destes "
+            + "pacientes sobre a condição; quem não tem página própria envia a visão geral do resumo: "
             + patients.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 .map { $0.name + ($0.summary ? " (resumo)" : "") }.joined(separator: ", ")
             + ". O aplicativo não acrescenta nomes nem identificadores, mas o texto das páginas vai como foi escrito "
-            + "e pode conter dados do paciente. A síntese fica na página do conceito, separada da lista de pacientes "
+            + "e pode conter dados do paciente. A síntese fica na página da condição, separada da lista de pacientes "
             + "calculada pelo aplicativo."
     }
 
@@ -173,7 +195,7 @@ struct PatientWikiBrowser: View {
 
     @ViewBuilder private var content: some View {
         if let issue {
-            ContentUnavailableView("Não foi possível abrir a wiki", systemImage: "exclamationmark.triangle",
+            ContentUnavailableView("Não foi possível abrir o resumo", systemImage: "exclamationmark.triangle",
                 description: Text(issue))
         } else if let vault {
             switch screen {
@@ -184,7 +206,7 @@ struct PatientWikiBrowser: View {
                             context: PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
                                 vaultURL: vaultURL, authorizationURL: authorizationURL),
                             canWrite: vault.writingAllowed && !patient.isArchived, automaticallyUpdates: true,
-                            initialPage: page, concepts: catalog?.concepts(of: id) ?? [],
+                            isEmbedded: true, part: .summary, initialPage: page, concepts: catalog?.concepts(of: id) ?? [],
                             onOpenConcept: { open(.concept($0)) })
                             .id(id + "\n" + (page ?? ""))
                             .padding(20)
@@ -201,8 +223,8 @@ struct PatientWikiBrowser: View {
                         VaultConceptListView(catalog: catalog) { open(.concept($0)) }.padding(20)
                     }
                 } else {
-                    ContentUnavailableView("Sem páginas de conceitos", systemImage: "square.grid.2x2",
-                        description: Text("Elas aparecem depois da primeira wiki em páginas de um paciente."))
+                    ContentUnavailableView("Nenhuma condição ainda", systemImage: "square.grid.2x2",
+                        description: Text("A lista aparece depois do primeiro resumo completo de um paciente."))
                 }
             case let .concept(path):
                 if let page = catalog?.pages[path] {
@@ -214,13 +236,13 @@ struct PatientWikiBrowser: View {
                         }.padding(20)
                     }
                 } else {
-                    ContentUnavailableView("Conceito indisponível", systemImage: "square.grid.2x2")
+                    ContentUnavailableView("Condição indisponível", systemImage: "square.grid.2x2")
                 }
             case .patients:
                 patientList
             }
         } else {
-            ProgressView("Abrindo wiki…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView("Abrindo resumo…").frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -238,7 +260,7 @@ struct PatientWikiBrowser: View {
                     Spacer()
                     Image(systemName: "chevron.right")
                 }.padding(.vertical, 6).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Abrir wiki de \(patient.displayName)")
+            }.buttonStyle(.plain).accessibilityLabel("Abrir resumo completo de \(patient.displayName)")
         }
         if matches.isEmpty { Text("Nenhum paciente encontrado").foregroundStyle(.secondary).padding() }
     }

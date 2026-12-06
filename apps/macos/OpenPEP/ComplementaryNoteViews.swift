@@ -70,7 +70,7 @@ struct ComplementaryNoteEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(draft.title).font(.title2.bold())
-            Text("A nota é registrada no prontuário com autenticação deste Mac e não é editada nem apagada pelo OpenPEP. Para mudar, registre outra que a substitua. A IA segue as notas vigentes ao reconstruir a wiki e o IPS.")
+            Text("A nota é registrada no prontuário com autenticação deste Mac e não é editada nem apagada pelo OpenPEP. Para mudar, registre outra que a substitua. A IA segue as notas vigentes ao reconstruir o resumo e o IPS.")
                 .font(.callout).foregroundStyle(.secondary)
             if let supersedes = draft.supersedes {
                 Text("Substitui a nota \(supersedes)").font(.caption).foregroundStyle(.secondary)
@@ -85,7 +85,7 @@ struct ComplementaryNoteEditor: View {
             } else {
                 TextEditor(text: $draft.body).frame(minHeight: 160)
                     .accessibilityLabel("Texto da nota complementar")
-                Text("Escreva a correção completa: a nota deve ser compreensível sozinha, sem depender do texto da wiki.")
+                Text("Escreva a correção completa: a nota deve ser compreensível sozinha, sem depender do texto do resumo.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }

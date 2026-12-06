@@ -139,7 +139,7 @@ final class PatientWikiJobs {
                 conceptIssue = nil
             } catch {
                 // A conflict means a wiki changed meanwhile; its own notification asks again.
-                conceptIssue = "As páginas de conceitos não foram atualizadas. " + error.localizedDescription
+                conceptIssue = "As listas por condição não foram atualizadas. " + error.localizedDescription
             }
         }
         conceptTask = nil
@@ -238,7 +238,7 @@ final class PatientWikiJobs {
         let enabled = defaults.bool(forKey: AITextSettings.enabledKey)
         defer { textEnabled = enabled }
         if textEnabled && !enabled {
-            cancelAll(message: "A IA de texto foi desativada; a atualização da wiki foi cancelada.")
+            cancelAll(message: "A IA de texto foi desativada; a atualização do resumo foi cancelada.")
         } else if !AITextSettings.backgroundWikiEnabled(defaults) {
             for (key, job) in jobs where job.background {
                 jobs[key]?.cancelMessage = nil

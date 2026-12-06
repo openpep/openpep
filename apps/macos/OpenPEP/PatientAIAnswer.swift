@@ -55,7 +55,7 @@ struct PatientQuestionToolRun: Equatable, Sendable {
     var summary: String {
         var parts = ["\(calls.count) \(calls.count == 1 ? "leitura" : "leituras") em \(rounds) \(rounds == 1 ? "rodada" : "rodadas")",
                      "\(readSourceIDs.count) \(readSourceIDs.count == 1 ? "fonte lida" : "fontes lidas")"]
-        if !wikiPages.isEmpty { parts.append("\(wikiPages.count) \(wikiPages.count == 1 ? "página" : "páginas") da wiki") }
+        if !wikiPages.isEmpty { parts.append("\(wikiPages.count) \(wikiPages.count == 1 ? "página" : "páginas") de resumo") }
         if refusedCalls > 0 { parts.append("\(refusedCalls) \(refusedCalls == 1 ? "chamada recusada" : "chamadas recusadas")") }
         parts.append(usage.map { "tokens: entrada \($0.inputTokens) · saída \($0.outputTokens)" } ?? "tokens não informados")
         return "Leitura em etapas: " + parts.joined(separator: " · ")

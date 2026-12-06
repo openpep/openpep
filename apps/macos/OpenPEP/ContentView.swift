@@ -234,8 +234,9 @@ struct ContentView: View {
     @State private var searchEncounterPreview: SearchEncounterPreview?
     @State private var pendingSearchAddendum: AddendumContext?
     @State private var pendingSearchResume: AppSelection?
-    @State private var patientPageSection: PatientPageSection = .records
+    @State private var patientPageSection: PatientPageSection = .summary
     @State private var patientSheetSection: PatientPageSection = .records
+    @State private var browsingConditions = false
     @State private var patientPageSheet: PatientPageSheetContext?
     @State private var patientPagePointer: PatientPagePointer?
     @State private var lastSavedAt: String?
@@ -1227,6 +1228,10 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline) {
                     Spacer()
+                    if summary?.patients.isEmpty == false {
+                        Button("Por condição", systemImage: "square.grid.2x2") { browsingConditions = true }
+                            .help("Problemas, alergias, medicamentos e procedimentos, com os pacientes que os têm no resumo completo")
+                    }
                     if summary?.writingAllowed == true {
                         Button(action: createPatient) {
                             Label("Novo paciente", systemImage: "person.badge.plus")
@@ -1313,6 +1318,13 @@ struct ContentView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Pacientes")
+        .sheet(isPresented: $browsingConditions) {
+            if let summary, let authorizationURL {
+                PatientWikiBrowser(vault: summary, authorizationURL: authorizationURL, start: .concepts) {
+                    browsingConditions = false
+                }
+            }
+        }
     }
 
     private func patientListRow(_ patient: PatientSummary) -> some View {
@@ -3325,8 +3337,7 @@ struct ContentView: View {
                     insertionEncounter: selectedPatient?.patientID == patient.patientID
                         && selectedEncounter?.finalizationStatus == .draft ? selectedEncounter : nil))
         } else {
-            patientPageSection = section
-            navigate(to: .patient(patient.patientID))
+            navigate(to: .patient(patient.patientID), section: section)
         }
     }
 
@@ -3765,6 +3776,13 @@ struct ContentView: View {
         }
     }
 
+    private func defaultPatientSection(_ patientID: String) -> PatientPageSection {
+        guard let patient = summary?.patients.first(where: { $0.patientID == patientID }), let authorizationURL else {
+            return .records
+        }
+        return PatientSummaryAvailability.exists(patient: patient, authorizationURL: authorizationURL) ? .summary : .records
+    }
+
     private func requestNavigation(to destination: AppSelection) {
         guard destination != selection else { return }
         Task { @MainActor in
@@ -3797,7 +3815,12 @@ struct ContentView: View {
         }
     }
 
-    private func navigate(to destination: AppSelection) {
+    /// Opening a patient shows the full summary when there is one, the records otherwise; a caller
+    /// that asks for a tab (the assistant's citations, ⌘⇧J) gets that tab.
+    private func navigate(to destination: AppSelection, section: PatientPageSection? = nil) {
+        if case let .patient(patientID) = destination {
+            patientPageSection = section ?? defaultPatientSection(patientID)
+        }
         prepareNavigation(destination)
         if let current = selection, current != destination {
             backHistory.append(current)

@@ -13,7 +13,7 @@ struct AssistantWikiReadingView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(snapshot.patient.displayName).font(.headline)
             if source != nil {
-                Button("Voltar à wiki e IPS", systemImage: "chevron.left") { source = nil }
+                Button("Voltar ao resumo e IPS", systemImage: "chevron.left") { source = nil }
             }
             VStack(alignment: .leading, spacing: 12) {
                 if let source {
@@ -43,7 +43,7 @@ struct AssistantWikiReadingView: View {
                         }
                         ClinicalFormattedText(text: AssistantAnswerPresentation.plainText(PatientWikiExport.factDescription(item.fact, note: item.note)))
                     }
-                    Text("Ausência na wiki ou no IPS não significa ausência no prontuário. A síntese é derivada de IA; revisão e atualidade das fontes não confirmam a situação clínica atual.")
+                    Text("Ausência no resumo ou no IPS não significa ausência no prontuário. A síntese é derivada de IA; revisão e atualidade das fontes não confirmam a situação clínica atual.")
                         .font(.caption).foregroundStyle(.secondary)
                     Text(snapshot.exclusions.description).font(.caption).foregroundStyle(.secondary)
                     if !snapshot.entries.isEmpty {
@@ -78,10 +78,10 @@ struct AssistantWikiReadingView: View {
 
     private var freshnessText: String {
         switch snapshot.freshness {
-        case .current: "Wiki atual quanto às fontes."
-        case .outdated: "Wiki desatualizada. Atualize o resumo na página do paciente; o texto antigo ficou fora desta leitura."
-        case .missing: "Este paciente ainda não tem wiki gerada."
-        case .invalid: "A wiki não pôde ser verificada. O conteúdo não foi apresentado."
+        case .current: "Resumo atual quanto às fontes."
+        case .outdated: "Resumo desatualizado. Atualize-o na página do paciente; o texto antigo ficou fora desta leitura."
+        case .missing: "Este paciente ainda não tem resumo completo."
+        case .invalid: "O resumo não pôde ser verificado. O conteúdo não foi apresentado."
         }
     }
 }

@@ -30,40 +30,52 @@ struct PatientWikiPagesViewTests {
     @Test("navigation opens pages, ignores reopening the current one and goes back in order")
     func navigation() {
         var navigation = PatientWikiPageNavigation()
-        #expect(navigation.current == "index.md" && navigation.history.isEmpty)
+        #expect(navigation.current == "summary.md" && navigation.history.isEmpty)
         navigation.open("problemas/cefaleia.md")
         navigation.open("problemas/cefaleia.md")
-        navigation.open("summary.md")
-        #expect(navigation.current == "summary.md" && navigation.history == ["index.md", "problemas/cefaleia.md"])
+        navigation.open("index.md")
+        #expect(navigation.current == "index.md" && navigation.history == ["summary.md", "problemas/cefaleia.md"])
         navigation.back()
         #expect(navigation.current == "problemas/cefaleia.md")
         navigation.back()
         navigation.back()
-        #expect(navigation.current == "index.md" && navigation.history.isEmpty)
+        #expect(navigation.current == "summary.md" && navigation.history.isEmpty)
+        #expect(PatientWikiPageNavigation(home: "index.md").current == "index.md")
     }
 
     @MainActor
-    @Test("a reader opened on a page goes back to the index; concepts show on the index and their page")
+    @Test("a reader opened on a page goes back to the overview; shared conditions show there and on their page")
     func startPageAndConcepts() {
         var navigation = PatientWikiPageNavigation(start: "problemas/cefaleia.md")
-        #expect(navigation.current == "problemas/cefaleia.md" && navigation.history == ["index.md"])
+        #expect(navigation.current == "problemas/cefaleia.md" && navigation.history == ["summary.md"])
         navigation.back()
-        #expect(navigation.current == "index.md")
-        #expect(PatientWikiPageNavigation(start: "index.md").history.isEmpty)
+        #expect(navigation.current == "summary.md")
+        #expect(PatientWikiPageNavigation(start: "summary.md").history.isEmpty)
         let concepts = [
-            VaultConceptLink(path: "problemas/snomed-25064002.md", title: "Headache (finding)", kind: .problems,
-                             page: "problemas/cefaleia.md"),
-            VaultConceptLink(path: "medicamentos/losartana.md", title: "Losartana", kind: .medications, page: "summary.md"),
+            VaultConceptLink(path: "problemas/snomed-25064002.md", title: "Cefaleia", kind: .problems,
+                             page: "problemas/cefaleia.md", patients: 3),
+            VaultConceptLink(path: "medicamentos/losartana.md", title: "Losartana", kind: .medications, page: "summary.md",
+                             patients: 2),
+            VaultConceptLink(path: "alergias/dipirona.md", title: "Dipirona", kind: .allergies, page: "summary.md"),
         ]
-        #expect(PatientWikiPagesView.conceptLinks(concepts, on: "index.md") == concepts)
+        let shared = Array(concepts.prefix(2))
+        #expect(PatientWikiPagesView.conceptLinks(concepts, on: "summary.md") == shared)
+        #expect(PatientWikiPagesView.conceptLinks(concepts, on: "index.md") == shared)
         #expect(PatientWikiPagesView.conceptLinks(concepts, on: "problemas/cefaleia.md") == [concepts[0]])
         #expect(PatientWikiPagesView.conceptLinks(concepts, on: "medicamentos/outra.md").isEmpty)
+        #expect(PatientWikiPagesView.otherPatientsLabel(concepts[0]) == "Outros pacientes com cefaleia (2)")
+        #expect(PatientWikiPagesView.otherPatientsLabel(concepts[1]) == "Outros pacientes que usam losartana (1)")
+        #expect(PatientWikiPagesView.otherPatientsLabel(VaultConceptLink(path: "alergias/dipirona.md", title: "Dipirona",
+            kind: .allergies, page: "summary.md", patients: 4)) == "Outros pacientes com alergia a dipirona (3)")
+        #expect(PatientWikiPagesView.otherPatientsLabel(VaultConceptLink(path: "problemas/has.md", title: "HAS",
+            kind: .problems, page: "summary.md", patients: 2)) == "Outros pacientes com HAS (1)")
+        #expect(PatientWikiPagesView.subjects(of: pages).map(\.title) == ["Visão geral", "Cefaleia"])
     }
 
     @MainActor
-    @Test("a reader given a page of this wiki opens on it, and on the index otherwise")
+    @Test("a reader given a page of this summary opens on it, and on the overview otherwise")
     func readerStartsOnPage() async throws {
-        for (start, text) in [("problemas/cefaleia.md", "Episódios sintéticos"), ("problemas/ausente.md", "narrativa atual")] {
+        for (start, text) in [("problemas/cefaleia.md", "Episódios sintéticos"), ("problemas/ausente.md", "Visão sintética")] {
             let view = PatientWikiPagesView(pages: pages, sourceEntries: [:], findings: nil, onOpenSource: { _ in },
                                             initialPage: start)
             let hosting = NSHostingView(rootView: view.frame(width: 640, height: 480).environment(\.colorScheme, .light))
@@ -107,7 +119,7 @@ struct PatientWikiPagesViewTests {
         let opened = OpenedSources()
         let view = PatientWikiPagesView(pages: pages, sourceEntries: ["F1": entry],
             findings: [.init(rule: .brokenLink, page: "problemas/cefaleia.md", detail: "../medicamentos/losartana.md")],
-            onOpenSource: { opened.ids.append($0.id) })
+            onOpenSource: { opened.ids.append($0.id) }, initialPage: "index.md")
         let hosting = NSHostingView(rootView: view.frame(width: 640, height: 480).environment(\.colorScheme, .light))
         hosting.frame = NSRect(x: 0, y: 0, width: 640, height: 480)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)

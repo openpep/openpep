@@ -366,9 +366,17 @@ extension AssistantResultsLayoutTests {
                 // One field: typing filters the records, Enter or "Perguntar" asks the assistant.
                 #expect(labels.contains("perguntar ao assistente") && labels.contains("Perguntar"))
             }
-            #expect(labels.contains("Consultas e documentos") && labels.contains("IPS"))
+            #expect(labels.contains("Resumo completo") && labels.contains("Consultas e documentos") && labels.contains("IPS"))
             #expect(labels.contains("Pendências") && labels.contains("Resumo por IA"))
-            #expect(labels.contains(section == .records ? "Opções de leitura" : "Confirme ou ajuste cada informação"))
+            switch section {
+            case .summary:
+                // The seeded demo has subject pages: the reader opens on the overview, with the subjects aside.
+                #expect(labels.contains("Assuntos") && labels.contains("Visão geral") && labels.contains("1 assunto"))
+                #expect(!labels.contains("Confirme ou ajuste cada informação") && !labels.localizedCaseInsensitiveContains("wiki"))
+            case .records: #expect(labels.contains("Opções de leitura"))
+            case .ips:
+                #expect(labels.contains("Confirme ou ajuste cada informação") && !labels.contains("Assuntos"))
+            }
             if section == .ips {
                 // The section button already names the IPS: no second frame title on the page.
                 #expect(!labels.contains("Resumo Internacional do Paciente"))
@@ -417,13 +425,13 @@ extension AssistantResultsLayoutTests {
             let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 .joined(separator: " ").precomposedStringWithCanonicalMapping
             // Text recognition may return the window title in lower case.
-            #expect(labels.localizedCaseInsensitiveContains("Wiki") && labels.contains("Fechar"))
+            #expect(labels.contains("Resumo completo") && labels.contains("Fechar"))
+            #expect(!labels.localizedCaseInsensitiveContains("wiki"))
             #expect(labels.contains(patient.displayName))
-            #expect(labels.contains(patientID == nil ? "Escolha um paciente" : "Resumo Internacional do Paciente"))
+            #expect(labels.contains(patientID == nil ? "Escolha um paciente" : "Visão geral"))
             if patientID != nil {
-                // The IPS is the main view: items are proposals until the professional confirms them.
-                #expect(labels.contains("Confirme ou ajuste cada informação"))
-                #expect(!labels.contains("Um resumo com fontes ficará disponível"))
+                // A patient opened here shows the full summary to read, not the IPS review.
+                #expect(labels.contains("Assuntos") && !labels.contains("Confirme ou ajuste cada informação"))
             }
             #expect(try PatientWikiStore().load(for: patient).summary?.persistedData == before)
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
