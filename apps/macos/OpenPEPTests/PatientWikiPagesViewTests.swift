@@ -127,6 +127,20 @@ struct PatientWikiPagesViewTests {
         #expect(plain == "Dora é florista e, trabalha em pé. Fim")
     }
 
+    @Test("a date in bold stays bold and opens its source, without the Markdown asterisks")
+    func boldDate() {
+        let attributed = PatientWikiPageText.attributed("- **07/09/2026:** dor ao subir escadas [F1]. Ver *[Índice](../index.md)*.",
+            page: "problemas/joelho.md", pages: ["index.md"], sourceDates: ["F1": "07/09/2026"])
+        let plain = String(attributed.characters)
+        #expect(!plain.contains("*") && plain.contains("07/09/2026: dor ao subir escadas. Ver Índice."))
+        let date = attributed.runs.first { $0.link?.absoluteString == "openpep-source://F1" }
+        #expect(date.map { String(attributed[$0.range].characters) } == "07/09/2026")
+        #expect(date?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        let page = attributed.runs.first { $0.link?.absoluteString == "openpep-page://0" }
+        #expect(page?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        #expect(page?.inlinePresentationIntent?.contains(.emphasized) == true)
+    }
+
     @Test("the overview headings read as the case in one line and the full summary")
     func headings() {
         #expect(PatientWikiPagesView.headingTitle("Resumo breve", level: 1, page: "summary.md") == "O caso em uma linha")
