@@ -327,7 +327,7 @@ struct PatientIPSCardView: View {
                 let reviews = try store.loadReviews(for: wiki.patient).0
                 let data = try PatientWikiExport.ipsPreview(context: wiki, reviews: reviews, summary: summary)
                 guard let latest = publications.last else { return (data, 0) }
-                return (data, PatientIPSCard.changes(current: reviews.current(for: summary, in: wiki), since: latest))
+                return (data, PatientIPSCard.changes(current: reviews.exportable(for: summary, in: wiki), since: latest))
             }
             switch current {
             case let .success(value): return (publications, value?.0, value?.1 ?? 0, nil)

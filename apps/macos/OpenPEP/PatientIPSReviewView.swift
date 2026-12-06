@@ -283,6 +283,8 @@ struct PatientWikiReviewView: View {
         let decision = reviews?.decision(for: fact)
         let current = fact.matches(sourceContext.entries)
         let accepted = decision == .accepted && current
+        // Checked means it goes into the next export: a proposal nobody touched goes in, an unchecked one stays out.
+        let included = current && decision != .pending && decision != .rejected
         return HStack(alignment: .top, spacing: 10) {
             Button { issue = nil; editing = .init(section: fact.ipsSection, fact: fact) } label: {
                 VStack(alignment: .leading, spacing: 5) {
@@ -298,7 +300,8 @@ struct PatientWikiReviewView: View {
                         Text((fact.draft.ips ?? .init()).eventText).font(.caption.weight(.medium))
                     }
                     Text(!current ? "Fonte alterada · revisão pendente" : accepted ? "Confirmado"
-                        : decision == .rejected ? "Retirado · clique para reconsiderar" : "A revisar")
+                        : decision == .rejected ? "Retirado · clique para reconsiderar"
+                        : decision == .pending ? "Desmarcado · fica fora da exportação" : "Proposta · entra na exportação")
                         .font(.caption).foregroundStyle(accepted ? Color.accentColor : .secondary)
                     if let note = reviews?.latestReview(for: fact)?.note, !note.isEmpty {
                         Label(note, systemImage: "text.bubble").font(.callout).lineLimit(2)
@@ -306,18 +309,19 @@ struct PatientWikiReviewView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Revisar \(fact.draft.label)")
             Button {
-                if fact.isPlanned || decision == .rejected {
+                if decision == .rejected || (fact.isPlanned && !included) {
                     issue = nil; editing = .init(section: fact.ipsSection, fact: fact)
                 } else {
                     persist(target: .init(section: fact.ipsSection, fact: fact), draft: fact.draft,
-                        note: reviews?.latestReview(for: fact)?.note ?? "", decision: accepted ? .pending : .accepted)
+                        note: reviews?.latestReview(for: fact)?.note ?? "", decision: included ? .pending : .accepted)
                 }
             } label: {
-                Image(systemName: accepted ? "checkmark.circle.fill" : fact.isPlanned ? "ellipsis.circle" : "checkmark.circle")
+                Image(systemName: included ? "checkmark.circle.fill" : fact.isPlanned ? "ellipsis.circle" : "checkmark.circle")
                     .font(.title3).frame(minWidth: 32, minHeight: 32)
             }.buttonStyle(.borderless).disabled(!canReview || !current)
-                .accessibilityLabel(accepted ? "Rever \(fact.draft.label)" : "Confirmar \(fact.draft.label)")
-                .help(fact.isPlanned ? "Avaliar indicação" : accepted ? "Voltar para revisão" : "Confirmar informação")
+                .accessibilityLabel(included ? "Desmarcar \(fact.draft.label)" : "Marcar \(fact.draft.label)")
+                .help(included ? "Desmarcar: fica fora da exportação"
+                      : fact.isPlanned ? "Avaliar indicação" : "Marcar: entra na exportação")
         }
     }
 
