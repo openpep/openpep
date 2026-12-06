@@ -47,6 +47,11 @@ struct AssistantView: View {
             HStack {
                 Label("Assistente", systemImage: "sparkles").font(.headline)
                 Spacer()
+                Button { session.clearConversation() } label: { Image(systemName: "square.and.pencil") }
+                    .buttonStyle(.plain).frame(width: 24, height: 24)
+                    .disabled(session.isBusy || !session.hasConversation)
+                    .accessibilityLabel("Nova conversa")
+                    .help("Nova conversa: apaga esta conversa; as próximas perguntas não levam as anteriores")
                 Button(action: settings) { Image(systemName: "gearshape") }
                     .buttonStyle(.plain).frame(width: 24, height: 24)
                     .accessibilityLabel("Configurar assistente").help("Assistência de IA")
@@ -123,10 +128,13 @@ struct AssistantView: View {
     @ViewBuilder private func currentReply(_ turn: AssistantTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             AssistantReplyStatus(turn: turn, isWorking: session.isBusy,
-                patient: session.answer != nil || session.streamingText != nil ? session.answerPatient : nil,
+                patient: session.answer != nil || session.streamingText != nil || session.toolAnswer != nil
+                    || session.readingCount != nil ? session.answerPatient : nil,
                 openPatient: openPatient,
-                workingText: session.isSearchingWeb && session.streamingText == nil ? "Pesquisando na web…" : "Pensando…")
-            if session.answer != nil, session.answerIsAboutAnotherPatient(screenPatientID: contextPatientID) {
+                workingText: session.readingCount.map { "Lendo o prontuário… \($0) \($0 == 1 ? "leitura" : "leituras")" }
+                    ?? (session.isSearchingWeb && session.streamingText == nil ? "Pesquisando na web…" : "Pensando…"))
+            if session.answer != nil || session.toolAnswer != nil,
+               session.answerIsAboutAnotherPatient(screenPatientID: contextPatientID) {
                 Label("Resposta sobre \(session.answerPatientName ?? "outro paciente"), não sobre o paciente da tela.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout.weight(.semibold)).foregroundStyle(.orange)
@@ -136,6 +144,10 @@ struct AssistantView: View {
             }
             if let visits = session.visitsAnswer {
                 AssistantVisitsView(visits: visits, openPatient: openPatient)
+            }
+            if let tool = session.toolAnswer {
+                AssistantToolAnswerView(answer: tool, openPatient: openPatient)
+                noteOffer
             }
             if let web = session.webAnswer {
                 AssistantWebView(answer: web)
@@ -184,7 +196,7 @@ struct AssistantView: View {
             if let reading = session.localReading {
                 AssistantWikiReadingView(snapshot: reading, source: $session.source)
             }
-            if let note = turn.note, session.answer == nil, session.message == nil {
+            if let note = turn.note, session.answer == nil, session.toolAnswer == nil, session.message == nil {
                 Text(note).foregroundStyle(.secondary)
             }
         }
@@ -391,9 +403,10 @@ private struct AssistantPastReply: View {
     @State private var source: PatientHistoryEntry?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AssistantReplyStatus(turn: turn, isWorking: false, patient: turn.answer == nil ? nil : turn.answerPatientID.flatMap { id in
-                turn.answerPatientName.map { (id: id, name: $0) } }, openPatient: openPatient)
+            AssistantReplyStatus(turn: turn, isWorking: false, patient: turn.answer == nil && turn.tool == nil ? nil
+                : turn.answerPatientID.flatMap { id in turn.answerPatientName.map { (id: id, name: $0) } }, openPatient: openPatient)
             if let answer = turn.answer { AssistantAnswerContent(answer: answer, patientID: turn.answerPatientID) }
+            if let tool = turn.tool { AssistantToolAnswerView(answer: tool, openPatient: openPatient) }
             if let records = turn.records { AssistantRecordsView(records: records, openPatient: openPatient) }
             if let web = turn.web { AssistantWebView(answer: web) }
             if let visits = turn.visits { AssistantVisitsView(visits: visits, openPatient: openPatient) }
@@ -401,7 +414,7 @@ private struct AssistantPastReply: View {
             if let message = turn.message {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
-            if let note = turn.note, turn.answer == nil, turn.message == nil {
+            if let note = turn.note, turn.answer == nil, turn.tool == nil, turn.message == nil {
                 Text(note).foregroundStyle(.secondary)
             }
         }
@@ -436,6 +449,41 @@ private struct AssistantAnswerContent: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             AssistantAnswerActions(text: answer.result.text)
+        }
+    }
+}
+
+/// An answer read from the vault with tools: its text, each cited source with the patient it belongs
+/// to (named by the app), and what the reading took.
+private struct AssistantToolAnswerView: View {
+    let answer: AssistantToolAnswer
+    let openPatient: ((String) -> Void)?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AssistantParagraphs(paragraphs: AssistantAnswerPresentation.linkingConsultations(
+                AssistantAnswerPresentation.paragraphs(answer.text), patientID: answer.focusPatientID,
+                entries: answer.sources.filter { $0.patientID == answer.focusPatientID }.map(\.entry)))
+            if let through = answer.liveConsultationThrough {
+                Text("Considerei a consulta em andamento até \(AssistantLiveConsultation.timeLabel(through)).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !answer.sources.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Fontes citadas").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(answer.sources) { source in
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            AssistantPatientLink(name: source.patientName, patientID: source.patientID, open: openPatient)
+                            Text("· \(source.entry.title) · \(source.entry.displayDate)")
+                                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .font(.caption)
+            }
+            Text(answer.run.summary).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            AssistantAnswerActions(text: answer.text)
         }
     }
 }

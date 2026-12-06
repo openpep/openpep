@@ -640,19 +640,22 @@ extension OpenAITextService {
     /// Receives the number of tool calls answered so far, after each one.
     typealias ToolProgress = @MainActor @Sendable (_ toolCalls: Int) async -> Void
 
+    /// `history` goes first, oldest first, as user and assistant messages; the question comes after it.
     func respondWithTools(
         input: String,
         instructions: String,
         model: String,
         apiKey: String,
         tools: [OpenAITextTool],
+        history: [OpenAIConversationTurn] = [],
         responseFormat: OpenAITextResponseFormat? = nil,
         limits loop: OpenAIToolLoopLimits = .standard,
         onToolCall progress: ToolProgress? = nil
     ) async throws -> OpenAIToolLoopResult {
         try Task.checkCancellation()
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OpenAITextIssue.emptyInput }
-        guard input.count <= Self.maximumInputCharacters else { throw OpenAITextIssue.inputTooLong }
+        let historyCharacters = history.reduce(0) { $0 + $1.user.count + $1.assistant.count }
+        guard input.count + historyCharacters <= Self.maximumInputCharacters else { throw OpenAITextIssue.inputTooLong }
         guard !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               instructions.count <= Self.maximumInstructionCharacters else {
             throw OpenAITextIssue.invalidInstructions
@@ -681,7 +684,10 @@ extension OpenAITextService {
         }
         let text = try responseFormat.map { try object(RequestText($0)) }
         let effort = Self.reasoningEffort(for: normalizedModel)
-        var items: [Any] = [["role": "user", "content": input]]
+        var items: [Any] = history.flatMap { turn -> [Any] in
+            [["role": "user", "content": turn.user], ["role": "assistant", "content": turn.assistant]]
+        }
+        items.append(["role": "user", "content": input])
         var records: [OpenAIToolCallRecord] = []
         var spent = 0
         var usage: OpenAITextUsage? = OpenAITextUsage(inputTokens: 0, outputTokens: 0)

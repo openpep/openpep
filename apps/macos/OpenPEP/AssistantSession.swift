@@ -167,8 +167,9 @@ struct AssistantRequestContext: Equatable, Sendable {
     let patientName: String?
 }
 
-/// One request and what came back, kept only in memory for the session. Earlier turns are
-/// never sent to a provider: each request still goes alone, with the screen patient's context.
+/// One request and what came back, kept only in memory for the session. Only a question answered
+/// by reading the vault with tools resends earlier turns, as text: requests and answers shown, never
+/// what the tools read. Every other request goes alone, with the screen patient's context.
 struct AssistantTurn: Identifiable {
     let id = UUID()
     let request: String
@@ -181,6 +182,7 @@ struct AssistantTurn: Identifiable {
     var answerPatientName: String?
     var answerPatientID: String?
     var records: AssistantRecordsAnswer?
+    var tool: AssistantToolAnswer?
     var web: AssistantWebAnswer?
     var visits: AssistantVisitsAnswer?
     var reading: PatientWikiReadingSnapshot?
@@ -218,6 +220,16 @@ final class AssistantSession {
     /// An answer about many patients. It never has a patient of its own, so it never offers
     /// a line for the notes.
     private(set) var recordsAnswer: AssistantRecordsAnswer?
+    /// An answer read from the vault with tools. It offers a line for the notes only when it read
+    /// nothing beyond its own patient.
+    private(set) var toolAnswer: AssistantToolAnswer? {
+        didSet {
+            noteLine = toolAnswer.flatMap { $0.readsOnlyFocusPatient ? Self.suggestedNoteLine($0.text) : nil }
+            noteLineIncluded = false
+        }
+    }
+    /// Reads so far while the model reads the vault; nil otherwise.
+    private(set) var readingCount: Int?
     /// A general answer from a web search. It has no patient and never offers a line for the notes.
     private(set) var webAnswer: AssistantWebAnswer?
     private(set) var isSearchingWeb = false
@@ -237,6 +249,7 @@ final class AssistantSession {
     private(set) var candidates: [PatientSummary] = []
     private var pendingQuestion: String?
     private var answerRequest: Answer?
+    private var toolsRequest: AskWithTools?
     private(set) var documentPatient: PatientSummary?
     var documentTitle = "" { didSet { if documentTitle != oldValue { cancel() } } }
     var documentText = "" { didSet { if documentText != oldValue { cancel() } } }
@@ -261,6 +274,46 @@ final class AssistantSession {
     typealias SearchRecords = @MainActor (String, String) async throws -> AssistantRecordsAnswer
     typealias SearchWeb = @MainActor (String, @escaping OpenAITextService.Progress) async throws -> AssistantWebAnswer
     typealias SearchVisits = @MainActor (AssistantVisitQuery) async throws -> AssistantVisitsAnswer
+    /// A question about the records read with the vault tools: the question, the patient it is about
+    /// (nil when none), the earlier turns and the reading counter.
+    typealias AskWithTools = @MainActor (String, PatientSummary?, [AssistantHistoryTurn],
+                                         @escaping OpenAITextService.ToolProgress) async throws -> AssistantToolAnswer
+
+    static let historyTurnLimit = 10
+    static let historyAnswerCharacters = 4_000
+    static let historyCharacters = 24_000
+
+    /// The earlier turns a question read with tools resends: the last ten with an answer in text,
+    /// oldest first, each answer without source markers and cut at 4,000 characters, and the oldest
+    /// dropped until all fit in 24,000. Only answers the model wrote are resent: navigation, local
+    /// readings, the agenda, lists of records and errors stay on this Mac.
+    var history: [AssistantHistoryTurn] {
+        var result = turns.compactMap { turn -> AssistantHistoryTurn? in
+            guard let answer = Self.historyAnswer(turn) else { return nil }
+            return AssistantHistoryTurn(request: turn.request, screenPatientID: turn.context?.patientID,
+                                        answer: answer.count > Self.historyAnswerCharacters
+                                            ? String(answer.prefix(Self.historyAnswerCharacters)) + " […]" : answer)
+        }.suffix(Self.historyTurnLimit).map { $0 }
+        while result.reduce(0, { $0 + $1.request.count + $1.answer.count }) > Self.historyCharacters, !result.isEmpty {
+            result.removeFirst()
+        }
+        return result
+    }
+
+    private static func historyAnswer(_ turn: AssistantTurn) -> String? {
+        let text: String
+        if let tool = turn.tool {
+            text = AssistantAnswerPresentation.plainText(tool.text)
+        } else if let answer = turn.answer {
+            text = AssistantAnswerPresentation.plainText(answer.result.text)
+        } else if let web = turn.web {
+            text = AssistantAnswerPresentation.plainText(web.text)
+        } else {
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 
     static func interpretConfigured(_ input: String) async throws -> AssistantIntent {
         guard UserDefaults.standard.bool(forKey: AITextSettings.assistantEnabledKey) else {
@@ -276,7 +329,7 @@ final class AssistantSession {
 
     func submit(interpret: @escaping Interpret, resolve: @escaping Resolve, navigate: @escaping Navigate, answer: Answer? = nil, prepare: Prepare? = nil,
                 searchRecords: SearchRecords? = nil, searchWeb: SearchWeb? = nil, searchVisits: SearchVisits? = nil,
-                context: AssistantRequestContext? = nil) {
+                askWithTools: AskWithTools? = nil, context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         let input = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
@@ -288,12 +341,13 @@ final class AssistantSession {
         beginTurn(request: input, context: context)
         prompt = ""
         answerRequest = answer
+        toolsRequest = askWithTools
         preparationRequest = prepare
         isBusy = true
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.isSearchingWeb = false; self.streamingText = nil; self.task = nil; self.finishTurn() } }
+            defer { if self.requestID == id { self.isBusy = false; self.isNavigating = false; self.isSearchingWeb = false; self.streamingText = nil; self.readingCount = nil; self.task = nil; self.finishTurn() } }
             do {
                 let intent = try await interpret(input)
                 guard self.isCurrent(id) else { return }
@@ -317,10 +371,19 @@ final class AssistantSession {
                     return
                 }
                 if case let .searchRecords(terms) = intent {
+                    if let askWithTools {
+                        try await self.readWithTools(askWithTools, question: input, patient: nil, id: id)
+                        return
+                    }
                     guard let searchRecords else { throw AssistantIssue.recordsSearchOff }
                     let result = try await searchRecords(input, terms)
                     guard self.isCurrent(id) else { return }
                     self.recordsAnswer = result
+                    return
+                }
+                // A follow-up with no patient named nor on screen is read from the vault as a whole.
+                if case .askPatient("") = intent, context?.patientID == nil, let askWithTools {
+                    try await self.readWithTools(askWithTools, question: input, patient: nil, id: id)
                     return
                 }
                 let matches = try await resolve(intent.query)
@@ -342,6 +405,8 @@ final class AssistantSession {
                        screenID != patient.patientID {
                         self.candidates = [patient]; self.pendingQuestion = input; self.confirmsOtherPatient = true
                         self.message = "Você está no prontuário de \(context?.patientName ?? "outro paciente"). Responder sobre \(patient.displayName)?"
+                    } else if let patient = matches.unambiguousPatient, let askWithTools {
+                        try await self.readWithTools(askWithTools, question: input, patient: patient, id: id)
                     } else if let patient = matches.unambiguousPatient {
                         self.answerPatientName = patient.displayName; self.answerPatientID = patient.patientID
                         let result = try await answer(input, patient, self.preview(for: id))
@@ -375,14 +440,21 @@ final class AssistantSession {
             return
         }
         guard let question = pendingQuestion, let answerRequest else { return }
+        let toolsRequest = toolsRequest
         cancel(); isBusy = true; message = nil; confirmsOtherPatient = false
         currentTurn?.startedAt = Date(); currentTurn?.finishedAt = nil; currentTurn?.note = nil
         answerPatientName = patient.displayName; answerPatientID = patient.patientID
         let id = requestID
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if self.requestID == id { self.isBusy = false; self.streamingText = nil; self.task = nil; self.finishTurn() } }
+            defer { if self.requestID == id { self.isBusy = false; self.streamingText = nil; self.readingCount = nil; self.task = nil; self.finishTurn() } }
             do {
+                if let toolsRequest {
+                    try await self.readWithTools(toolsRequest, question: question, patient: patient, id: id)
+                    guard self.isCurrent(id) else { return }
+                    self.candidates = []; self.pendingQuestion = nil
+                    return
+                }
                 let result = try await answerRequest(question, patient, self.preview(for: id))
                 guard self.isCurrent(id) else { return }
                 self.answer = result
@@ -446,7 +518,7 @@ final class AssistantSession {
     /// Adds the offered line through `insert`, which refuses it when the capture ended or
     /// belongs to another patient. The answer itself never changes.
     func includeNoteLine(using insert: (String) -> Bool) {
-        guard !isBusy, answer != nil, !noteLineIncluded, let line = noteLine else { return }
+        guard !isBusy, answer != nil || toolAnswer != nil, !noteLineIncluded, let line = noteLine else { return }
         if insert(line) {
             noteLineIncluded = true
         } else {
@@ -496,34 +568,62 @@ final class AssistantSession {
     /// True only when the screen shows a patient other than the one the answer is about.
     /// Home has no screen patient, and an answer about a named patient is not a mismatch there.
     func answerIsAboutAnotherPatient(screenPatientID: String?) -> Bool {
-        guard answer != nil, let screenPatientID, let answerPatientID else { return false }
+        guard answer != nil || toolAnswer != nil, let screenPatientID, let answerPatientID else { return false }
         return screenPatientID != answerPatientID
     }
 
     /// A request stopped before its result goes back to an empty field, so it can be sent again.
     func cancel() {
-        if isBusy, let turn = currentTurn, turn.finishedAt == nil, answer == nil, webAnswer == nil, localReading == nil {
+        if isBusy, let turn = currentTurn, turn.finishedAt == nil, answer == nil, toolAnswer == nil, webAnswer == nil,
+           localReading == nil {
             currentTurn?.note = "Pedido cancelado."; currentTurn?.finishedAt = Date()
             if !isReadingWiki, prompt.isEmpty { prompt = turn.request }
         }
         requestID = UUID(); task?.cancel(); task = nil; isBusy = false; isReadingWiki = false; isNavigating = false; isSearchingWeb = false
-        streamingText = nil
+        streamingText = nil; readingCount = nil
     }
 
     /// Ends the conversation: nothing of it stays after locking or leaving.
     func reset() {
         cancel(); prompt = ""; message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil; answerRequest = nil
-        requestContext = nil; turns = []; currentTurn = nil
-        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; visitsAnswer = nil; confirmsOtherPatient = false
+        toolsRequest = nil; requestContext = nil; turns = []; currentTurn = nil
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; toolAnswer = nil; webAnswer = nil; visitsAnswer = nil
+        confirmsOtherPatient = false
         clearPreparation()
+    }
+
+    /// The professional starts over: nothing of this conversation goes with the next question.
+    /// What is typed in the field stays.
+    func clearConversation() {
+        guard !isBusy else { return }
+        let typed = prompt
+        reset()
+        prompt = typed
+    }
+
+    var hasConversation: Bool { currentTurn != nil || !turns.isEmpty }
+
+    /// Reads the vault with tools; the answer, when it comes, is about `patient` if one was resolved.
+    private func readWithTools(_ ask: AskWithTools, question: String, patient: PatientSummary?, id: UUID) async throws {
+        answerPatientName = patient?.displayName; answerPatientID = patient?.patientID
+        readingCount = 0
+        let result = try await ask(question, patient, history) { [weak self] count in
+            guard let self, self.isCurrent(id) else { return }
+            self.readingCount = count
+        }
+        guard isCurrent(id) else { return }
+        readingCount = nil
+        toolAnswer = result
     }
 
     /// The live turn becomes read-only history and a new one starts with this request.
     private func beginTurn(request: String, context: AssistantRequestContext?) {
         if var previous = currentTurn {
-            previous.answer = answer; previous.answerPatientName = answer == nil ? nil : answerPatientName
-            previous.answerPatientID = answer == nil ? nil : answerPatientID
+            let hasPatientAnswer = answer != nil || toolAnswer?.focusPatientID != nil
+            previous.answer = answer; previous.answerPatientName = hasPatientAnswer ? answerPatientName : nil
+            previous.answerPatientID = hasPatientAnswer ? answerPatientID : nil
             previous.records = recordsAnswer
+            previous.tool = toolAnswer
             previous.web = webAnswer
             previous.visits = visitsAnswer
             previous.reading = localReading
@@ -538,7 +638,8 @@ final class AssistantSession {
             if turns.count > Self.turnLimit { turns.removeFirst(turns.count - Self.turnLimit) }
         }
         message = nil; answer = nil; localReading = nil; source = nil; candidates = []; pendingQuestion = nil
-        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; webAnswer = nil; visitsAnswer = nil; confirmsOtherPatient = false
+        answerPatientName = nil; answerPatientID = nil; recordsAnswer = nil; toolAnswer = nil; webAnswer = nil; visitsAnswer = nil
+        confirmsOtherPatient = false
         requestContext = context
         clearPreparation()
         currentTurn = AssistantTurn(request: request, context: context, startedAt: Date())

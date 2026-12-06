@@ -28,15 +28,21 @@ struct PatientReadTools: Sendable {
     /// nil when the wiki is not offered: only part of the sources was selected, and its pages
     /// would quote the others.
     let wiki: Wiki?
+    /// Labels start after this number: 0 for one patient; in a run over many patients, each patient's
+    /// sources take the next free numbers, so a label never names two sources.
+    var labelOffset = 0
     let log = PatientReadToolsLog()
 
     /// Reads the cited source files once to flag outdated pages; call it off the main actor.
-    static func make(patient: PatientSummary, entries: [PatientHistoryEntry], wiki snapshot: PatientWikiSnapshot?) -> Self {
+    static func make(patient: PatientSummary, entries: [PatientHistoryEntry], wiki snapshot: PatientWikiSnapshot?,
+                     labelOffset: Int = 0) -> Self {
         Self(entries: entries, texts: entries.map { UnifiedPrescription.clinicalText($0.text) },
-             wiki: snapshot.map { wiki(patient: patient, entries: entries, snapshot: $0) })
+             wiki: snapshot.map { wiki(patient: patient, entries: entries, snapshot: $0, labelOffset: labelOffset) },
+             labelOffset: labelOffset)
     }
 
-    private static func wiki(patient: PatientSummary, entries: [PatientHistoryEntry], snapshot: PatientWikiSnapshot) -> Wiki {
+    private static func wiki(patient: PatientSummary, entries: [PatientHistoryEntry], snapshot: PatientWikiSnapshot,
+                             labelOffset: Int) -> Wiki {
         if snapshot.summaryIssue != nil {
             return Wiki(status: "inválida; não pode ser lida", pages: [], warnings: [:])
         }
@@ -61,7 +67,7 @@ struct PatientReadTools: Sendable {
         let findings = PatientWikiLint.sources(pages, state: .current(for: patient, pages: pages,
             generationSourceIDs: Set(summary.sources.map(\.id))))
         let warnings = Dictionary(grouping: findings, by: \.page).mapValues(\.count)
-        return Wiki(status: status, pages: pages.map { renumbered($0, entries: entries) }, warnings: warnings)
+        return Wiki(status: status, pages: pages.map { renumbered($0, entries: entries, labelOffset: labelOffset) }, warnings: warnings)
     }
 
     /// A page cites its own [F#] list; the model must cite the question's numbering, so each label
@@ -69,11 +75,11 @@ struct PatientReadTools: Sendable {
     /// as unavailable instead of keeping a number that would point to another source.
     /// As in a single request, registration stays out of a remote question: every paragraph that
     /// cites patient.yaml is replaced by a marker before anything else.
-    static func renumbered(_ page: PatientWikiPage, entries: [PatientHistoryEntry]) -> PatientWikiPage {
+    static func renumbered(_ page: PatientWikiPage, entries: [PatientHistoryEntry], labelOffset: Int = 0) -> PatientWikiPage {
         var replacements: [String: String] = [:]
         for citation in page.citations where replacements[citation.label] == nil {
             if let index = entries.firstIndex(where: { $0.id == citation.id }) {
-                replacements[citation.label] = "[F\(index + 1)]"
+                replacements[citation.label] = "[F\(labelOffset + index + 1)]"
             } else {
                 replacements[citation.label] = "[fonte não disponível]"
             }
@@ -158,7 +164,7 @@ struct PatientReadTools: Sendable {
         guard !entries.isEmpty else { return "Nenhuma fonte com texto está disponível para esta pergunta." }
         var lines = ["Fontes deste paciente (\(entries.count)), da mais recente para a mais antiga. Leia com ler_fonte e cite pelo rótulo."]
         for (index, entry) in entries.enumerated() {
-            lines.append("[F\(index + 1)] \(entry.title) · \(entry.timestamp) · \(entry.status) · \(Self.kind(entry))"
+            lines.append("[F\(labelOffset + index + 1)] \(entry.title) · \(entry.timestamp) · \(entry.status) · \(Self.kind(entry))"
                          + " · \(texts[index].count) caracteres")
         }
         return lines.joined(separator: "\n")
@@ -167,10 +173,10 @@ struct PatientReadTools: Sendable {
     func readSource(_ raw: String, start: Int?, limit: Int?) async throws -> String {
         let label = raw.trimmingCharacters(in: CharacterSet(charactersIn: "[] \n"))
         guard label.range(of: "^[Ff][0-9]{1,6}$", options: .regularExpression) != nil,
-              let number = Int(label.dropFirst()), entries.indices.contains(number - 1) else {
-            throw OpenAIToolFailure(message: "fonte inexistente; use um rótulo de listar_fontes, como F1.")
+              let number = Int(label.dropFirst()), entries.indices.contains(number - labelOffset - 1) else {
+            throw OpenAIToolFailure(message: "fonte inexistente; use um rótulo de listar_fontes, como F\(labelOffset + 1).")
         }
-        let entry = entries[number - 1], text = texts[number - 1]
+        let entry = entries[number - labelOffset - 1], text = texts[number - labelOffset - 1]
         let total = text.count
         let from = max(start ?? 0, 0)
         guard from < total || (from == 0 && total == 0) else {
@@ -196,7 +202,7 @@ struct PatientReadTools: Sendable {
             let snippets = Self.snippets(of: term, in: texts[index], limit: min(3, Self.maximumSnippets - lines.count))
             guard !snippets.isEmpty else { continue }
             found.append(entry.id)
-            lines += snippets.map { "[F\(index + 1)] \(entry.title) · \(entry.timestamp): …\($0)…" }
+            lines += snippets.map { "[F\(labelOffset + index + 1)] \(entry.title) · \(entry.timestamp): …\($0)…" }
         }
         var wikiLines: [String] = []
         for page in wiki?.pages ?? [] where wikiLines.count < 10 {
