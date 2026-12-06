@@ -362,6 +362,41 @@ struct PatientIPSArtifactTests {
         }
     }
 
+    @Test("approval happens at export: the current IPS is published once, without what the wiki dropped")
+    func approvesCurrentAtExport() throws {
+        try withPublishingVault { _, history, setup in
+            let store = PatientWikiStore()
+            // An earlier acceptance of a fact the rebuilt wiki no longer proposes.
+            try store.saveReviews(setup.reviews([3]).records, for: setup.context.patient, expectedData: nil,
+                                  validateSources: {})
+            let rebuilt = try store.saveSummary(for: setup.context.patient, input: PatientWikiSummaryInput(
+                markdown: "# Resumo breve\n\nRegistro sintético refeito. [F1]", sourceFingerprint: setup.context.fingerprint,
+                model: "synthetic-model", generatedAt: "2026-08-31T12:20:00Z", sources: [setup.facts[0].source],
+                overview: "Registro sintético refeito.", exclusions: setup.context.exclusions,
+                proposals: [setup.facts[0], setup.facts[1]], promptVersion: Self.fixturePrompt),
+                expectedData: setup.summary.persistedData, expectedCorrectionsData: nil)
+            let (reviews, bytes) = try store.loadReviews(for: setup.context.patient)
+            #expect(Set(reviews.current(for: rebuilt, in: setup.context).map(\.id)) == [setup.facts[0].id, setup.facts[1].id])
+
+            // Showing the current IPS reads only.
+            let preview = String(decoding: try PatientWikiExport.ipsPreview(context: setup.context, reviews: reviews,
+                                                                             summary: rebuilt, date: fixedDate), as: UTF8.self)
+            #expect(preview.contains("Varfarina") && !preview.contains("Colecistectomia"))
+            #expect(try store.loadReviews(for: setup.context.patient).1 == bytes)
+            #expect(!FileManager.default.fileExists(atPath: setup.patientURL.appending(path: "ips").path))
+
+            let publication = try PatientIPSActions.approveCurrent(historyContext: history, author: author,
+                                                                   at: fixedDate.addingTimeInterval(600))
+            #expect(publication.version == 1)
+            #expect(Set(publication.items.compactMap(\.itemKey)) == [setup.facts[0].id, setup.facts[1].id])
+            // Exporting again with nothing changed reuses the version instead of writing a duplicate.
+            let again = try PatientIPSActions.approveCurrent(historyContext: history, author: author,
+                                                             at: fixedDate.addingTimeInterval(700))
+            #expect(again.version == 1 && again.data == publication.data)
+            #expect(!FileManager.default.fileExists(atPath: setup.patientURL.appending(path: "ips/versions/v0002.json").path))
+        }
+    }
+
     private func withPublishingVault(_ body: (VaultSummary, PatientHistoryContext, Setup) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appending(
             path: "openpep-ips-artifact-tests-\(UUID().uuidString)", directoryHint: .isDirectory)

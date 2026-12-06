@@ -8,10 +8,16 @@ import SwiftUI
 enum PatientIPSReviewState {
     static func facts(summary: PatientWikiSummary, reviews: PatientWikiReviews?,
                       context: PatientWikiContext) -> [PatientWikiFact] {
-        let current = reviews?.candidates(for: summary, in: context) ?? summary.proposals
-        let outdated = reviews?.outdatedAccepted(in: context) ?? []
+        guard let reviews else { return summary.proposals }
+        // What the IPS shows now, plus proposals of this wiki the professional retired, so the
+        // retirement can be reconsidered. Earlier acceptances the wiki dropped are not listed.
+        let superseded = reviews.supersededIDs
+        let retired = reviews.candidates(for: summary, in: context).filter { fact in
+            reviews.decision(for: fact) == .rejected && !superseded.contains(fact.id)
+                && summary.proposals.contains { $0.id == fact.id }
+        }
         var seen = Set<String>()
-        return (current + outdated).filter { seen.insert($0.id).inserted }
+        return (reviews.current(for: summary, in: context) + retired).filter { seen.insert($0.id).inserted }
     }
 
     static func isPending(_ fact: PatientWikiFact, reviews: PatientWikiReviews?, context: PatientWikiContext) -> Bool {

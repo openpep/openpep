@@ -478,6 +478,33 @@ struct PatientWikiReviews: Codable, Sendable {
         }.sorted { $0.id < $1.id }
     }
 
+    /// What the IPS shows now: every fact the current wiki proposes, plus the items the professional
+    /// added or reworded. A rejection or a complementary note in force removes a fact; an earlier
+    /// acceptance of a fact the wiki no longer proposes is not carried forward.
+    func current(for summary: PatientWikiSummary, in context: PatientWikiContext) -> [PatientWikiFact] {
+        guard patientID == context.patient.patientID,
+              summary.sources.allSatisfy({ source in context.entries.contains { $0.id == source.id && $0.source == source.path } }) else {
+            return []
+        }
+        var latest: [String: PatientWikiReview] = [:]
+        for record in records { latest[record.fact.id] = record }
+        let authored = latest.values.filter { record in
+            record.decision == .accepted
+                && (record.replacesFactID != nil || !(record.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }.map(\.fact)
+        let superseded = supersededIDs
+        var seen = Set<String>()
+        return (summary.proposals + authored).filter { fact in
+            fact.patientID == patientID && fact.matches(context.entries) && !superseded.contains(fact.id)
+                && latest[fact.id]?.decision != .rejected
+                && ComplementaryNotes.retirementNote(for: fact, in: context.patient.complementaryNotes) == nil
+                && seen.insert(fact.id).inserted
+        }.sorted {
+            $0.draft.label.localizedStandardCompare($1.draft.label) == .orderedAscending
+                || ($0.draft.label == $1.draft.label && $0.id < $1.id)
+        }
+    }
+
     /// Facts available to the single IPS preview. A prior rejection remains a
     /// durable decision and is returned with its original fact so the UI can
     /// show it as excluded and offer a deliberate reconsideration. It is never

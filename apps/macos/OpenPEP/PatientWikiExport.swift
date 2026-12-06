@@ -66,12 +66,33 @@ struct PatientWikiExport {
     static let requiredIPSSections: Set<String> = ["11450-4", "48765-2", "10160-0"]
 
     /// What a publication includes: the latest review accepted the fact, its evidence still
-    /// matches the sources, and no complementary note in force retired it.
-    static func publishableFacts(context: PatientWikiContext, reviews: PatientWikiReviews) -> [PatientWikiFact] {
-        reviews.accepted(in: context).filter {
+    /// matches the sources, and no complementary note in force retired it. Given the wiki summary,
+    /// only what the IPS shows now is included, so an acceptance the wiki dropped is not published.
+    static func publishableFacts(context: PatientWikiContext, reviews: PatientWikiReviews,
+                                 summary: PatientWikiSummary? = nil) -> [PatientWikiFact] {
+        let current = summary.map { Set(reviews.current(for: $0, in: context).map(\.id)) }
+        return reviews.accepted(in: context).filter {
             ComplementaryNotes.retirementNote(for: $0, in: context.patient.complementaryNotes) == nil
+                && current?.contains($0.id) != false
         }
     }
+
+    /// The IPS as the current wiki proposes it, built in memory and never stored. Items keep their
+    /// review notes; nothing here is approved, and divergent items are shown as the latest one.
+    static func ipsPreview(context: PatientWikiContext, reviews: PatientWikiReviews,
+                           summary: PatientWikiSummary, date: Date = Date()) throws -> Data {
+        var preview = reviews
+        let stamp = ISO8601DateFormatter().string(from: date)
+        for fact in reviews.current(for: summary, in: context) where reviews.decision(for: fact) != .accepted {
+            preview.records.append(PatientWikiReview(fact: fact, decision: .accepted, reviewer: previewAuthor,
+                reviewedAt: stamp, note: reviews.latestReview(for: fact)?.note))
+        }
+        return try ipsDocument(context: context, reviews: preview, author: previewAuthor, timestamp: stamp,
+                               version: 1, previousCompositionIdentifier: nil, summary: summary,
+                               allowingConflicts: true).data
+    }
+
+    static let previewAuthor = "Proposta da wiki, não aprovada"
 
     static func ips(context: PatientWikiContext, reviews: PatientWikiReviews, author: String,
                     date: Date = Date()) throws -> Data {
@@ -85,7 +106,8 @@ struct PatientWikiExport {
     /// and each coding is exactly the one stored on the accepted review.
     static func ipsDocument(context: PatientWikiContext, reviews: PatientWikiReviews, author: String,
                             timestamp: String, version: Int,
-                            previousCompositionIdentifier: String?) throws -> PatientIPSDocument {
+                            previousCompositionIdentifier: String?, summary: PatientWikiSummary? = nil,
+                            allowingConflicts: Bool = false) throws -> PatientIPSDocument {
         guard reviews.patientID == context.patient.patientID,
               !author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, author.count <= 300,
               !author.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
@@ -94,8 +116,8 @@ struct PatientWikiExport {
               ISO8601DateFormatter().date(from: timestamp) != nil else {
             throw PatientAIIssue.changed
         }
-        let facts = publishableFacts(context: context, reviews: reviews)
-        guard PatientWikiFact.conflictingIDs(in: facts).isEmpty else {
+        let facts = publishableFacts(context: context, reviews: reviews, summary: summary)
+        guard allowingConflicts || PatientWikiFact.conflictingIDs(in: facts).isEmpty else {
             throw VaultValidationIssue(rule: "wiki.unresolved_conflict", path: "wiki/review.json",
                 message: "Há dados divergentes aceitos para o mesmo assunto. Retire uma das versões na revisão do IPS antes de publicar.")
         }

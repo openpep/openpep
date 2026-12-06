@@ -107,6 +107,41 @@ struct PatientWikiFactsTests {
         #expect(reviews.decision(for: fact) == .rejected)
     }
 
+    @Test("the IPS follows the current wiki: dropped acceptances leave, the professional's items and rejections stay")
+    func currentFollowsTheWiki() throws {
+        let context = try context(text: "Peso 72 kg. Hipertensão em acompanhamento. Lombalgia mecânica. Refere insônia.")
+        let drafts: [PatientWikiFactDraft] = [
+            weight(),
+            .init(kind: .problem, label: "Hipertensão", text: "Em acompanhamento.", source: "F1",
+                  quote: "Hipertensão em acompanhamento."),
+            .init(kind: .problem, label: "Lombalgia", text: "Mecânica.", source: "F1", quote: "Lombalgia mecânica."),
+            .init(kind: .problem, label: "Insônia", text: "Referida.", source: "F1", quote: "Refere insônia."),
+        ]
+        let facts = try PatientWikiFact.bind(drafts, to: context)
+        let (dropped, proposed, retired, added) = (facts[0], facts[1], facts[2], facts[3])
+        var authored = review(added); authored.note = "Incluído pelo médico na revisão."
+        var reviews = PatientWikiReviews(patientID: patientID,
+            records: [review(dropped), review(retired, decision: .rejected), authored])
+        let summary = PatientWikiSummary(markdown: "# Resumo breve\n\nResumo sintético. [F1]",
+            sourceFingerprint: context.fingerprint, model: "synthetic", generatedAt: "2026-09-07T12:00:00Z",
+            sources: [proposed.source], overview: "Resumo sintético. [F1]", exclusions: context.exclusions,
+            proposals: [proposed, retired], persistedData: Data("summary".utf8))
+
+        #expect(Set(reviews.current(for: summary, in: context).map(\.id)) == [proposed.id, added.id])
+        #expect(Set(PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: context).map(\.id))
+                == [proposed.id, added.id, retired.id])
+        // Only approved items are published, and only while the IPS still shows them.
+        #expect(PatientWikiExport.publishableFacts(context: context, reviews: reviews, summary: summary).map(\.id) == [added.id])
+        #expect(PatientWikiExport.publishableFacts(context: context, reviews: reviews).contains { $0.id == dropped.id })
+        let preview = String(decoding: try PatientWikiExport.ipsPreview(context: context, reviews: reviews, summary: summary),
+                             as: UTF8.self)
+        #expect(preview.contains("Hipertensão") && preview.contains("Insônia"))
+        #expect(!preview.contains("Lombalgia") && !preview.contains("\"value\" : 72"))
+        reviews.records.append(review(proposed))
+        #expect(Set(PatientWikiExport.publishableFacts(context: context, reviews: reviews, summary: summary).map(\.id))
+                == [proposed.id, added.id])
+    }
+
     @Test("review decisions persist, reject stale writes and survive summary regeneration")
     func reviewPersistence() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "openpep-wiki-review-" + UUID().uuidString)

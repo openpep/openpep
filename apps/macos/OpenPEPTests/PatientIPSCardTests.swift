@@ -106,7 +106,8 @@ struct PatientIPSCardTests {
         #expect(card.others.first { $0.title == "Imunizações" }?.lines.first?.detail == "A avaliar")
         #expect(card.others.first { $0.title == "Procedimentos" }?.lines.map(\.label) == ["Colecistectomia"])
         try expectPlainWords(card)
-        #expect(PatientIPSCard.pendingText(1) == "1 mudança a publicar" && PatientIPSCard.pendingText(3) == "3 mudanças a publicar")
+        #expect(PatientIPSCard.pendingText(1) == "1 mudança desde a última exportação"
+                && PatientIPSCard.pendingText(3) == "3 mudanças desde a última exportação")
     }
 
     private func expectPlainWords(_ card: PatientIPSCard) throws {
