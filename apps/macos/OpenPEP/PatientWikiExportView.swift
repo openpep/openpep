@@ -103,8 +103,11 @@ struct PatientWikiExportView: View {
         _currentExpectedReviews = State(initialValue: expectedReviews)
     }
 
+    /// The same items the IPS shows, so nothing dropped by the wiki is offered for publication.
     private var candidateFacts: [PatientWikiFact] {
-        PatientWikiApproval.candidates(reviews: reviews, summary: summary, context: context, proposals: proposals)
+        let shown = Set(PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: context).map(\.id))
+        return PatientWikiApproval.candidates(reviews: reviews, summary: summary, context: context, proposals: proposals)
+            .filter { shown.contains($0.id) }
     }
 
     private var reviewerIsConfigured: Bool {

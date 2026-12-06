@@ -5,8 +5,8 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// What the compact card shows for one published version. Everything comes from the stored
-/// document, never from the wiki, and only in plain clinical Portuguese.
+/// What the compact card shows for one IPS document, in plain clinical Portuguese: a stored
+/// version as published, or the current wiki proposal built in memory and not yet approved.
 struct PatientIPSCard: Equatable {
     struct Line: Equatable, Identifiable {
         let id: Int
@@ -38,8 +38,15 @@ struct PatientIPSCard: Equatable {
     }
 
     static func pendingText(_ count: Int) -> String {
-        count == 1 ? "1 mudança a publicar" : "\(count) mudanças a publicar"
+        count == 1 ? "1 mudança desde a última exportação" : "\(count) mudanças desde a última exportação"
     }
+
+    /// Items added to or dropped from the IPS since a version, by review identity.
+    static func changes(current: [PatientWikiFact], since publication: PatientIPSPublication) -> Int {
+        Set(current.map(\.id)).symmetricDifference(publication.items.compactMap(\.itemKey)).count
+    }
+
+    static let currentVersionLine = "IPS atual · proposta da wiki, ainda não aprovada · a aprovação acontece ao exportar"
 
     /// The general known-absence concept ("no known allergy"); narrower claims are listed as items.
     private static let knownAbsence = "716186003"
@@ -51,7 +58,15 @@ struct PatientIPSCard: Equatable {
 
     static func make(_ publication: PatientIPSPublication, isLatest: Bool, patientName: String,
                      age: Int?) -> PatientIPSCard {
-        let bundle = (try? JSONSerialization.jsonObject(with: publication.data)) as? [String: Any] ?? [:]
+        make(bundle: publication.data,
+             versionLine: "IPS versão \(publication.version) · publicado em \(displayDate(publication.publishedAt))"
+                + " · validado por \(publication.publishedBy)",
+             isEarlier: !isLatest, patientName: patientName, age: age)
+    }
+
+    static func make(bundle data: Data, versionLine: String, isEarlier: Bool, patientName: String,
+                     age: Int?) -> PatientIPSCard {
+        let bundle = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let entries = bundle["entry"] as? [[String: Any]] ?? []
         let resources = Dictionary(entries.compactMap { entry -> (String, [String: Any])? in
             guard let url = entry["fullUrl"] as? String, let resource = entry["resource"] as? [String: Any] else { return nil }
@@ -96,9 +111,7 @@ struct PatientIPSCard: Equatable {
         let otherCodes = titles.map(\.code).filter { !gridCodes.contains($0) && $0 != "30954-2" }
         return PatientIPSCard(
             title: age.map { "\(patientName) · \($0) \($0 == 1 ? "ano" : "anos")" } ?? patientName,
-            versionLine: "IPS versão \(publication.version) · publicado em \(displayDate(publication.publishedAt))"
-                + " · validado por \(publication.publishedBy)",
-            isEarlier: !isLatest, allergyText: allergyText, allergies: allergies,
+            versionLine: versionLine, isEarlier: isEarlier, allergyText: allergyText, allergies: allergies,
             grid: gridCodes.map(group), others: otherCodes.filter { sections[$0] != nil }.map(group))
     }
 
@@ -159,13 +172,15 @@ struct PatientIPSCard: Equatable {
     }
 }
 
-/// The compact card of the published IPS on the patient page. It reads the stored versions;
-/// publishing uses the same authenticated action as the publication sheet.
+/// The compact IPS card on the patient page. It shows the current wiki proposal, built in memory,
+/// and every stored version read only. Approval happens once, when the professional exports.
 struct PatientIPSCardView: View {
     let patient: PatientSummary
     let context: PatientHistoryContext
     let canWrite: Bool
     @State private var publications: [PatientIPSPublication] = []
+    @State private var preview: Data?
+    /// 0 is the current proposal; nil follows it, or the latest version when there is none.
     @State private var selectedVersion: Int?
     @State private var pending = 0
     @State private var expanded: String?
@@ -174,9 +189,15 @@ struct PatientIPSCardView: View {
     @State private var refresh = UUID()
     @Environment(\.authenticateDeviceOwner) private var authenticate
 
+    private var showsCurrent: Bool {
+        preview != nil && (selectedVersion == 0 || selectedVersion == nil)
+    }
+
     private var shown: PatientIPSPublication? {
         publications.first { $0.version == selectedVersion } ?? publications.last
     }
+
+    private var patientName: String { patient.record?.fullName ?? patient.displayName }
 
     var body: some View {
         Group {
@@ -184,10 +205,16 @@ struct PatientIPSCardView: View {
                 Label("O IPS publicado tem alteração detectada fora do aplicativo e não é exibido. " + message,
                       systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondary)
+            } else if showsCurrent, let preview {
+                card(PatientIPSCard.make(bundle: preview, versionLine: PatientIPSCard.currentVersionLine,
+                                         isEarlier: false, patientName: patientName, age: patient.age()),
+                     publication: nil)
             } else if let shown {
                 card(PatientIPSCard.make(shown, isLatest: shown.version == publications.last?.version,
-                                         patientName: patient.record?.fullName ?? patient.displayName, age: patient.age()),
+                                         patientName: patientName, age: patient.age()),
                      publication: shown)
+            } else if let issue {
+                Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
             }
         }
         .task(id: (patient.ips.publication?.sha256 ?? "") + refresh.uuidString) { await load() }
@@ -196,7 +223,8 @@ struct PatientIPSCardView: View {
         }
     }
 
-    private func card(_ card: PatientIPSCard, publication: PatientIPSPublication) -> some View {
+    /// `publication` is nil for the current proposal.
+    private func card(_ card: PatientIPSCard, publication: PatientIPSPublication?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -206,24 +234,30 @@ struct PatientIPSCardView: View {
                         Label("Versão anterior · somente leitura", systemImage: "clock.arrow.circlepath")
                             .font(.caption.weight(.medium)).foregroundStyle(.orange)
                     }
+                    if publication == nil, let latest = publications.last {
+                        Text("Última exportação: versão \(latest.version) em \(PatientIPSCard.displayDate(latest.publishedAt))"
+                             + (pending > 0 ? " · " + PatientIPSCard.pendingText(pending) : " · sem mudanças"))
+                            .font(.caption).foregroundStyle(pending > 0 ? .orange : .secondary)
+                    }
                 }
                 Spacer()
-                if publications.count > 1 {
-                    Picker("Versão", selection: Binding(get: { shown?.version ?? 0 }, set: { selectedVersion = $0 })) {
+                if publications.count + (preview == nil ? 0 : 1) > 1 {
+                    Picker("Versão", selection: Binding(get: { showsCurrent ? 0 : shown?.version ?? 0 },
+                                                        set: { selectedVersion = $0 })) {
+                        if preview != nil { Text("Atual · não aprovado").tag(0) }
                         ForEach(publications.reversed(), id: \.version) { item in
                             Text("Versão \(item.version) · \(PatientIPSCard.displayDate(item.publishedAt))").tag(item.version)
                         }
                     }.fixedSize()
                 }
-                Button("Exportar") { export(publication) }.disabled(busy)
-            }
-            if pending > 0 && !card.isEarlier {
-                HStack {
-                    Text(PatientIPSCard.pendingText(pending)).font(.callout).foregroundStyle(.orange)
-                    Button("Publicar versão do IPS", systemImage: "checkmark.seal") { publish() }
+                if let publication {
+                    Button("Exportar") { export(publication) }.disabled(busy)
+                } else {
+                    Button("Aprovar e exportar…", systemImage: "checkmark.seal") { approveAndExport() }
                         .disabled(!canWrite || busy || PatientWikiProfessionalIdentity.displayName.isEmpty)
-                    if busy { ProgressView().controlSize(.small) }
+                        .help("Confirma o IPS atual como uma nova versão publicada e salva uma cópia onde você escolher.")
                 }
+                if busy { ProgressView().controlSize(.small) }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Label("Alergias", systemImage: "allergens").font(.headline)
@@ -270,60 +304,83 @@ struct PatientIPSCardView: View {
 
     @MainActor private func load() async {
         let patient = patient, context = context
-        let result = await Task.detached { () -> ([PatientIPSPublication], Int) in
+        let result = await Task.detached { () -> ([PatientIPSPublication], Data?, Int, String?) in
             let access = context.authorizationURL.startAccessingSecurityScopedResource()
             defer { if access { context.authorizationURL.stopAccessingSecurityScopedResource() } }
             let publications = PatientIPSInspector().publications(patientURL: patient.url)
-            guard let latest = publications.last else { return ([], 0) }
-            let pending: Int = (try? { () throws -> Int in
+            // Reading only: the proposal is rebuilt from the wiki and the sources; nothing is written.
+            let current = Result { () throws -> (Data, Int)? in
                 let store = PatientWikiStore()
                 let saved = try store.load(for: patient)
+                guard let summary = saved.summary else { return nil }
                 let wiki = try PatientWikiContext.load(context: context, corrections: saved.corrections?.markdown ?? "")
                 let reviews = try store.loadReviews(for: wiki.patient).0
-                guard PatientIPSArtifact.hasUnpublishedChanges(latest, context: wiki, reviews: reviews) else { return 0 }
-                let current = Set(PatientWikiExport.publishableFacts(context: wiki, reviews: reviews).map(\.id))
-                let published = Set(latest.items.compactMap(\.itemKey))
-                return max(1, current.symmetricDifference(published).count)
-            }()) ?? 0
-            return (publications, pending)
+                let data = try PatientWikiExport.ipsPreview(context: wiki, reviews: reviews, summary: summary)
+                guard let latest = publications.last else { return (data, 0) }
+                return (data, PatientIPSCard.changes(current: reviews.current(for: summary, in: wiki), since: latest))
+            }
+            switch current {
+            case let .success(value): return (publications, value?.0, value?.1 ?? 0, nil)
+            case let .failure(error):
+                return (publications, nil, 0, "Não foi possível montar o IPS atual a partir da wiki. " + error.localizedDescription)
+            }
         }.value
         publications = result.0
-        pending = result.1
-        if let selectedVersion, !publications.contains(where: { $0.version == selectedVersion }) { self.selectedVersion = nil }
+        preview = result.1
+        pending = result.2
+        if let message = result.3 { issue = message }
+        if let selectedVersion, selectedVersion != 0, !publications.contains(where: { $0.version == selectedVersion }) {
+            self.selectedVersion = nil
+        }
     }
 
-    private func publish() {
+    /// Chooses the destination first, so cancelling writes nothing; then approves, publishes and copies.
+    private func approveAndExport() {
+        guard let parent = chooseDestination() else { return }
         busy = true; issue = nil
         let context = context, author = PatientWikiProfessionalIdentity.displayName
         Task { @MainActor in
             defer { busy = false }
             do {
-                try await authenticate("Publicar versão do IPS no OpenPEP")
-                let publication = try await Task.detached { try PatientIPSActions.publish(historyContext: context, author: author) }.value
+                try await authenticate("Aprovar e exportar o IPS no OpenPEP")
+                let publication = try await Task.detached {
+                    try PatientIPSActions.approveCurrent(historyContext: context, author: author)
+                }.value
+                let destination = try copy(publication, to: parent)
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
                 selectedVersion = nil
-                issue = "IPS publicado: versão \(publication.version)."
+                issue = "IPS aprovado e exportado: versão \(publication.version)."
                 refresh = UUID()
             } catch { issue = error.localizedDescription }
         }
     }
 
     private func export(_ publication: PatientIPSPublication) {
+        guard let parent = chooseDestination() else { return }
+        do {
+            let destination = try copy(publication, to: parent)
+            NSWorkspace.shared.activateFileViewerSelecting([destination])
+            issue = "Versão \(publication.version) exportada."
+        } catch { issue = error.localizedDescription }
+    }
+
+    private func chooseDestination() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Escolher destino"
-        guard panel.runModal() == .OK, let parent = panel.url else { return }
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    private func copy(_ publication: PatientIPSPublication, to parent: URL) throws -> URL {
         let parentAccess = parent.startAccessingSecurityScopedResource()
         let vaultAccess = context.authorizationURL.startAccessingSecurityScopedResource()
         defer {
             if parentAccess { parent.stopAccessingSecurityScopedResource() }
             if vaultAccess { context.authorizationURL.stopAccessingSecurityScopedResource() }
         }
-        do {
-            let destination = try PatientIPSActions.export(publication, patient: patient, vaultURL: context.vaultURL, to: parent)
-            NSWorkspace.shared.activateFileViewerSelecting([destination])
-            issue = "Versão \(publication.version) exportada."
-        } catch { issue = error.localizedDescription }
+        return try PatientIPSActions.export(publication, patient: patient, vaultURL: context.vaultURL, to: parent)
     }
 }

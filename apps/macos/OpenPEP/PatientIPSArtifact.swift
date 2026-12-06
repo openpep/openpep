@@ -42,10 +42,10 @@ enum PatientIPSArtifact {
     /// Whether accepted facts differ from the latest publication: the same build, with the latest
     /// version's number, chain, author and time, must give back its exact bytes.
     static func hasUnpublishedChanges(_ publication: PatientIPSPublication, context: PatientWikiContext,
-                                      reviews: PatientWikiReviews) -> Bool {
+                                      reviews: PatientWikiReviews, summary: PatientWikiSummary? = nil) -> Bool {
         guard let rebuilt = try? PatientWikiExport.ipsDocument(context: context, reviews: reviews,
             author: publication.publishedBy, timestamp: publication.publishedAt, version: publication.version,
-            previousCompositionIdentifier: publication.previousCompositionIdentifier) else { return true }
+            previousCompositionIdentifier: publication.previousCompositionIdentifier, summary: summary) else { return true }
         return rebuilt.data != publication.data
     }
 }
@@ -413,7 +413,8 @@ struct PatientIPSPublisher {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         let timestamp = formatter.string(from: publishedAt)
         let document = try PatientWikiExport.ipsDocument(context: context, reviews: reviews, author: author,
-            timestamp: timestamp, version: version, previousCompositionIdentifier: previous?.compositionIdentifier)
+            timestamp: timestamp, version: version, previousCompositionIdentifier: previous?.compositionIdentifier,
+            summary: summary)
         let fileName = PatientIPSArtifact.fileName(version)
 
         var lines = Data()
@@ -548,7 +549,7 @@ enum PatientIPSActions {
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
         // A version identical to the latest one would be an undeletable duplicate.
         if let latest = context.patient.ips.publication,
-           !PatientIPSArtifact.hasUnpublishedChanges(latest, context: context, reviews: reviews) {
+           !PatientIPSArtifact.hasUnpublishedChanges(latest, context: context, reviews: reviews, summary: saved.summary) {
             throw ipsIssue("ips.no_changes", context.patient.patientID,
                            "Não há mudanças aceitas desde a versão \(latest.version) do IPS.")
         }
@@ -558,6 +559,41 @@ enum PatientIPSActions {
             guard latest.fingerprint == context.fingerprint,
                   try store.loadReviews(for: latest.patient).1 == bytes else { throw PatientAIIssue.changed }
         }
+    }
+
+    /// Approves what the IPS shows now and publishes it as the next version, or returns the latest
+    /// version when nothing changed. This is the only approval the IPS asks for, right before export;
+    /// the caller authenticated the device owner.
+    static func approveCurrent(historyContext: PatientHistoryContext, author: String,
+                               at date: Date = Date()) throws -> PatientIPSPublication {
+        let granted = historyContext.authorizationURL.startAccessingSecurityScopedResource()
+        defer { if granted { historyContext.authorizationURL.stopAccessingSecurityScopedResource() } }
+        let store = PatientWikiStore()
+        let vault = try VaultReader().open(historyContext.vaultURL)
+        guard let patient = vault.patients.first(where: { $0.patientID == historyContext.patientID }) else {
+            throw PatientAIIssue.patientUnavailable
+        }
+        let saved = try store.load(for: patient)
+        guard let summary = saved.summary else {
+            throw ipsIssue("ips.no_summary", patient.patientID, "O resumo do paciente ainda não foi gerado.")
+        }
+        let context = try PatientWikiContext.load(context: historyContext, corrections: saved.corrections?.markdown ?? "")
+        let (reviews, bytes) = try store.loadReviews(for: context.patient)
+        let current = reviews.current(for: summary, in: context)
+        // Refuse divergent items before writing any acceptance, so a failed export leaves no trace.
+        guard PatientWikiFact.conflictingIDs(in: current).isEmpty else {
+            throw VaultValidationIssue(rule: "wiki.unresolved_conflict", path: "wiki/review.json",
+                message: "Há dados divergentes para o mesmo assunto. Retire uma das versões na revisão do IPS antes de exportar.")
+        }
+        let selected = Set(current.filter { reviews.decision(for: $0) != .accepted }.map(\.id))
+        let approved = selected.isEmpty ? reviews : try PatientWikiApproval.approve(summary: summary, context: context,
+            historyContext: historyContext, reviews: reviews, expectedReviews: bytes, proposals: [],
+            selectedIDs: selected, reviewer: author).reviews
+        if let latest = context.patient.ips.publication,
+           !PatientIPSArtifact.hasUnpublishedChanges(latest, context: context, reviews: approved, summary: summary) {
+            return latest
+        }
+        return try publish(historyContext: historyContext, author: author, at: date)
     }
 
     /// Copies the latest stored version as is; nothing is rebuilt.
