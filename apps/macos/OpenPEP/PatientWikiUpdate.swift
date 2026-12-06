@@ -326,9 +326,10 @@ struct PatientWikiUpdater: Sendable {
         } else if proposals == 0 {
             text = "A narrativa foi atualizada, mas a IA não retornou itens para os cards do IPS. Confira as fontes antes de concluir a revisão."
         } else {
-            text = omitted > 0 ? "IPS atualizado. Dados não incluídos no IPS: \(omitted). Confira as fontes." : "IPS atualizado."
+            // Success says nothing: the boxes show the result; omitted data is an icon beside the date.
+            text = ""
         }
-        if lint > 0 { text += " A conferência do resumo encontrou \(lint) \(lint == 1 ? "aviso" : "avisos")." }
+        if lint > 0 { text += (text.isEmpty ? "" : " ") + "A conferência do resumo encontrou \(lint) \(lint == 1 ? "aviso" : "avisos")." }
         return text
     }
 

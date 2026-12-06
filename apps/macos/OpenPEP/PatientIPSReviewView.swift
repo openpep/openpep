@@ -31,10 +31,11 @@ struct PatientWikiReviewView: View {
     let historyContext: PatientHistoryContext
     let canWrite: Bool
     var onEditingChange: (Bool) -> Void = { _ in }
+    /// Opened from the export icon beside "Reconstruir".
+    var showingExport: Binding<Bool> = .constant(false)
     @State private var reviews: PatientWikiReviews?
     @State private var expectedData: Data?
     @State private var issue: String?
-    @State private var showingExport = false
     @State private var saving = false
     @State private var revision = 0
     @State private var editing: PatientIPSEditTarget?
@@ -85,10 +86,6 @@ struct PatientWikiReviewView: View {
                 box(board.box("medications"))
             }
             others(board)
-            if summary.omittedFactCount > 0 {
-                Text("Dados não incluídos no IPS: \(summary.omittedFactCount). Confira os documentos.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             HStack(alignment: .top) {
                 if !retired.isEmpty {
                     DisclosureGroup("Marcados como errados (\(retired.count))") {
@@ -101,12 +98,6 @@ struct PatientWikiReviewView: View {
                         }.padding(.top, 4)
                     }.font(.callout).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Menu {
-                    Button("Exportar wiki OKF…") { showingExport = true }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help("Mais opções")
             }
             if saving { ProgressView("Salvando…").controlSize(.small) }
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
@@ -151,7 +142,7 @@ struct PatientWikiReviewView: View {
                 }
             }.padding(24).frame(minWidth: 560, idealWidth: 640, minHeight: 420)
         }
-        .sheet(isPresented: $showingExport, onDismiss: { revision += 1 }) {
+        .sheet(isPresented: showingExport, onDismiss: { revision += 1 }) {
             PatientWikiExportView(summary: summary, context: sourceContext, historyContext: historyContext,
                 expectedReviews: expectedData)
         }
@@ -173,24 +164,43 @@ struct PatientWikiReviewView: View {
         HStack(spacing: 6) {
             Label(box.title, systemImage: box.symbol).font(.headline).foregroundStyle(tint ?? .primary)
             Spacer(minLength: 8)
-            Button { issue = nil; editing = .init(section: PatientIPSBoard.editorSection(box.id), fact: nil) } label: {
-                Image(systemName: "plus").frame(width: 22, height: 22)
-            }.buttonStyle(.borderless).disabled(!canReview)
-                .accessibilityLabel("Incluir em \(box.title)").help("Incluir um item")
+            addButton(box)
         }
     }
 
-    private func allergyBox(_ box: PatientIPSBoard.Box) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            header(box, tint: .red)
-            if box.lines.isEmpty {
+    /// Red only for a real allergy. "Nega alergias" reads as a plain line; nothing recorded is a small
+    /// alert, because not informed is not the same as denied.
+    @ViewBuilder private func allergyBox(_ box: PatientIPSBoard.Box) -> some View {
+        if box.lines.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Text("Alergias não informadas").foregroundStyle(.secondary)
-                Text("Sem registro não significa ausência de alergias.").font(.caption).foregroundStyle(.secondary)
+                    .help("Sem registro não significa ausência de alergias.")
+                addButton(box)
+                Spacer()
+            }.font(.callout)
+        } else if !box.lines.contains(where: \.isAllergy) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: box.symbol).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) { ForEach(box.lines) { line in lineView(line) } }
+                addButton(box)
+                Spacer()
             }
-            ForEach(box.lines) { line in lineView(line) }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                header(box, tint: .red)
+                ForEach(box.lines) { line in lineView(line) }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func addButton(_ box: PatientIPSBoard.Box) -> some View {
+        Button { issue = nil; editing = .init(section: PatientIPSBoard.editorSection(box.id), fact: nil) } label: {
+            Image(systemName: "plus").frame(width: 22, height: 22)
+        }.buttonStyle(.borderless).disabled(!canReview)
+            .accessibilityLabel("Incluir em \(box.title)").help("Incluir um item")
     }
 
     private func box(_ box: PatientIPSBoard.Box) -> some View {

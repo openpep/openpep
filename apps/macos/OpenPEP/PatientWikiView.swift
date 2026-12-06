@@ -30,8 +30,11 @@ struct PatientWikiView: View {
     var initialPage: String? = nil
     var concepts: [VaultConceptLink] = []
     var onOpenConcept: ((String) -> Void)? = nil
-    /// False while the patient page shows a published IPS version: the editable boxes are the current IPS only.
-    var showsIPSBoard = true
+    /// The IPS version the patient page shows: nil or 0 is the current IPS, with its editable boxes and the
+    /// export icon; another number is an exported version, read only, drawn by the page instead.
+    var ipsVersion: Binding<Int?>? = nil
+    private var showsIPSBoard: Bool { (ipsVersion?.wrappedValue ?? 0) == 0 }
+    @State private var showingWikiExport = false
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
     @State private var saved: PatientWikiSnapshot?
@@ -71,9 +74,9 @@ struct PatientWikiView: View {
         initialPage: String? = nil,
         concepts: [VaultConceptLink] = [],
         onOpenConcept: ((String) -> Void)? = nil,
-        showsIPSBoard: Bool = true
+        ipsVersion: Binding<Int?>? = nil
     ) {
-        self.showsIPSBoard = showsIPSBoard
+        self.ipsVersion = ipsVersion
         self.isEmbedded = isEmbedded
         self.part = part
         self.patient = patient
@@ -108,7 +111,7 @@ struct PatientWikiView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if isEmbedded { compactGenerationControls } else { generationControls }
                 if let issue { Text(issue).foregroundStyle(.secondary).textSelection(.enabled) }
-                if let message = job.message, message != issue {
+                if let message = job.message, !message.isEmpty, message != issue {
                     Text(message).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if let error = saved?.summaryIssue { Text(error).foregroundStyle(.secondary) }
@@ -142,7 +145,7 @@ struct PatientWikiView: View {
                     PatientWikiReviewView(summary: summary, sourceContext: sources,
                         historyContext: context, canWrite: canWrite && !invalidated && sources.writingAllowed
                             && !sources.patient.isArchived && job.phase != .running,
-                        onEditingChange: { editingIPS = $0 })
+                        onEditingChange: { editingIPS = $0 }, showingExport: $showingWikiExport)
                 }
                 if showsSummary, let summary = saved?.summary {
                     if let pages = saved?.pages {
@@ -184,12 +187,7 @@ struct PatientWikiView: View {
                         }
                     }
                 }
-                if part == .ips {
-                    if showsIPSBoard {
-                        Text("Clique num item para ver os detalhes, editar, deixar fora da exportação ou marcar como errado.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
+                if part != .ips {
                     DisclosureGroup("Notas complementares do médico") { complementaryNotesSection }
                 }
             }
@@ -253,6 +251,12 @@ struct PatientWikiView: View {
                 if let summary = saved?.summary {
                     Label("\(part == .ips ? "IPS" : "Resumo") por IA · \(Self.displayDate(summary.generatedAt))", systemImage: "sparkles")
                         .font(.caption).foregroundStyle(.secondary)
+                    if part == .ips, summary.omittedFactCount > 0 {
+                        // Discreet: the count matters only to whoever checks the sources.
+                        Image(systemName: "tray.and.arrow.down").font(.caption).foregroundStyle(.tertiary)
+                            .help("\(summary.omittedFactCount) \(summary.omittedFactCount == 1 ? "dado das fontes não entrou" : "dados das fontes não entraram") no IPS. Confira os documentos.")
+                            .accessibilityLabel("Dados não incluídos no IPS: \(summary.omittedFactCount)")
+                    }
                 }
                 Spacer()
                 if busy {
@@ -267,6 +271,10 @@ struct PatientWikiView: View {
                     .help("Uma atualização reescreve o resumo completo e as propostas do IPS a partir das fontes.")
                 if saved?.summary != nil {
                     Button("Reconstruir") { generate(.rebuild) }.disabled(!canGenerateIPS)
+                }
+                if part == .ips, let ipsVersion, saved?.summary != nil {
+                    PatientIPSExportMenu(patient: patient, context: context, canWrite: canWrite && !busy,
+                                         selectedVersion: ipsVersion, onExportWiki: { showingWikiExport = true })
                 }
             }
             if !allowsText { Text("Ative a IA de texto em Configurações para gerar.").font(.caption).foregroundStyle(.secondary) }

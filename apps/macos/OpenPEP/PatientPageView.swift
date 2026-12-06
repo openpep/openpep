@@ -100,7 +100,6 @@ struct PatientPageView<Actions: View>: View {
     @State private var copiedCPF = false
     /// The IPS version shown: nil or 0 is the current one, with its editable boxes.
     @State private var ipsVersion: Int?
-    private var showsCurrentIPS: Bool { (ipsVersion ?? 0) == 0 }
     @State private var ipsRefresh = UUID()
     @State private var summaryAvailability: PatientSummaryAvailability?
     @State private var summaryChecked = false
@@ -189,13 +188,12 @@ struct PatientPageView<Actions: View>: View {
             }
     }
 
-    /// The IPS header and versions first; the editable boxes of the current IPS follow.
+    /// The current IPS as editable boxes; an exported version, when picked from the export icon, takes their place.
     @ViewBuilder private var ipsSection: some View {
-        PatientIPSCardView(patient: patient, context: context, canWrite: canWrite, selectedVersion: $ipsVersion)
+        PatientIPSVersionView(patient: patient, context: context, selectedVersion: $ipsVersion)
             .id(context.patientID)
-            .padding([.horizontal, .top], 24)
         PatientWikiView(patient: patient, context: context, canWrite: canWrite, automaticallyUpdates: true,
-                        isEmbedded: true, part: .ips, showsIPSBoard: showsCurrentIPS)
+                        isEmbedded: true, part: .ips, ipsVersion: $ipsVersion)
             .id(context.patientID)
             .padding(24)
     }

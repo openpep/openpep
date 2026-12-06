@@ -22,6 +22,9 @@ struct PatientIPSBoard: Equatable {
         let included: Bool
         let sourceChanged: Bool
         let hasConflict: Bool
+        /// A real allergy: neither a denial ("nega alergias", "nega alergia a dipirona") nor a refuted one.
+        /// Only these turn the allergy box red.
+        var isAllergy: Bool { PatientIPSBoard.isAllergy(primary) }
     }
 
     struct Box: Identifiable, Equatable {
@@ -111,6 +114,19 @@ struct PatientIPSBoard: Equatable {
         case .problem, .allergy:
             return ""
         }
+    }
+
+    static func isAllergy(_ fact: PatientWikiFact) -> Bool {
+        fact.draft.kind == .allergy && fact.draft.certainty != "refuted" && !statesAbsence(fact)
+    }
+
+    /// The general "no known allergy" concept, or a label that plainly says so.
+    static func statesAbsence(_ fact: PatientWikiFact) -> Bool {
+        guard fact.draft.kind == .allergy else { return false }
+        if fact.terminology?.code == "716186003" { return true }
+        let label = PatientSearch.normalize(fact.draft.label)
+        return ["nega alergia", "nenhuma alergia", "sem alergia", "nao ha alergia", "alergias negadas", "nega alergias"]
+            .contains { label.hasPrefix($0) }
     }
 
     static func qualifier(_ fact: PatientWikiFact) -> String? {
