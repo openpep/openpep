@@ -76,4 +76,33 @@ struct ConsultationCaptureSettingsTests {
         #expect(MouseHistoryDirection(buttonNumber: 2) == nil)
         #expect(MouseHistoryDirection(buttonNumber: 5) == nil)
     }
+
+    @Test func swipeBetweenPagesFollowsSafari() {
+        #expect(MouseHistoryDirection(swipeAmount: 1) == .back)
+        #expect(MouseHistoryDirection(swipeAmount: -1) == .forward)
+        #expect(MouseHistoryDirection(swipeAmount: 0) == nil)
+        #expect(MouseHistoryDirection.startsSwipe(deltaX: 6, deltaY: 1, trackingEnabled: true, horizontallyScrollable: false))
+        #expect(MouseHistoryDirection.startsSwipe(deltaX: -6, deltaY: 2, trackingEnabled: true, horizontallyScrollable: false))
+        // Vertical or diagonal scrolling stays scrolling.
+        #expect(!MouseHistoryDirection.startsSwipe(deltaX: 3, deltaY: 2, trackingEnabled: true, horizontallyScrollable: false))
+        #expect(!MouseHistoryDirection.startsSwipe(deltaX: 0, deltaY: 0, trackingEnabled: true, horizontallyScrollable: false))
+        // The system setting off, or content that scrolls sideways, keeps the gesture.
+        #expect(!MouseHistoryDirection.startsSwipe(deltaX: 6, deltaY: 0, trackingEnabled: false, horizontallyScrollable: false))
+        #expect(!MouseHistoryDirection.startsSwipe(deltaX: 6, deltaY: 0, trackingEnabled: true, horizontallyScrollable: true))
+    }
+
+    @MainActor
+    @Test func inPageHistoryGoesFirstAndOnlyForItsOwner() {
+        let history = InPageHistory()
+        var moves: [String] = []
+        #expect(!history.goBack() && !history.goForward())
+        history.update(owner: "a", canGoBack: true, canGoForward: false,
+                       back: { moves.append("back") }, forward: { moves.append("forward") })
+        #expect(history.goBack() && !history.goForward())
+        history.clear(owner: "b")
+        #expect(history.canGoBack)
+        history.clear(owner: "a")
+        #expect(!history.canGoBack && !history.goBack())
+        #expect(moves == ["back"])
+    }
 }

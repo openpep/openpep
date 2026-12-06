@@ -40,6 +40,13 @@ struct PatientWikiPagesViewTests {
         navigation.back()
         navigation.back()
         #expect(navigation.current == "summary.md" && navigation.history.isEmpty)
+        #expect(navigation.forwardHistory == ["index.md", "problemas/cefaleia.md"])
+        navigation.forward()
+        #expect(navigation.current == "problemas/cefaleia.md" && navigation.forwardHistory == ["index.md"])
+        navigation.open("medicamentos/losartana.md")
+        #expect(navigation.forwardHistory.isEmpty && navigation.history == ["summary.md", "problemas/cefaleia.md"])
+        navigation.forward()
+        #expect(navigation.current == "medicamentos/losartana.md")
         #expect(PatientWikiPageNavigation(home: "index.md").current == "index.md")
     }
 
