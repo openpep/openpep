@@ -68,6 +68,30 @@ enum AITextSettings {
         return result
     }
 
+    /// The same consent, model and key as `configuredRequest`, for a request whose model reads with tools.
+    @MainActor
+    static func configuredToolRequest(input: String, instructions: String, tools: [OpenAITextTool],
+                                      limits: OpenAIToolLoopLimits,
+                                      onToolCall progress: OpenAITextService.ToolProgress? = nil) async throws -> OpenAIToolLoopResult {
+        guard UserDefaults.standard.bool(forKey: enabledKey) else {
+            throw AITextSettingsIssue.disabled
+        }
+        let model = UserDefaults.standard.string(forKey: modelKey) ?? defaultModel
+        guard let data = try IntegrationCredentialStore().read(account: OpenAIKeyInput.account),
+              let key = String(data: data, encoding: .utf8) else {
+            throw AITextSettingsIssue.missingKey
+        }
+        try Task.checkCancellation()
+        let result = try await OpenAITextService().respondWithTools(input: input, instructions: instructions,
+            model: model, apiKey: key, tools: tools, limits: limits, onToolCall: progress)
+        try Task.checkCancellation()
+        guard UserDefaults.standard.bool(forKey: enabledKey),
+              (UserDefaults.standard.string(forKey: modelKey) ?? defaultModel) == model else {
+            throw AITextSettingsIssue.changed
+        }
+        return result
+    }
+
     @MainActor
     static func configuredConsultationSummaryRequest(
         input: String,
