@@ -1132,7 +1132,9 @@ private func encodedEvent(_ event: LocalAuditEvent) throws -> Data {
     return data
 }
 
-private func appendAuditLine(_ data: Data, to url: URL) throws {
+/// Appends and syncs, truncating back to the previous end if the write fails. Also used by the IPS
+/// validations log.
+func appendAuditLine(_ data: Data, to url: URL) throws {
     let handle = try FileHandle(forUpdating: url)
     defer { try? handle.close() }
     let previousEnd = try handle.seekToEnd()

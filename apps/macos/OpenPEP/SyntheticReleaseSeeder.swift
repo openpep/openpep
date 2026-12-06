@@ -519,6 +519,16 @@ struct SyntheticReleaseSeeder {
       expectedData: nil,
       validateSources: validateSources
     )
+    // The demo reviewer validates the accepted facts as IPS v0001, through the real publisher.
+    let (reviews, _) = try store.loadReviews(for: patient)
+    _ = try PatientIPSPublisher(fileManager: fileManager).publish(
+      context: context,
+      reviews: reviews,
+      summary: try store.load(for: patient).summary,
+      author: SyntheticPatientWikiResponses.reviewer,
+      publishedAt: generatedAt.addingTimeInterval(2),
+      validate: validateSources
+    )
   }
 
   /// `@F#` stands for the date of finalized note F#, which depends on the seeding day.

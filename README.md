@@ -39,10 +39,12 @@ prontuario/
     content/notes/{drafts,final,addenda,complementary}/*.md   notas em Markdown com cabeçalho YAML
     raw/AAAA/MM/asset_<id>.*          PDFs, imagens e textos, com ficha .meta.md (SHA-256 e origem)
     wiki/                             resumo e fatos revisados, derivados das fontes
+    ips/versions/vNNNN.json           IPS publicado, um Bundle FHIR por versão
+    ips/validations.ndjson            quem validou cada item, com o SHA-256 da origem
     .openpep/audit.ndjson             SHA-256 de cada nota final, adendo e nota complementar
 ```
 
-As notas, os adendos, as notas complementares, os documentos importados e as revisões humanas são a fonte. Índices, o resumo da wiki e o IPS são derivados e podem ser reconstruídos a partir dela. A nota final não é editada: correções entram como adendo. Erros da wiki e do IPS são corrigidos por nota complementar, registrada no audit log, que a IA segue em cada reconstrução.
+As notas, os adendos, as notas complementares, os documentos importados e as revisões humanas são a fonte. Índices e o resumo da wiki são derivados e podem ser reconstruídos a partir dela. O IPS é um documento à parte: cada publicação validada pelo profissional vira uma nova versão guardada, e as anteriores são preservadas. A nota final não é editada: correções entram como adendo. Erros da wiki e do IPS são corrigidos por nota complementar, registrada no audit log, que a IA segue em cada reconstrução.
 
 Por isso, **qualquer agente de IA com acesso à pasta lê o prontuário diretamente**, como lê qualquer projeto de código. Não precisa de API, integração ou acesso a um banco de dados. Isso facilita resumir, buscar, migrar e auditar, e abre caminho para que a IA prepare documentos na consulta. Também muda o modelo de segurança. Hoje:
 

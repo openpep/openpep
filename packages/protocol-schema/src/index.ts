@@ -33,6 +33,18 @@ export {
   type ParsedComplementaryNote,
 } from "./complementary-note.js";
 export {
+  ipsSectionCodes,
+  requiredIpsSectionCodes,
+  validateIpsBundle,
+  validateIpsValidationLine,
+  verifyIpsArtifact,
+  type IpsArtifactVerification,
+  type IpsBundleHeader,
+  type IpsValidationItem,
+  type IpsValidationPublished,
+  type IpsValidationRecord,
+} from "./ips-artifact.js";
+export {
   checkpointExpectation,
   validateClinicalLedgerCheckpoint,
   type ClinicalLedgerCheckpoint,
