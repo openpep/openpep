@@ -397,6 +397,31 @@ struct PatientIPSArtifactTests {
         }
     }
 
+    @Test("divergent items stop the export before any acceptance is written")
+    func divergentItemsWriteNothing() throws {
+        try withPublishingVault { _, history, setup in
+            let store = PatientWikiStore()
+            // Same subject, different certainty.
+            var other = setup.facts[0]
+            other.draft.certainty = "suspected"
+            #expect(other.id != setup.facts[0].id)
+            let divergent = [setup.facts[0], other]
+            #expect(PatientWikiFact.conflictingIDs(in: divergent).count == 2)
+            _ = try store.saveSummary(for: setup.context.patient, input: PatientWikiSummaryInput(
+                markdown: "# Resumo breve\n\nRegistro sintético refeito. [F1]", sourceFingerprint: setup.context.fingerprint,
+                model: "synthetic-model", generatedAt: "2026-08-31T12:20:00Z", sources: [setup.facts[0].source],
+                overview: "Registro sintético refeito.", exclusions: setup.context.exclusions,
+                proposals: divergent, promptVersion: Self.fixturePrompt),
+                expectedData: setup.summary.persistedData, expectedCorrectionsData: nil)
+            let before = try store.loadReviews(for: setup.context.patient).1
+            #expect(throws: VaultValidationIssue.self) {
+                _ = try PatientIPSActions.approveCurrent(historyContext: history, author: author, at: fixedDate)
+            }
+            #expect(try store.loadReviews(for: setup.context.patient).1 == before)
+            #expect(!FileManager.default.fileExists(atPath: setup.patientURL.appending(path: "ips").path))
+        }
+    }
+
     private func withPublishingVault(_ body: (VaultSummary, PatientHistoryContext, Setup) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appending(
             path: "openpep-ips-artifact-tests-\(UUID().uuidString)", directoryHint: .isDirectory)

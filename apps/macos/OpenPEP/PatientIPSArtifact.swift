@@ -579,8 +579,13 @@ enum PatientIPSActions {
         }
         let context = try PatientWikiContext.load(context: historyContext, corrections: saved.corrections?.markdown ?? "")
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
-        let selected = Set(reviews.current(for: summary, in: context)
-            .filter { reviews.decision(for: $0) != .accepted }.map(\.id))
+        let current = reviews.current(for: summary, in: context)
+        // Refuse divergent items before writing any acceptance, so a failed export leaves no trace.
+        guard PatientWikiFact.conflictingIDs(in: current).isEmpty else {
+            throw VaultValidationIssue(rule: "wiki.unresolved_conflict", path: "wiki/review.json",
+                message: "Há dados divergentes para o mesmo assunto. Retire uma das versões na revisão do IPS antes de exportar.")
+        }
+        let selected = Set(current.filter { reviews.decision(for: $0) != .accepted }.map(\.id))
         let approved = selected.isEmpty ? reviews : try PatientWikiApproval.approve(summary: summary, context: context,
             historyContext: historyContext, reviews: reviews, expectedReviews: bytes, proposals: [],
             selectedIDs: selected, reviewer: author).reviews

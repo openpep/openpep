@@ -213,6 +213,8 @@ struct PatientIPSCardView: View {
                 card(PatientIPSCard.make(shown, isLatest: shown.version == publications.last?.version,
                                          patientName: patientName, age: patient.age()),
                      publication: shown)
+            } else if let issue {
+                Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
             }
         }
         .task(id: (patient.ips.publication?.sha256 ?? "") + refresh.uuidString) { await load() }
@@ -302,12 +304,12 @@ struct PatientIPSCardView: View {
 
     @MainActor private func load() async {
         let patient = patient, context = context
-        let result = await Task.detached { () -> ([PatientIPSPublication], Data?, Int) in
+        let result = await Task.detached { () -> ([PatientIPSPublication], Data?, Int, String?) in
             let access = context.authorizationURL.startAccessingSecurityScopedResource()
             defer { if access { context.authorizationURL.stopAccessingSecurityScopedResource() } }
             let publications = PatientIPSInspector().publications(patientURL: patient.url)
             // Reading only: the proposal is rebuilt from the wiki and the sources; nothing is written.
-            let current = try? { () throws -> (Data, Int)? in
+            let current = Result { () throws -> (Data, Int)? in
                 let store = PatientWikiStore()
                 let saved = try store.load(for: patient)
                 guard let summary = saved.summary else { return nil }
@@ -316,12 +318,17 @@ struct PatientIPSCardView: View {
                 let data = try PatientWikiExport.ipsPreview(context: wiki, reviews: reviews, summary: summary)
                 guard let latest = publications.last else { return (data, 0) }
                 return (data, PatientIPSCard.changes(current: reviews.current(for: summary, in: wiki), since: latest))
-            }()
-            return (publications, current?.0, current?.1 ?? 0)
+            }
+            switch current {
+            case let .success(value): return (publications, value?.0, value?.1 ?? 0, nil)
+            case let .failure(error):
+                return (publications, nil, 0, "Não foi possível montar o IPS atual a partir da wiki. " + error.localizedDescription)
+            }
         }.value
         publications = result.0
         preview = result.1
         pending = result.2
+        if let message = result.3 { issue = message }
         if let selectedVersion, selectedVersion != 0, !publications.contains(where: { $0.version == selectedVersion }) {
             self.selectedVersion = nil
         }
