@@ -58,7 +58,11 @@ enum PatientWikiPageText {
     static func attributed(_ text: String, page: String, pages: [String], sourceDates: [String: String]) -> AttributedString {
         let tokens = tokens(text)
         let targets = dateTargets(tokens, sourceDates: sourceDates)
-        var result = AttributedString()
+        // The paragraph is parsed as Markdown once, with a placeholder in place of each link, so that
+        // emphasis around a link ("**07/09/2026:**") still closes; each placeholder then takes its
+        // link with the emphasis around it.
+        var source = ""
+        var links: [(placeholder: Character, link: AttributedString)] = []
         for (index, token) in tokens.enumerated() {
             switch token {
             case let .text(value):
@@ -67,8 +71,8 @@ enum PatientWikiPageText {
                 if index + 1 < tokens.count, case .citation = tokens[index + 1] {
                     while value.last?.isWhitespace == true { value.removeLast() }
                 }
-                if result.characters.isEmpty { while value.first?.isWhitespace == true { value.removeFirst() } }
-                if !value.isEmpty { result += PatientWikiInlineText.parsed(value) }
+                if source.isEmpty { while value.first?.isWhitespace == true { value.removeFirst() } }
+                source += value
             case .citation:
                 continue
             case let .page(title, target):
@@ -77,14 +81,33 @@ enum PatientWikiPageText {
                     link.link = URL(string: "\(pageScheme)://\(position)")
                     link.inlinePresentationIntent = .stronglyEmphasized
                 }
-                result += link
+                links.append((placeholder(links.count), link))
+                source.append(links[links.count - 1].placeholder)
             case let .date(value):
                 var date = AttributedString(value)
                 if let label = targets[index] { date.link = URL(string: "\(sourceScheme)://\(label)") }
-                result += date
+                links.append((placeholder(links.count), date))
+                source.append(links[links.count - 1].placeholder)
             }
         }
+        var result = PatientWikiInlineText.parsed(source)
+        for (mark, link) in links {
+            guard let start = result.characters.firstIndex(of: mark) else { continue }
+            let range = start..<result.characters.index(after: start)
+            var piece = link
+            if let emphasis = result[range].inlinePresentationIntent {
+                for run in piece.runs {
+                    piece[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(emphasis)
+                }
+            }
+            result.replaceSubrange(range, with: piece)
+        }
         return result
+    }
+
+    /// A character from Unicode's private use area, which wiki text does not contain.
+    private static func placeholder(_ index: Int) -> Character {
+        Character(Unicode.Scalar(UInt32(0xE000 + index % 0x1900))!)
     }
 
     /// The source a date opens, decided by code: a cited source of the same day anywhere in the
