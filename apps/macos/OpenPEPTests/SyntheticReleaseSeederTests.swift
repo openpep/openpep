@@ -244,6 +244,17 @@ struct SyntheticReleaseSeederTests {
         #expect(!text.contains("{{") && !text.contains("@F"), "\(scenario.name)")
         let log = try String(contentsOf: patient.url.appending(path: "wiki/log.md"), encoding: .utf8)
         #expect(log.contains("- Conferência: sem avisos") && log.contains("- Modelo: \(SyntheticPatientWikiResponses.model)"))
+        // The frozen generation is a rebuild with the corrections it used and no invented token counts,
+        // so the next saved record can be ingested.
+        #expect(log.contains("- Tipo: rebuild\n") && log.contains("- Digest das correções: ") && !log.contains("Tokens"))
+        let history = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
+                                            vaultURL: seeded.url, authorizationURL: seeded.url)
+        let wikiState = try PatientWikiUpdater.read(history)
+        if case .upToDate = PatientWikiIngest.decide(snapshot: wikiState.snapshot, context: wikiState.context,
+                                                      log: wikiState.log, mode: .automatic, fileState: nil) {
+        } else {
+          Issue.record("\(scenario.name): a wiki semeada não está em dia")
+        }
         let reading = try PatientWikiReadingSnapshot.load(context: PatientHistoryContext(
           patientID: patient.patientID, patientName: patient.displayName,
           vaultURL: seeded.url, authorizationURL: seeded.url))

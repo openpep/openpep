@@ -43,6 +43,11 @@ mac-check: check-mac-environment
 		CODE_SIGNING_ALLOWED=NO
 
 # Bench ao vivo da IA, fora dos gates. Lê as chaves do .env local (veja .env.example).
+# BENCH_TESTS escolhe as suítes, por exemplo BENCH_TESTS=-only-testing:OpenPEPTests/PatientWikiIngestBenchTests.
+BENCH_TESTS ?= -only-testing:OpenPEPTests/AIBenchmarkTests \
+	-only-testing:OpenPEPTests/SNOMEDDecisionCoderTests \
+	-only-testing:OpenPEPTests/PatientWikiIngestBenchTests
+
 mac-bench: check-mac-environment
 	env_file="$$(git rev-parse --path-format=absolute --git-common-dir)/../.env"; \
 	set -a; if [ -f "$$env_file" ]; then . "$$env_file"; fi; set +a; \
@@ -58,8 +63,7 @@ mac-bench: check-mac-environment
 		-onlyUsePackageVersionsFromResolvedFile \
 		-skipPackageUpdates \
 		-parallel-testing-enabled NO \
-		-only-testing:OpenPEPTests/AIBenchmarkTests \
-		-only-testing:OpenPEPTests/SNOMEDDecisionCoderTests \
+		$(BENCH_TESTS) \
 		CODE_SIGNING_ALLOWED=NO
 
 # Regera a wiki congelada da demonstração com o modelo real, fora dos gates. Lê a chave do .env

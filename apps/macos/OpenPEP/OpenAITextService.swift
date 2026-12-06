@@ -9,6 +9,18 @@ struct OpenAITextResult: Sendable {
     let responseID: String
     /// Pages cited by the web search tool. Only https addresses are kept.
     var citations: [OpenAIWebCitation] = []
+    /// Tokens reported by the provider for this request, when it reports them.
+    var usage: OpenAITextUsage? = nil
+}
+
+/// Token counts as the Responses API reports them; counts only, never content.
+struct OpenAITextUsage: Equatable, Sendable {
+    let inputTokens: Int
+    let outputTokens: Int
+
+    static func + (lhs: Self, rhs: Self) -> Self {
+        Self(inputTokens: lhs.inputTokens + rhs.inputTokens, outputTokens: lhs.outputTokens + rhs.outputTokens)
+    }
 }
 
 struct OpenAIWebCitation: Equatable, Sendable {
@@ -20,6 +32,8 @@ struct OpenAIWebCitation: Equatable, Sendable {
 enum OpenAITextResponseFormat: Sendable {
     case progressiveSummary
     case patientWiki
+    /// The incremental update of an existing multi-page wiki.
+    case patientWikiIngest
     case patientOverview
     case assistantIntent
     case diagnosisSuggestions
@@ -99,7 +113,7 @@ struct OpenAITextService: Sendable {
                                         responseBytes: 4 * 1_048_576, timeout: 180)
 
         static func `for`(_ format: OpenAITextResponseFormat?) -> Limits {
-            format == .patientWiki ? .patientWiki : .standard
+            format == .patientWiki || format == .patientWikiIngest ? .patientWiki : .standard
         }
     }
     /// A streamed body repeats the text (deltas, done events, final response) and wraps
@@ -285,7 +299,13 @@ struct OpenAITextService: Sendable {
             guard let citation = Self.citation(annotation), !citations.contains(where: { $0.url == citation.url }) else { continue }
             citations.append(citation)
         }
-        return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id, citations: citations)
+        let usage = decoded.usage.flatMap { usage -> OpenAITextUsage? in
+            guard let input = usage.inputTokens, let output = usage.outputTokens,
+                  (0...100_000_000).contains(input), (0...100_000_000).contains(output) else { return nil }
+            return OpenAITextUsage(inputTokens: input, outputTokens: output)
+        }
+        return OpenAITextResult(text: text, model: decoded.model, responseID: decoded.id, citations: citations,
+                                usage: usage)
     }
 
     /// A cited page is kept only as an https address with a host; anything else is dropped.
@@ -352,6 +372,8 @@ struct OpenAITextService: Sendable {
                 format = .progressiveSummary
             case .patientWiki:
                 format = .patientWiki
+            case .patientWikiIngest:
+                format = .patientWikiIngest
             case .patientOverview:
                 format = .patientOverview
             case .assistantIntent:
@@ -425,6 +447,17 @@ struct OpenAITextService: Sendable {
                       "medicationUse", "dosage", "measurement", "value", "unit", "method", "observationStatus", "ips"])
 
         static let patientWiki = JSONSchemaFormat(name: "patient_wiki_pages", schema: ObjectSchema(properties: [
+            "overview": .object(wikiParagraph),
+            "pages": .array(items: .object(ObjectSchema(properties: [
+                "path": .string(enumValues: nil), "title": .string(enumValues: nil),
+                "markdown": .string(enumValues: nil),
+                "sources": .array(items: .string(enumValues: nil), maxItems: 1_000)
+            ], required: ["path", "title", "markdown", "sources"])), maxItems: PatientWikiGeneration.maximumPages),
+            "facts": .array(items: .object(wikiFact), maxItems: 100)
+        ], required: ["overview", "pages", "facts"]))
+
+        /// Same fields as the full wiki; pages holds only the pages created or replaced and may be empty.
+        static let patientWikiIngest = JSONSchemaFormat(name: "patient_wiki_ingest", schema: ObjectSchema(properties: [
             "overview": .object(wikiParagraph),
             "pages": .array(items: .object(ObjectSchema(properties: [
                 "path": .string(enumValues: nil), "title": .string(enumValues: nil),
@@ -566,10 +599,28 @@ struct OpenAITextService: Sendable {
             let content: [Content]?
         }
 
+        struct Usage: Decodable {
+            let inputTokens: Int?
+            let outputTokens: Int?
+
+            enum CodingKeys: String, CodingKey {
+                case inputTokens = "input_tokens"
+                case outputTokens = "output_tokens"
+            }
+
+            /// Accounting only: an unexpected shape drops the counts, never the answer.
+            init(from decoder: any Decoder) {
+                let container = try? decoder.container(keyedBy: CodingKeys.self)
+                inputTokens = (try? container?.decodeIfPresent(Int.self, forKey: .inputTokens)) ?? nil
+                outputTokens = (try? container?.decodeIfPresent(Int.self, forKey: .outputTokens)) ?? nil
+            }
+        }
+
         let id: String
         let model: String
         let status: String
         let output: [Output]
+        let usage: Usage?
     }
 }
 

@@ -270,8 +270,8 @@ enum PatientWikiLint {
     }
 }
 
-/// One generation in log.md, written by the app. It records identifiers, hashes, paths and the
-/// check results; no clinical text.
+/// One generation in log.md, written by the app. It records identifiers, hashes, paths, token
+/// counts and the check results; no clinical text.
 struct PatientWikiLogEntry: Equatable, Sendable {
     static let header = """
         # Registro da wiki
@@ -281,6 +281,12 @@ struct PatientWikiLogEntry: Equatable, Sendable {
 
         """
 
+    /// `rebuild` rewrites every page from every source; `ingest` sends only the new sources and
+    /// rewrites only the pages the model returns.
+    enum Kind: String, Sendable {
+        case rebuild, ingest
+    }
+
     let generatedAt: String
     let model: String
     let promptVersion: String
@@ -289,17 +295,47 @@ struct PatientWikiLogEntry: Equatable, Sendable {
     let sent: [PatientWikiCitation]
     let pages: [String]
     let findings: [PatientWikiLintFinding]
+    var kind: Kind = .rebuild
+    /// Why a rebuild ran instead of an ingest, in words; nil for an ingest or an unexplained rebuild.
+    var reason: String? = nil
+    /// SHA-256 of the corrections block sent, so the next ingest knows whether it changed.
+    var correctionsDigest: String? = nil
+    var wikiUsage: OpenAITextUsage? = nil
+    var codingUsage: SNOMEDDecisionCoder.Usage? = nil
+    /// Ingest only: sources already cited by the wiki and not sent again, and pages kept byte for byte.
+    var previousSourceCount: Int? = nil
+    var keptPages: [String]? = nil
 
     var markdown: String {
         var lines = ["", "## \(generatedAt)", "",
+                     "- Tipo: \(kind.rawValue)" + (reason.map { " · motivo: \($0)" } ?? ""),
                      "- Modelo: \(model)",
                      "- Prompt: \(promptVersion)",
                      "- Fingerprint das fontes: \(sourceFingerprint)"]
         if let evidenceFingerprint { lines.append("- Fingerprint das evidências: \(evidenceFingerprint)") }
+        if let correctionsDigest { lines.append("- Digest das correções: \(correctionsDigest)") }
+        if let wikiUsage {
+            lines.append("- Tokens da wiki: entrada \(wikiUsage.inputTokens) · saída \(wikiUsage.outputTokens)")
+        }
+        if let codingUsage, codingUsage.bridge != nil || codingUsage.decisionInputTokens != nil {
+            var parts: [String] = []
+            if let bridge = codingUsage.bridge {
+                parts.append("ponte entrada \(bridge.inputTokens) · saída \(bridge.outputTokens)")
+            }
+            if let decision = codingUsage.decisionInputTokens { parts.append("decisão entrada \(decision)") }
+            lines.append("- Tokens da codificação SNOMED: " + parts.joined(separator: "; "))
+        }
         lines.append("- Fontes enviadas (\(sent.count)):")
         lines += sent.map { "  - \($0.label) · \($0.id) · \($0.path) · sha256 \($0.sha256)" }
+        if let previousSourceCount {
+            lines.append("- Fontes já citadas, não reenviadas: \(previousSourceCount)")
+        }
         lines.append("- Páginas escritas (\(pages.count)):")
         lines += pages.map { "  - \($0)" }
+        if let keptPages {
+            lines.append("- Páginas mantidas sem alteração (\(keptPages.count)):")
+            lines += keptPages.map { "  - \($0)" }
+        }
         if findings.isEmpty {
             lines.append("- Conferência: sem avisos")
         } else {

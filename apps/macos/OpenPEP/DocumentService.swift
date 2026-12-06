@@ -110,7 +110,7 @@ struct GeneralDocumentImporter {
         if encounterID == nil || patient.encounters.contains(where: {
             $0.metadata.encounterID == encounterID && $0.finalizationStatus != .draft
         }) {
-            PatientClinicalChange.post(for: patient)
+            PatientClinicalChange.post(for: patient, sourceWrite: true)
         }
         return saved
     }

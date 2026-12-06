@@ -25,6 +25,8 @@ struct PatientWikiContext: Sendable {
     let input: String
     /// Everything in the fingerprint except complementary notes and corrections.
     let evidenceFingerprint: String
+    /// The corrections block sent with the sources: active complementary notes, then legacy corrections.
+    var corrections: String = ""
 
     static func load(context: PatientHistoryContext, corrections: String) throws -> Self {
         let granted = context.authorizationURL.startAccessingSecurityScopedResource()
@@ -88,7 +90,7 @@ struct PatientWikiContext: Sendable {
             + PatientWikiGeneration.instructions + "\n" + clinical.fingerprint + "\n" + input).utf8))
         return Self(patient: patient, writingAllowed: writingAllowed, entries: entries,
                     exclusions: exclusions, fingerprint: fingerprint, input: input,
-                    evidenceFingerprint: evidenceFingerprint)
+                    evidenceFingerprint: evidenceFingerprint, corrections: clinical.corrections)
     }
 }
 
@@ -191,7 +193,9 @@ struct PatientWikiGeneration: Decodable, Sendable {
     static let maximumPages = PatientWikiPagePath.maximumCount
     static let maximumPageCharacters = 20_000
 
-    static func decode(_ text: String, sourceCount: Int,
+    /// `partial` reads an ingest answer: only the pages created or replaced, possibly none, and
+    /// index.md and summary.md only when they change.
+    static func decode(_ text: String, sourceCount: Int, partial: Bool = false,
                        diagnostic: ((PatientWikiGenerationDiagnostic) -> Void)? = nil) throws -> Self {
         guard text.utf8.count <= OpenAITextService.Limits.patientWiki.responseBytes else {
             try reject(.init(code: .responseTooLarge), diagnostic: diagnostic)
@@ -212,7 +216,7 @@ struct PatientWikiGeneration: Decodable, Sendable {
             diagnostic?(.init(code: .overviewTooLong, count: overviewWords, maximum: maximumOverviewWords))
             throw PatientWikiGenerationIssue.overviewTooLong(wordCount: overviewWords, maximum: maximumOverviewWords)
         }
-        guard (2...maximumPages).contains(decoded.pages.count) else {
+        guard ((partial ? 0 : 2)...maximumPages).contains(decoded.pages.count) else {
             try reject(.init(code: .invalidPageCount, count: decoded.pages.count, maximum: maximumPages),
                        diagnostic: diagnostic)
         }
@@ -250,7 +254,7 @@ struct PatientWikiGeneration: Decodable, Sendable {
             }
             pages.append(PatientWikiPageDraft(path: draft.path, title: title, markdown: markdown, sources: draft.sources))
         }
-        guard paths.contains(PatientWikiPagePath.index), paths.contains(PatientWikiPagePath.summary) else {
+        guard partial || (paths.contains(PatientWikiPagePath.index) && paths.contains(PatientWikiPagePath.summary)) else {
             try reject(.init(code: .missingRequiredPage), diagnostic: diagnostic)
         }
         return Self(overview: decoded.overview, pages: pages, facts: decoded.facts)
@@ -330,9 +334,11 @@ struct PatientWikiGeneration: Decodable, Sendable {
         let others = resolved.filter { $0.path != PatientWikiPagePath.summary }
             .sorted { ($0.path == PatientWikiPagePath.index ? 0 : 1, $0.path) < ($1.path == PatientWikiPagePath.index ? 0 : 1, $1.path) }
         findings = PatientWikiLint.sorted(findings + PatientWikiLint.run([summary] + others, state: state))
-        let log = PatientWikiLogEntry(generatedAt: generatedAt, model: model, promptVersion: Self.prompt.id,
+        var log = PatientWikiLogEntry(generatedAt: generatedAt, model: model, promptVersion: Self.prompt.id,
             sourceFingerprint: context.fingerprint, evidenceFingerprint: context.evidenceFingerprint, sent: sent,
             pages: [PatientWikiPagePath.summary] + others.map(\.path), findings: findings)
+        // The next ingest compares it with the corrections then in force.
+        log.correctionsDigest = PatientAIContext.digest(Data(context.corrections.utf8))
         return PatientWikiPublication(
             summary: PatientWikiSummaryInput(markdown: summary.markdown, sourceFingerprint: context.fingerprint,
                 model: model, generatedAt: generatedAt,
@@ -364,13 +370,21 @@ enum PatientClinicalChange {
 
     enum Kind: String { case sources, reviews }
 
-    static func post(for patient: PatientSummary, kind: Kind = .sources) {
-        NotificationCenter.default.post(name: notification, object: patient.url.standardizedFileURL,
-            userInfo: ["kind": kind.rawValue])
+    /// `sourceWrite` marks the record flows that add a wiki source or correction: final note,
+    /// addendum, complementary note and imported document. Only these start a background update;
+    /// the wiki's own writes and registration edits never do.
+    static func post(for patient: PatientSummary, kind: Kind = .sources, sourceWrite: Bool = false) {
+        var info: [String: Any] = ["kind": kind.rawValue]
+        if sourceWrite { info["sourceWrite"] = true }
+        NotificationCenter.default.post(name: notification, object: patient.url.standardizedFileURL, userInfo: info)
     }
 
     static func isReview(_ notification: Notification) -> Bool {
         notification.userInfo?["kind"] as? String == Kind.reviews.rawValue
+    }
+
+    static func isSourceWrite(_ notification: Notification) -> Bool {
+        notification.userInfo?["sourceWrite"] as? Bool == true
     }
 
     static func matches(_ notification: Notification, patientURL: URL) -> Bool {

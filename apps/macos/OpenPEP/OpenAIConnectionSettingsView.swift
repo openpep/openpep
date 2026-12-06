@@ -16,6 +16,7 @@ struct OpenAIConnectionSettingsView: View {
     @AppStorage(AITextSettings.assistantWebSearchKey) private var allowsWebSearch = true
     @AppStorage(AITextSettings.assistantLiveConsultationKey) private var allowsLiveConsultation = true
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
+    @AppStorage(AITextSettings.backgroundWikiKey) private var backgroundWiki = false
     @AppStorage(AITextSettings.modelKey) private var model = AITextSettings.defaultModel
     @State private var testQuestion = "Responda somente: conexão sintética funcionando."
     @State private var testResult = ""
@@ -81,6 +82,10 @@ struct OpenAIConnectionSettingsView: View {
                 Toggle("Atualizar resumos ao abrir paciente ou salvar correções", isOn: $autoWiki)
                     .disabled(!allowsText)
                 Text("Quando esta opção estiver ativa, fontes novas ou correções pendentes serão enviadas automaticamente ao abrir o paciente ou salvar uma correção. Falhas aguardam nova abertura ou tentativa manual.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Atualizar a wiki em segundo plano", isOn: $backgroundWiki)
+                    .disabled(!allowsText)
+                Text("Ao salvar uma nota final, um adendo, uma nota complementar ou um documento importado, o histórico do paciente é enviado à OpenAI para atualizar a wiki, mesmo sem a wiki aberta na tela. Quando possível, vão só as fontes novas e as páginas atuais. Com a codificação por modelo de decisão ligada, os rótulos de problemas e procedimentos vão também ao provedor escolhido.")
                     .font(.caption).foregroundStyle(.secondary)
                 TextField("Modelo", text: $model).disabled(testTask != nil)
                 DisclosureGroup("Testar pergunta sintética") {
