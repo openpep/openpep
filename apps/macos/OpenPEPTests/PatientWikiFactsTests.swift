@@ -9,7 +9,7 @@ import Yams
 
 struct PatientWikiFactsTests {
     @MainActor
-    @Test("native sharing preview renders the named patient and selectable reviewed facts")
+    @Test("the wiki export sheet renders for the named patient")
     func sharingPreview() async throws {
         let context = try context()
         let fact = try PatientWikiFact.bind([weight()], to: context)[0]
@@ -19,7 +19,7 @@ struct PatientWikiFactsTests {
         let view = PatientWikiExportView(summary: summary, context: context,
             historyContext: .init(patientID: patientID, patientName: context.patient.displayName,
                 vaultURL: context.patient.url, authorizationURL: context.patient.url),
-            reviews: .init(patientID: patientID, records: [review(fact)]), expectedReviews: nil, reviewer: "Profissional Sintético")
+            expectedReviews: nil)
         let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .light).background(Color(nsColor: .windowBackgroundColor)))
         hosting.appearance = NSAppearance(named: .aqua)
         hosting.frame = NSRect(x: 0, y: 0, width: 820, height: 620)

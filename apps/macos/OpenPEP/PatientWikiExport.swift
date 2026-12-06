@@ -83,7 +83,7 @@ struct PatientWikiExport {
                            summary: PatientWikiSummary, date: Date = Date()) throws -> Data {
         var preview = reviews
         let stamp = ISO8601DateFormatter().string(from: date)
-        for fact in reviews.current(for: summary, in: context) where reviews.decision(for: fact) != .accepted {
+        for fact in reviews.exportable(for: summary, in: context) where reviews.decision(for: fact) != .accepted {
             preview.records.append(PatientWikiReview(fact: fact, decision: .accepted, reviewer: previewAuthor,
                 reviewedAt: stamp, note: reviews.latestReview(for: fact)?.note))
         }

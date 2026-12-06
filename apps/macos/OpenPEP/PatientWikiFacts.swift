@@ -505,6 +505,12 @@ struct PatientWikiReviews: Codable, Sendable {
         }
     }
 
+    /// What "Aprovar e exportar" approves: the current IPS without the items the professional
+    /// unchecked. A proposal nobody touched goes in; an unchecked one stays listed but out.
+    func exportable(for summary: PatientWikiSummary, in context: PatientWikiContext) -> [PatientWikiFact] {
+        current(for: summary, in: context).filter { decision(for: $0) != .pending }
+    }
+
     /// Facts available to the single IPS preview. A prior rejection remains a
     /// durable decision and is returned with its original fact so the UI can
     /// show it as excluded and offer a deliberate reconsideration. It is never

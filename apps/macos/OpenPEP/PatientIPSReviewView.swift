@@ -23,19 +23,6 @@ enum PatientIPSReviewState {
     static func isPending(_ fact: PatientWikiFact, reviews: PatientWikiReviews?, context: PatientWikiContext) -> Bool {
         !fact.matches(context.entries) || reviews?.decision(for: fact) == nil || reviews?.decision(for: fact) == .pending
     }
-
-    /// Items awaiting review, or nil while there is no IPS to review.
-    static func pendingCount(patient: PatientSummary, context: PatientHistoryContext) throws -> Int? {
-        let granted = context.authorizationURL.startAccessingSecurityScopedResource()
-        defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
-        let store = PatientWikiStore()
-        let wiki = try store.load(for: patient)
-        guard let summary = wiki.summary else { return nil }
-        let sources = try PatientWikiContext.load(context: context, corrections: wiki.corrections?.markdown ?? "")
-        let reviews = try? store.loadReviews(for: patient).0
-        return facts(summary: summary, reviews: reviews, context: sources)
-            .filter { isPending($0, reviews: reviews, context: sources) }.count
-    }
 }
 
 struct PatientWikiReviewView: View {
@@ -89,10 +76,9 @@ struct PatientWikiReviewView: View {
                 Button("Concluir revisão") { completed = true }
                     .disabled(reviews == nil || saving || facts.isEmpty)
                 Menu {
-                    Button("Publicar ou exportar…") { showingExport = true }
-                        .disabled(!canReview)
+                    Button("Exportar wiki OKF…") { showingExport = true }
                 } label: { Image(systemName: "square.and.arrow.up") }
-                .help("Publicar ou exportar o IPS")
+                .help("Exportar a wiki. O IPS é aprovado e exportado no cartão acima.")
             }
             HStack {
                 Text(facts.isEmpty ? "Nenhum item disponível para revisão" : pendingCount == 0 ? "Sem propostas pendentes" : "\(pendingCount) itens a revisar")
@@ -166,8 +152,7 @@ struct PatientWikiReviewView: View {
         }
         .sheet(isPresented: $showingExport, onDismiss: { revision += 1 }) {
             PatientWikiExportView(summary: summary, context: sourceContext, historyContext: historyContext,
-                reviews: reviews ?? .init(patientID: sourceContext.patient.patientID), expectedReviews: expectedData,
-                reviewer: reviewer, proposals: reviews?.candidates(for: summary, in: sourceContext) ?? [], canWrite: canReview)
+                expectedReviews: expectedData)
         }
         .alert(pendingCount == 0 ? "Revisão concluída" : "Ainda há itens a revisar", isPresented: $completed) {
             Button("Voltar ao IPS", role: .cancel) { }
@@ -298,6 +283,8 @@ struct PatientWikiReviewView: View {
         let decision = reviews?.decision(for: fact)
         let current = fact.matches(sourceContext.entries)
         let accepted = decision == .accepted && current
+        // Checked means it goes into the next export: a proposal nobody touched goes in, an unchecked one stays out.
+        let included = current && decision != .pending && decision != .rejected
         return HStack(alignment: .top, spacing: 10) {
             Button { issue = nil; editing = .init(section: fact.ipsSection, fact: fact) } label: {
                 VStack(alignment: .leading, spacing: 5) {
@@ -313,7 +300,8 @@ struct PatientWikiReviewView: View {
                         Text((fact.draft.ips ?? .init()).eventText).font(.caption.weight(.medium))
                     }
                     Text(!current ? "Fonte alterada · revisão pendente" : accepted ? "Confirmado"
-                        : decision == .rejected ? "Retirado · clique para reconsiderar" : "A revisar")
+                        : decision == .rejected ? "Retirado · clique para reconsiderar"
+                        : decision == .pending ? "Desmarcado · fica fora da exportação" : "Proposta · entra na exportação")
                         .font(.caption).foregroundStyle(accepted ? Color.accentColor : .secondary)
                     if let note = reviews?.latestReview(for: fact)?.note, !note.isEmpty {
                         Label(note, systemImage: "text.bubble").font(.callout).lineLimit(2)
@@ -321,18 +309,19 @@ struct PatientWikiReviewView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Revisar \(fact.draft.label)")
             Button {
-                if fact.isPlanned || decision == .rejected {
+                if decision == .rejected || (fact.isPlanned && !included) {
                     issue = nil; editing = .init(section: fact.ipsSection, fact: fact)
                 } else {
                     persist(target: .init(section: fact.ipsSection, fact: fact), draft: fact.draft,
-                        note: reviews?.latestReview(for: fact)?.note ?? "", decision: accepted ? .pending : .accepted)
+                        note: reviews?.latestReview(for: fact)?.note ?? "", decision: included ? .pending : .accepted)
                 }
             } label: {
-                Image(systemName: accepted ? "checkmark.circle.fill" : fact.isPlanned ? "ellipsis.circle" : "checkmark.circle")
+                Image(systemName: included ? "checkmark.circle.fill" : fact.isPlanned ? "ellipsis.circle" : "checkmark.circle")
                     .font(.title3).frame(minWidth: 32, minHeight: 32)
             }.buttonStyle(.borderless).disabled(!canReview || !current)
-                .accessibilityLabel(accepted ? "Rever \(fact.draft.label)" : "Confirmar \(fact.draft.label)")
-                .help(fact.isPlanned ? "Avaliar indicação" : accepted ? "Voltar para revisão" : "Confirmar informação")
+                .accessibilityLabel(included ? "Desmarcar \(fact.draft.label)" : "Marcar \(fact.draft.label)")
+                .help(included ? "Desmarcar: fica fora da exportação"
+                      : fact.isPlanned ? "Avaliar indicação" : "Marcar: entra na exportação")
         }
     }
 

@@ -394,6 +394,19 @@ struct PatientIPSArtifactTests {
                                                              at: fixedDate.addingTimeInterval(700))
             #expect(again.version == 1 && again.data == publication.data)
             #expect(!FileManager.default.fileExists(atPath: setup.patientURL.appending(path: "ips/versions/v0002.json").path))
+
+            // An unchecked item stays listed but out of the preview and of the next export.
+            let approvedBytes = try store.loadReviews(for: setup.context.patient).1
+            try store.saveReviews([PatientWikiReview(fact: setup.facts[1], decision: .pending, reviewer: author,
+                                                     reviewedAt: "2026-08-31T12:30:00Z")],
+                                  for: setup.context.patient, expectedData: approvedBytes, validateSources: {})
+            let unchecked = try store.loadReviews(for: setup.context.patient).0
+            #expect(unchecked.current(for: rebuilt, in: setup.context).map(\.id).contains(setup.facts[1].id))
+            #expect(unchecked.exportable(for: rebuilt, in: setup.context).map(\.id) == [setup.facts[0].id])
+            let narrowed = try PatientIPSActions.approveCurrent(historyContext: history, author: author,
+                                                                at: fixedDate.addingTimeInterval(800))
+            #expect(narrowed.version == 2)
+            #expect(Set(narrowed.items.compactMap(\.itemKey)) == [setup.facts[0].id])
         }
     }
 

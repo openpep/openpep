@@ -289,6 +289,16 @@ struct PatientIPSCardView: View {
                 }
             }
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+            VStack(alignment: .leading, spacing: 4) {
+                if publication == nil {
+                    Text("Aprovar pede a autenticação deste Mac e registra você como responsável pela versão. A assinatura digital ICP-Brasil ainda não está disponível nesta versão.")
+                }
+                DisclosureGroup("Créditos de terminologia") {
+                    Text("This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc.")
+                    Link("Licença LOINC", destination: URL(string: "https://loinc.org/license")!)
+                    Link("UCUM — copyright ©1999–2024 Regenstrief Institute, Inc.; licença e ausência de garantias", destination: URL(string: "https://ucum.org/license")!)
+                }
+            }.font(.caption).foregroundStyle(.secondary)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 10))
@@ -317,7 +327,7 @@ struct PatientIPSCardView: View {
                 let reviews = try store.loadReviews(for: wiki.patient).0
                 let data = try PatientWikiExport.ipsPreview(context: wiki, reviews: reviews, summary: summary)
                 guard let latest = publications.last else { return (data, 0) }
-                return (data, PatientIPSCard.changes(current: reviews.current(for: summary, in: wiki), since: latest))
+                return (data, PatientIPSCard.changes(current: reviews.exportable(for: summary, in: wiki), since: latest))
             }
             switch current {
             case let .success(value): return (publications, value?.0, value?.1 ?? 0, nil)

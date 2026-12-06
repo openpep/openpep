@@ -579,7 +579,7 @@ enum PatientIPSActions {
         }
         let context = try PatientWikiContext.load(context: historyContext, corrections: saved.corrections?.markdown ?? "")
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
-        let current = reviews.current(for: summary, in: context)
+        let current = reviews.exportable(for: summary, in: context)
         // Refuse divergent items before writing any acceptance, so a failed export leaves no trace.
         guard PatientWikiFact.conflictingIDs(in: current).isEmpty else {
             throw VaultValidationIssue(rule: "wiki.unresolved_conflict", path: "wiki/review.json",
