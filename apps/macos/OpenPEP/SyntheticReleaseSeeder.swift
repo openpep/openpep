@@ -6,13 +6,16 @@ import Foundation
 struct SyntheticReleaseSeeder {
   private let fileManager: FileManager
   private let cardiology: Bool
+  /// Off only to regenerate the frozen wiki: the sources are seeded without a wiki to replay.
+  private let seedsWiki: Bool
   private var scenarios: [SyntheticPatientScenario] {
     cardiology ? SyntheticCardiologyScenarios.patients : SyntheticPatientScenarios.patients
   }
 
-  init(fileManager: FileManager = .default, cardiology: Bool = false) {
+  init(fileManager: FileManager = .default, cardiology: Bool = false, seedsWiki: Bool = true) {
     self.fileManager = fileManager
     self.cardiology = cardiology
+    self.seedsWiki = seedsWiki
   }
 
   func seed(in parent: URL, at date: Date) throws -> VaultSummary {
@@ -175,11 +178,12 @@ struct SyntheticReleaseSeeder {
             encounterIDs: encounterIDs,
             generatedAt: eventDate
           )
-        } else {
+        } else if seedsWiki {
           try seedGeneratedWiki(
             for: openedPatient,
             vaultURL: created.url,
             response: SyntheticPatientWikiResponses.responses[index],
+            seededAt: date,
             generatedAt: eventDate
           )
         }
@@ -471,10 +475,13 @@ struct SyntheticReleaseSeeder {
     for patient: PatientSummary,
     vaultURL: URL,
     response: String,
+    seededAt: Date,
     generatedAt: Date
   ) throws {
     let context = try generationContext(for: patient, vaultURL: vaultURL)
-    let generation = try PatientWikiGeneration.decode(response, sourceCount: context.entries.count)
+    let dated = try SyntheticPatientWikiResponses.resolvingDates(
+      response, seededAt: seededAt, birthDate: patient.record?.birthDate ?? "")
+    let generation = try PatientWikiGeneration.decode(dated, sourceCount: context.entries.count)
     let drafts = try generation.facts.map { try resolvingEncounterDate($0, entries: context.entries) }
     let facts = try PatientWikiFact.bind(drafts, to: context)
     let store = PatientWikiStore(fileManager: fileManager)
@@ -488,23 +495,24 @@ struct SyntheticReleaseSeeder {
         )
       }
     }
-    _ = try store.saveSummary(
+    // The same resolution and checks as a live generation; the demo ships only a clean wiki.
+    let sent = try context.sentCitations(store: store)
+    let publication = generation.publication(
+      context: context, sent: sent, proposals: facts, omittedFactCount: 0,
+      model: SyntheticPatientWikiResponses.model, generatedAt: syntheticTimestamp(generatedAt),
+      state: .current(for: context.patient, paths: Set(sent.map(\.path)),
+                      generationSourceIDs: Set(sent.map(\.id)), store: store))
+    guard publication.log.findings.isEmpty else {
+      throw VaultValidationIssue(
+        rule: "synthetic_release.wiki_lint",
+        path: patient.patientID,
+        message: "A wiki sintética não passou na conferência de links e fontes."
+      )
+    }
+    _ = try store.publishWiki(
       for: patient,
-      input: PatientWikiSummaryInput(
-        markdown: generation.markdown,
-        sourceFingerprint: context.fingerprint,
-        model: SyntheticPatientWikiResponses.model,
-        generatedAt: syntheticTimestamp(generatedAt),
-        sources: context.entries.map {
-          PatientWikiSource(id: $0.id, path: $0.source, sha256: PatientAIContext.digest(Data($0.text.utf8)))
-        },
-        overview: generation.overviewText,
-        exclusions: context.exclusions,
-        proposals: facts,
-        promptVersion: PatientWikiGeneration.prompt.id,
-        evidenceFingerprint: context.evidenceFingerprint
-      ),
-      expectedData: nil,
+      publication: publication,
+      expectedSummaryData: nil,
       expectedCorrectionsData: nil,
       validateSources: validateSources
     )

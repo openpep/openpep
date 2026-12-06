@@ -112,7 +112,9 @@ struct PatientWikiReadingSnapshot: Sendable {
                               let number = mapping["F" + text[original]] else { continue }
                         result.replaceSubrange(range, with: "[F\(number)]")
                     }
-                    paragraphs.append(Paragraph(title: section.title, text: result, sourceNumbers: remapped.map(\.1)))
+                    // Links to other wiki pages read as their text; the pages are not part of this view.
+                    paragraphs.append(Paragraph(title: section.title, text: PatientWikiMarkdown.plainLinks(result),
+                                                sourceNumbers: remapped.map(\.1)))
                 }
             }
         }

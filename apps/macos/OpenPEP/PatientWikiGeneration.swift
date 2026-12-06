@@ -92,25 +92,6 @@ struct PatientWikiContext: Sendable {
     }
 }
 
-enum PatientWikiTopic: String, Codable, CaseIterable, Sendable {
-    case person, problems, medications, allergies, symptoms, results, examination, lifestyle, plan, conflicts
-
-    var title: String {
-        switch self {
-        case .person: "Pessoa e contexto de vida"
-        case .problems: "Problemas e diagnósticos documentados"
-        case .medications: "Medicamentos e tratamentos"
-        case .allergies: "Alergias e intolerâncias"
-        case .symptoms: "Sintomas e trajetória"
-        case .results: "Exames e resultados"
-        case .examination: "Sinais vitais e exame físico"
-        case .lifestyle: "Estilo de vida"
-        case .plan: "Plano e pendências documentadas"
-        case .conflicts: "Divergências"
-        }
-    }
-}
-
 enum PatientWikiGenerationIssue: Error, LocalizedError, Equatable, Sendable {
     case overviewTooLong(wordCount: Int, maximum: Int)
 
@@ -129,10 +110,15 @@ struct PatientWikiGenerationDiagnostic: Equatable, Sendable {
         case responseTooLarge
         case malformedJSON
         case invalidSourceCount
-        case tooManySections
-        case duplicateSection
+        case invalidPageCount
+        case missingRequiredPage
+        case invalidPagePath
+        case duplicatePage
+        case invalidPageTitle
+        case emptyPage
+        case pageTooLong
+        case pageControlCharacters
         case overviewTooLong
-        case invalidParagraphCount
         case emptyParagraph
         case paragraphTooLong
         case paragraphControlCharacters
@@ -144,17 +130,14 @@ struct PatientWikiGenerationDiagnostic: Equatable, Sendable {
     }
 
     let code: Code
-    let sectionIndex: Int?
-    let paragraphIndex: Int?
+    let pageIndex: Int?
     let sourceIndex: Int?
     let count: Int?
     let maximum: Int?
 
-    init(code: Code, sectionIndex: Int? = nil, paragraphIndex: Int? = nil,
-         sourceIndex: Int? = nil, count: Int? = nil, maximum: Int? = nil) {
+    init(code: Code, pageIndex: Int? = nil, sourceIndex: Int? = nil, count: Int? = nil, maximum: Int? = nil) {
         self.code = code
-        self.sectionIndex = sectionIndex
-        self.paragraphIndex = paragraphIndex
+        self.pageIndex = pageIndex
         self.sourceIndex = sourceIndex
         self.count = count
         self.maximum = maximum
@@ -165,86 +148,118 @@ struct PatientWikiGenerationDiagnostic: Equatable, Sendable {
         case .responseTooLarge: "A resposta excedeu o limite local antes da validação. O resumo anterior foi mantido."
         case .malformedJSON: "A resposta chegou, mas não está no formato estruturado esperado. O resumo anterior foi mantido."
         case .invalidSourceCount: "As fontes disponíveis não puderam ser conferidas. O resumo anterior foi mantido."
-        case .tooManySections: "A resposta trouxe mais tópicos do que o formato da wiki permite. O resumo anterior foi mantido."
-        case .duplicateSection: "A resposta repetiu um tópico da wiki. O resumo anterior foi mantido."
+        case .invalidPageCount: "A resposta trouxe uma quantidade de páginas que a wiki não aceita. O resumo anterior foi mantido."
+        case .missingRequiredPage: "A resposta veio sem o índice ou sem o resumo da wiki. O resumo anterior foi mantido."
+        case .invalidPagePath: "Uma página da wiki veio com um caminho não aceito. O resumo anterior foi mantido."
+        case .duplicatePage: "A resposta repetiu uma página da wiki. O resumo anterior foi mantido."
+        case .invalidPageTitle: "Uma página da wiki veio sem título válido. O resumo anterior foi mantido."
+        case .emptyPage: "Uma página da wiki veio sem texto. O resumo anterior foi mantido."
+        case .pageTooLong: "Uma página da wiki excede o limite local. O resumo anterior foi mantido."
+        case .pageControlCharacters: "Uma página da wiki contém caracteres inválidos. O resumo anterior foi mantido."
         case .overviewTooLong:
             if let count, let maximum {
                 "O resumo breve retornado tem \(count) palavras; o limite é \(maximum). O resumo anterior foi mantido."
             } else {
                 "O resumo breve retornado ultrapassa o limite de 20 palavras. O resumo anterior foi mantido."
             }
-        case .invalidParagraphCount: "Um tópico da wiki veio sem a quantidade válida de itens. O resumo anterior foi mantido."
-        case .emptyParagraph: "Um item da wiki veio sem texto. O resumo anterior foi mantido."
-        case .paragraphTooLong: "Um item da wiki excede o limite local. O resumo anterior foi mantido."
-        case .paragraphControlCharacters: "Um item da wiki contém caracteres inválidos. O resumo anterior foi mantido."
-        case .paragraphMarkup: "Um item da wiki contém marcações não aceitas. O resumo anterior foi mantido."
-        case .emptySources: "Um item da wiki veio sem fonte vinculada. O resumo anterior foi mantido."
+        case .emptyParagraph: "O resumo breve veio sem texto. O resumo anterior foi mantido."
+        case .paragraphTooLong: "O resumo breve excede o limite local. O resumo anterior foi mantido."
+        case .paragraphControlCharacters: "O resumo breve contém caracteres inválidos. O resumo anterior foi mantido."
+        case .paragraphMarkup: "O resumo breve contém marcações não aceitas. O resumo anterior foi mantido."
+        case .emptySources: "O resumo breve veio sem fonte vinculada. O resumo anterior foi mantido."
         case .tooManySources: "Um item da wiki trouxe fontes demais. O resumo anterior foi mantido."
-        case .duplicateSource: "Um item da wiki repetiu uma fonte. O resumo anterior foi mantido."
-        case .unknownSource: "Um item da wiki aponta para uma fonte que não está disponível. O resumo anterior foi mantido."
+        case .duplicateSource: "O resumo breve repetiu uma fonte. O resumo anterior foi mantido."
+        case .unknownSource: "O resumo breve aponta para uma fonte que não está disponível. O resumo anterior foi mantido."
         }
     }
 }
 
+/// The model's multi-page answer. Structure is checked here; citations are resolved and links
+/// checked by the app afterwards, so a bad [F#] or link is reported instead of failing the wiki.
 struct PatientWikiGeneration: Decodable, Sendable {
     struct Paragraph: Decodable, Sendable {
         let text: String
         let sources: [String]
     }
-    struct Section: Decodable, Sendable {
-        let topic: PatientWikiTopic
-        let paragraphs: [Paragraph]
-    }
     let overview: Paragraph
-    let sections: [Section]
+    let pages: [PatientWikiPageDraft]
     let facts: [PatientWikiFactDraft]
 
     static let prompt = AIPromptCatalog.patientWiki
     static let instructions = prompt.instructions
     static let maximumOverviewWords = 20
+    static let maximumPages = PatientWikiPagePath.maximumCount
+    static let maximumPageCharacters = 20_000
 
     static func decode(_ text: String, sourceCount: Int,
                        diagnostic: ((PatientWikiGenerationDiagnostic) -> Void)? = nil) throws -> Self {
-        guard text.utf8.count <= 1_048_576 else {
+        guard text.utf8.count <= OpenAITextService.Limits.patientWiki.responseBytes else {
             try reject(.init(code: .responseTooLarge), diagnostic: diagnostic)
         }
 
-        let result: Self
+        let decoded: Self
         do {
-            result = try JSONDecoder().decode(Self.self, from: Data(text.utf8))
+            decoded = try JSONDecoder().decode(Self.self, from: Data(text.utf8))
         } catch {
             try reject(.init(code: .malformedJSON), diagnostic: diagnostic)
         }
         guard (1...1_000).contains(sourceCount) else {
             try reject(.init(code: .invalidSourceCount, count: sourceCount, maximum: 1_000), diagnostic: diagnostic)
         }
-        guard result.sections.count <= PatientWikiTopic.allCases.count else {
-            try reject(.init(code: .tooManySections, count: result.sections.count,
-                             maximum: PatientWikiTopic.allCases.count), diagnostic: diagnostic)
-        }
-        guard Set(result.sections.map(\.topic)).count == result.sections.count else {
-            try reject(.init(code: .duplicateSection), diagnostic: diagnostic)
-        }
-        try validate(result.overview, sourceCount: sourceCount, maximum: 500,
-                     sectionIndex: nil, paragraphIndex: nil, diagnostic: diagnostic)
-        let overviewWords = result.overview.text.split(whereSeparator: { $0.isWhitespace }).count
+        try validate(decoded.overview, sourceCount: sourceCount, diagnostic: diagnostic)
+        let overviewWords = decoded.overview.text.split(whereSeparator: { $0.isWhitespace }).count
         guard overviewWords <= maximumOverviewWords else {
             diagnostic?(.init(code: .overviewTooLong, count: overviewWords, maximum: maximumOverviewWords))
-            throw PatientWikiGenerationIssue.overviewTooLong(
-                wordCount: overviewWords, maximum: maximumOverviewWords)
+            throw PatientWikiGenerationIssue.overviewTooLong(wordCount: overviewWords, maximum: maximumOverviewWords)
         }
-        for (sectionIndex, section) in result.sections.enumerated() {
-            guard (1...20).contains(section.paragraphs.count) else {
-                try reject(.init(code: .invalidParagraphCount, sectionIndex: sectionIndex,
-                                 count: section.paragraphs.count, maximum: 20), diagnostic: diagnostic)
-            }
-            for (paragraphIndex, paragraph) in section.paragraphs.enumerated() {
-                try validate(paragraph, sourceCount: sourceCount, maximum: 3_000,
-                             sectionIndex: sectionIndex, paragraphIndex: paragraphIndex,
-                             diagnostic: diagnostic)
-            }
+        guard (2...maximumPages).contains(decoded.pages.count) else {
+            try reject(.init(code: .invalidPageCount, count: decoded.pages.count, maximum: maximumPages),
+                       diagnostic: diagnostic)
         }
-        return result
+        var pages: [PatientWikiPageDraft] = []
+        var paths = Set<String>()
+        for (index, draft) in decoded.pages.enumerated() {
+            let markdown = draft.markdown.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n").precomposedStringWithCanonicalMapping
+            let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+            guard PatientWikiPagePath.isValid(draft.path) else {
+                try reject(.init(code: .invalidPagePath, pageIndex: index), diagnostic: diagnostic)
+            }
+            guard paths.insert(draft.path).inserted else {
+                try reject(.init(code: .duplicatePage, pageIndex: index), diagnostic: diagnostic)
+            }
+            guard !title.isEmpty, title.count <= 200,
+                  !title.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                try reject(.init(code: .invalidPageTitle, pageIndex: index), diagnostic: diagnostic)
+            }
+            guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                try reject(.init(code: .emptyPage, pageIndex: index), diagnostic: diagnostic)
+            }
+            guard markdown.count <= maximumPageCharacters else {
+                try reject(.init(code: .pageTooLong, pageIndex: index, count: markdown.count,
+                                 maximum: maximumPageCharacters), diagnostic: diagnostic)
+            }
+            guard !markdown.unicodeScalars.contains(where: {
+                $0 != "\n" && $0 != "\t" && CharacterSet.controlCharacters.contains($0)
+            }) else {
+                try reject(.init(code: .pageControlCharacters, pageIndex: index), diagnostic: diagnostic)
+            }
+            guard draft.sources.count <= 1_000 else {
+                try reject(.init(code: .tooManySources, pageIndex: index, count: draft.sources.count, maximum: 1_000),
+                           diagnostic: diagnostic)
+            }
+            pages.append(PatientWikiPageDraft(path: draft.path, title: title, markdown: markdown, sources: draft.sources))
+        }
+        guard paths.contains(PatientWikiPagePath.index), paths.contains(PatientWikiPagePath.summary) else {
+            try reject(.init(code: .missingRequiredPage), diagnostic: diagnostic)
+        }
+        return Self(overview: decoded.overview, pages: pages, facts: decoded.facts)
+    }
+
+    private init(overview: Paragraph, pages: [PatientWikiPageDraft], facts: [PatientWikiFactDraft]) {
+        self.overview = overview
+        self.pages = pages
+        self.facts = facts
     }
 
     private static func reject(_ diagnostic: PatientWikiGenerationDiagnostic,
@@ -253,64 +268,93 @@ struct PatientWikiGeneration: Decodable, Sendable {
         throw OpenAITextIssue.invalidResponse
     }
 
-    private static func validate(_ paragraph: Paragraph, sourceCount: Int, maximum: Int,
-                                 sectionIndex: Int?, paragraphIndex: Int?,
+    private static func validate(_ paragraph: Paragraph, sourceCount: Int,
                                  diagnostic notify: ((PatientWikiGenerationDiagnostic) -> Void)?) throws {
         let allowed = Set((1...sourceCount).map { "F\($0)" })
         guard !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            try reject(.init(code: .emptyParagraph, sectionIndex: sectionIndex,
-                             paragraphIndex: paragraphIndex), diagnostic: notify)
+            try reject(.init(code: .emptyParagraph), diagnostic: notify)
         }
-        guard paragraph.text.count <= maximum else {
-            try reject(.init(code: .paragraphTooLong, sectionIndex: sectionIndex,
-                             paragraphIndex: paragraphIndex, count: paragraph.text.count,
-                             maximum: maximum), diagnostic: notify)
+        guard paragraph.text.count <= 500 else {
+            try reject(.init(code: .paragraphTooLong, count: paragraph.text.count, maximum: 500), diagnostic: notify)
         }
         guard !paragraph.text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
-            try reject(.init(code: .paragraphControlCharacters, sectionIndex: sectionIndex,
-                             paragraphIndex: paragraphIndex), diagnostic: notify)
+            try reject(.init(code: .paragraphControlCharacters), diagnostic: notify)
         }
         guard !paragraph.text.contains("["), !paragraph.text.contains("]") else {
-            try reject(.init(code: .paragraphMarkup, sectionIndex: sectionIndex,
-                             paragraphIndex: paragraphIndex), diagnostic: notify)
+            try reject(.init(code: .paragraphMarkup), diagnostic: notify)
         }
         guard !paragraph.sources.isEmpty else {
-            try reject(.init(code: .emptySources, sectionIndex: sectionIndex,
-                             paragraphIndex: paragraphIndex), diagnostic: notify)
+            try reject(.init(code: .emptySources), diagnostic: notify)
         }
         guard paragraph.sources.count <= 1_000 else {
-            try reject(.init(code: .tooManySources, sectionIndex: sectionIndex,
-                             paragraphIndex: paragraphIndex, count: paragraph.sources.count,
-                             maximum: 1_000), diagnostic: notify)
+            try reject(.init(code: .tooManySources, count: paragraph.sources.count, maximum: 1_000), diagnostic: notify)
         }
         var seen = Set<String>()
         for (sourceIndex, source) in paragraph.sources.enumerated() {
             guard seen.insert(source).inserted else {
-                try reject(.init(code: .duplicateSource, sectionIndex: sectionIndex,
-                                 paragraphIndex: paragraphIndex, sourceIndex: sourceIndex), diagnostic: notify)
+                try reject(.init(code: .duplicateSource, sourceIndex: sourceIndex), diagnostic: notify)
             }
             guard allowed.contains(source) else {
-                try reject(.init(code: .unknownSource, sectionIndex: sectionIndex,
-                                 paragraphIndex: paragraphIndex, sourceIndex: sourceIndex), diagnostic: notify)
+                try reject(.init(code: .unknownSource, sourceIndex: sourceIndex), diagnostic: notify)
             }
         }
-    }
-
-    private func render(_ paragraph: Paragraph) -> String {
-        paragraph.text + " " + paragraph.sources.map { "[\($0)]" }.joined(separator: " ")
     }
 
     var overviewText: String { overview.text }
 
-    var markdown: String {
-        var parts = ["# Resumo breve", render(overview)]
-        for topic in PatientWikiTopic.allCases {
-            if let section = sections.first(where: { $0.topic == topic }) {
-                parts.append("## " + topic.title)
-                parts.append(section.paragraphs.map(render).joined(separator: "\n\n"))
-            }
+    /// summary.md keeps the layout every reader already parses: the overview under
+    /// "# Resumo breve", then the narrative page written by the model.
+    func summaryMarkdown(narrative: String) -> String {
+        "# Resumo breve\n\n" + overview.text + " " + overview.sources.map { "[\($0)]" }.joined(separator: " ")
+            + "\n\n" + narrative
+    }
+
+    /// Resolves every [F#] to the source id and file hash, runs the checks and prepares the
+    /// publication. `state` adds the source checks; a generation that just read its sources
+    /// passes them, and the results go to log.md either way.
+    func publication(context: PatientWikiContext, sent: [PatientWikiCitation], proposals: [PatientWikiFact],
+                     omittedFactCount: Int, model: String, generatedAt: String,
+                     state: PatientWikiSourceState? = nil) -> PatientWikiPublication {
+        var findings: [PatientWikiLintFinding] = []
+        var resolved: [PatientWikiPage] = []
+        for draft in pages {
+            let input = draft.path == PatientWikiPagePath.summary
+                ? PatientWikiPageDraft(path: draft.path, title: draft.title,
+                    markdown: summaryMarkdown(narrative: draft.markdown), sources: draft.sources + overview.sources)
+                : draft
+            let (page, invalid) = PatientWikiCitationResolver.resolve(input, sent: sent)
+            resolved.append(page)
+            findings += invalid
         }
-        return parts.joined(separator: "\n\n") + "\n"
+        let summary = resolved.first { $0.path == PatientWikiPagePath.summary }!
+        let others = resolved.filter { $0.path != PatientWikiPagePath.summary }
+            .sorted { ($0.path == PatientWikiPagePath.index ? 0 : 1, $0.path) < ($1.path == PatientWikiPagePath.index ? 0 : 1, $1.path) }
+        findings = PatientWikiLint.sorted(findings + PatientWikiLint.run([summary] + others, state: state))
+        let log = PatientWikiLogEntry(generatedAt: generatedAt, model: model, promptVersion: Self.prompt.id,
+            sourceFingerprint: context.fingerprint, evidenceFingerprint: context.evidenceFingerprint, sent: sent,
+            pages: [PatientWikiPagePath.summary] + others.map(\.path), findings: findings)
+        return PatientWikiPublication(
+            summary: PatientWikiSummaryInput(markdown: summary.markdown, sourceFingerprint: context.fingerprint,
+                model: model, generatedAt: generatedAt,
+                sources: context.entries.map {
+                    PatientWikiSource(id: $0.id, path: $0.source, sha256: PatientAIContext.digest(Data($0.text.utf8)))
+                },
+                overview: overviewText, exclusions: context.exclusions, proposals: proposals,
+                promptVersion: Self.prompt.id, omittedFactCount: omittedFactCount,
+                evidenceFingerprint: context.evidenceFingerprint, citations: summary.citations),
+            pages: others, log: log)
+    }
+}
+
+extension PatientWikiContext {
+    /// One citation per source sent, F1 to Fn, with the SHA-256 of each file as it is now.
+    func sentCitations(store: PatientWikiStore = PatientWikiStore()) throws -> [PatientWikiCitation] {
+        try entries.enumerated().map { index, entry in
+            guard let digest = store.sourceFileDigest(for: patient, path: entry.source) else {
+                throw PatientAIIssue.changed
+            }
+            return PatientWikiCitation(label: "F\(index + 1)", id: entry.id, path: entry.source, sha256: digest)
+        }
     }
 }
 

@@ -72,6 +72,32 @@ struct OpenAITextServiceTests {
         #expect(item["additionalProperties"] as? Bool == false)
     }
 
+    @Test("only the wiki request gets 32768 output tokens, a 400k-character answer and 180 seconds")
+    func wikiRequestLimits() async throws {
+        let long = String(repeating: "x", count: 150_000)
+        for (format, tokens, timeout) in [(OpenAITextResponseFormat.patientWiki, 32_768, 180.0),
+                                          (.patientOverview, 8_192, 60.0), (nil, 8_192, 60.0)] {
+            let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.responsesEnvelope(text: long))
+            let service = OpenAITextService(transport: transport)
+            if format == .patientWiki {
+                #expect(try await service.respond(input: "Sintético", instructions: "Sintético", model: "gpt-5.6-sol",
+                    apiKey: "sk-synthetic", responseFormat: format).text.count == 150_000)
+            } else {
+                await #expect(throws: OpenAITextIssue.responseTooLarge) {
+                    try await service.respond(input: "Sintético", instructions: "Sintético", model: "gpt-5.6-sol",
+                        apiKey: "sk-synthetic", responseFormat: format)
+                }
+            }
+            let request = try #require(await transport.requests().first)
+            let body = try #require(request.httpBody)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(json["max_output_tokens"] as? Int == tokens, "\(String(describing: format))")
+            #expect(request.timeoutInterval == timeout, "\(String(describing: format))")
+        }
+        #expect(OpenAITextService.Limits.for(.patientWiki).responseCharacters == 400_000)
+        #expect(OpenAITextService.Limits.for(.progressiveSummary) == .standard)
+    }
+
     @Test("wiki transport requires citations and complete structured evidence fields")
     func wikiSchema() async throws {
         let transport = OpenAIRecordingTransport(statusCode: 200, data: Self.completedResponse)
@@ -84,7 +110,7 @@ struct OpenAITextServiceTests {
         let format = try #require(text["format"] as? [String: Any])
         let schema = try #require(format["schema"] as? [String: Any])
         #expect(format["strict"] as? Bool == true)
-        #expect(Set(schema["required"] as? [String] ?? []) == Set(["overview", "sections", "facts"]))
+        #expect(Set(schema["required"] as? [String] ?? []) == Set(["overview", "pages", "facts"]))
         let properties = try #require(schema["properties"] as? [String: Any])
         let facts = try #require(properties["facts"] as? [String: Any])
         let item = try #require(facts["items"] as? [String: Any])
@@ -286,7 +312,7 @@ struct OpenAITextServiceTests {
                 diagnostic: { wikiDiagnostic = $0 })
         }
         #expect(wikiDiagnostic?.code == .emptySources)
-        #expect(wikiDiagnostic?.sectionIndex == nil && wikiDiagnostic?.paragraphIndex == nil)
+        #expect(wikiDiagnostic?.pageIndex == nil)
 
         let factContext = try PatientWikiContext.make(
             patient: PatientSummary(
@@ -373,9 +399,9 @@ struct OpenAITextServiceTests {
     }
     """#.utf8)
 
-    private static let validWikiText = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"sections":[],"facts":[]}"#
+    private static let validWikiText = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[]}"#
 
-    private static let validWikiTextWithFact = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"sections":[],"facts":[{"kind":"measurement","label":"Peso","text":"Peso documentado.","source":"F1","quote":"Peso 72 kg.","date":"2026-09-01","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"weight","value":"72","unit":"kg","method":"","observationStatus":"unknown"}]}"#
+    private static let validWikiTextWithFact = #"{"overview":{"text":"Resumo sintético.","sources":["F1"]},"pages":[{"path":"index.md","title":"Índice","markdown":"- [Resumo](summary.md)","sources":[]},{"path":"summary.md","title":"Resumo","markdown":"Texto sintético [F1].","sources":["F1"]}],"facts":[{"kind":"measurement","label":"Peso","text":"Peso documentado.","source":"F1","quote":"Peso 72 kg.","date":"2026-09-01","clinicalStatus":"unknown","certainty":"unknown","medicationUse":"unknown","dosage":"","measurement":"weight","value":"72","unit":"kg","method":"","observationStatus":"unknown"}]}"#
 
     private static func responsesEnvelope(text: String, status: String = "completed") -> Data {
         let object: [String: Any] = [

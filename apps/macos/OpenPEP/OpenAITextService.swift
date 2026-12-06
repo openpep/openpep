@@ -85,8 +85,23 @@ struct OpenAITextService: Sendable {
     private static let endpoint = URL(string: "https://api.openai.com/v1/responses")!
     private static let maximumInputCharacters = 500_000
     private static let maximumInstructionCharacters = 50_000
-    private static let maximumResponseBytes = 1_048_576
-    private static let maximumResponseCharacters = 100_000
+    /// Output, size and time limits of one request. Only the multi-page wiki, which writes every
+    /// page and the IPS facts in one answer, has its own; every other request keeps the standard ones.
+    struct Limits: Equatable, Sendable {
+        let maxOutputTokens: Int
+        let responseCharacters: Int
+        let responseBytes: Int
+        let timeout: TimeInterval
+
+        static let standard = Limits(maxOutputTokens: 8_192, responseCharacters: 100_000,
+                                     responseBytes: 1_048_576, timeout: 60)
+        static let patientWiki = Limits(maxOutputTokens: 32_768, responseCharacters: 400_000,
+                                        responseBytes: 4 * 1_048_576, timeout: 180)
+
+        static func `for`(_ format: OpenAITextResponseFormat?) -> Limits {
+            format == .patientWiki ? .patientWiki : .standard
+        }
+    }
     /// A streamed body repeats the text (deltas, done events, final response) and wraps
     /// each delta in an envelope, so the whole stream gets a larger cap than one event.
     private static let maximumStreamBytes = 16 * 1_048_576
@@ -129,10 +144,11 @@ struct OpenAITextService: Sendable {
         let normalizedAPIKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isSafeAPIKey(normalizedAPIKey) else { throw OpenAITextIssue.invalidAPIKey }
 
+        let limits = Limits.for(responseFormat)
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        request.timeoutInterval = 60
+        request.timeoutInterval = limits.timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(normalizedAPIKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(RequestBody(
@@ -140,13 +156,13 @@ struct OpenAITextService: Sendable {
             input: input,
             instructions: instructions,
             store: false,
-            maxOutputTokens: 8_192,
+            maxOutputTokens: limits.maxOutputTokens,
             text: responseFormat.map(RequestText.init),
             reasoning: Self.reasoningEffort(for: normalizedModel).map(RequestReasoning.init),
             stream: progress == nil ? nil : true,
             tools: webSearch ? [RequestTool(type: "web_search")] : nil
         ))
-        if let progress { return try await streamedResponse(for: request, progress: progress) }
+        if let progress { return try await streamedResponse(for: request, limits: limits, progress: progress) }
 
         let data: Data
         let response: URLResponse
@@ -164,7 +180,7 @@ struct OpenAITextService: Sendable {
               http.url == Self.endpoint else {
             throw OpenAITextIssue.invalidResponse
         }
-        guard data.count <= Self.maximumResponseBytes else {
+        guard data.count <= limits.responseBytes else {
             throw OpenAITextIssue.responseTooLarge
         }
         switch http.statusCode {
@@ -177,12 +193,13 @@ struct OpenAITextService: Sendable {
         guard let decoded = try? JSONDecoder().decode(ResponseBody.self, from: data) else {
             throw OpenAITextIssue.invalidResponse
         }
-        return try result(from: decoded)
+        return try result(from: decoded, limits: limits)
     }
 
     /// The final answer comes only from the terminal `response.completed` event and passes
     /// the same checks as a non-streamed response; text deltas are a preview.
-    private func streamedResponse(for request: URLRequest, progress: Progress) async throws -> OpenAITextResult {
+    private func streamedResponse(for request: URLRequest, limits: Limits,
+                                  progress: Progress) async throws -> OpenAITextResult {
         let bytes: any AsyncSequence<UInt8, any Error>
         let response: URLResponse
         do {
@@ -201,7 +218,7 @@ struct OpenAITextService: Sendable {
         default: throw OpenAITextIssue.requestRejected
         }
 
-        var reader = StreamReader()
+        var reader = StreamReader(maximumCharacters: limits.responseCharacters)
         var line: [UInt8] = []
         var total = 0
         var shown = 0
@@ -222,7 +239,7 @@ struct OpenAITextService: Sendable {
                     if reader.final != nil { break }
                 } else {
                     line.append(byte)
-                    guard line.count <= Self.maximumResponseBytes else { throw OpenAITextIssue.responseTooLarge }
+                    guard line.count <= limits.responseBytes else { throw OpenAITextIssue.responseTooLarge }
                 }
             }
             if reader.final == nil, !line.isEmpty { try await consume(line) }
@@ -233,7 +250,7 @@ struct OpenAITextService: Sendable {
         }
         try Task.checkCancellation()
         guard let final = reader.final else { throw OpenAITextIssue.incompleteResponse }
-        return try result(from: final)
+        return try result(from: final, limits: limits)
     }
 
     private static func transportIssue(_ error: any Error) -> any Error {
@@ -242,7 +259,7 @@ struct OpenAITextService: Sendable {
         return OpenAITextIssue.networkUnavailable
     }
 
-    private func result(from decoded: ResponseBody) throws -> OpenAITextResult {
+    private func result(from decoded: ResponseBody, limits: Limits) throws -> OpenAITextResult {
         guard !decoded.id.isEmpty, !decoded.model.isEmpty else {
             throw OpenAITextIssue.invalidResponse
         }
@@ -260,7 +277,7 @@ struct OpenAITextService: Sendable {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw OpenAITextIssue.emptyResponse
         }
-        guard text.count <= Self.maximumResponseCharacters else {
+        guard text.count <= limits.responseCharacters else {
             throw OpenAITextIssue.responseTooLarge
         }
         var citations: [OpenAIWebCitation] = []
@@ -407,14 +424,15 @@ struct OpenAITextService: Sendable {
         ], required: ["kind", "label", "text", "source", "quote", "date", "clinicalStatus", "certainty",
                       "medicationUse", "dosage", "measurement", "value", "unit", "method", "observationStatus", "ips"])
 
-        static let patientWiki = JSONSchemaFormat(name: "patient_wiki", schema: ObjectSchema(properties: [
+        static let patientWiki = JSONSchemaFormat(name: "patient_wiki_pages", schema: ObjectSchema(properties: [
             "overview": .object(wikiParagraph),
-            "facts": .array(items: .object(wikiFact), maxItems: 100),
-            "sections": .array(items: .object(ObjectSchema(properties: [
-                "topic": .string(enumValues: PatientWikiTopic.allCases.map(\.rawValue)),
-                "paragraphs": .array(items: .object(wikiParagraph), maxItems: 20)
-            ], required: ["topic", "paragraphs"])), maxItems: PatientWikiTopic.allCases.count)
-        ], required: ["overview", "sections", "facts"]))
+            "pages": .array(items: .object(ObjectSchema(properties: [
+                "path": .string(enumValues: nil), "title": .string(enumValues: nil),
+                "markdown": .string(enumValues: nil),
+                "sources": .array(items: .string(enumValues: nil), maxItems: 1_000)
+            ], required: ["path", "title", "markdown", "sources"])), maxItems: PatientWikiGeneration.maximumPages),
+            "facts": .array(items: .object(wikiFact), maxItems: 100)
+        ], required: ["overview", "pages", "facts"]))
 
         static let patientOverview = JSONSchemaFormat(name: "patient_overview", schema: ObjectSchema(properties: [
             "summary": .object(wikiParagraph),
@@ -482,6 +500,7 @@ struct OpenAITextService: Sendable {
 
     /// Server-sent events of a streamed response, dispatched on each event's JSON `type`.
     private struct StreamReader {
+        let maximumCharacters: Int
         private(set) var text = ""
         private(set) var final: ResponseBody?
 
@@ -506,7 +525,7 @@ struct OpenAITextService: Sendable {
             case "response.output_text.delta":
                 guard let delta = event.delta else { throw OpenAITextIssue.invalidResponse }
                 text += delta
-                guard text.count <= OpenAITextService.maximumResponseCharacters else {
+                guard text.count <= maximumCharacters else {
                     throw OpenAITextIssue.responseTooLarge
                 }
             case "response.refusal.delta", "response.refusal.done":
@@ -568,18 +587,22 @@ private final class OpenAINoRedirectDelegate: NSObject, URLSessionTaskDelegate, 
 
 private struct OpenAIURLSessionTransport: OpenAITextTransport {
     private let session: URLSession
+    private let longSession: URLSession
     private let streamingSession: URLSession
 
     init() {
         session = Self.session(resourceTimeout: 60)
+        // Only a request that asks for more time (the multi-page wiki) waits up to its own timeout.
+        longSession = Self.session(resourceTimeout: OpenAITextService.Limits.patientWiki.timeout,
+                                   requestTimeout: OpenAITextService.Limits.patientWiki.timeout)
         // A streamed answer is visible while it is written, so it may take longer in total;
         // a silent connection still fails after 60 seconds.
         streamingSession = Self.session(resourceTimeout: 120)
     }
 
-    private static func session(resourceTimeout: TimeInterval) -> URLSession {
+    private static func session(resourceTimeout: TimeInterval, requestTimeout: TimeInterval = 60) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForRequest = requestTimeout
         configuration.timeoutIntervalForResource = resourceTimeout
         configuration.waitsForConnectivity = false
         configuration.httpCookieStorage = nil
@@ -592,7 +615,7 @@ private struct OpenAIURLSessionTransport: OpenAITextTransport {
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        try await session.data(for: request)
+        try await (request.timeoutInterval > 60 ? longSession : session).data(for: request)
     }
 
     func bytes(for request: URLRequest) async throws -> (any AsyncSequence<UInt8, any Error>, URLResponse) {
