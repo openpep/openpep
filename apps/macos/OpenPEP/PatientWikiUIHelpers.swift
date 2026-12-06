@@ -194,7 +194,12 @@ struct PatientWikiInlineText: View {
 /// AppKit supplies precise link hit testing, selection and keyboard navigation.
 /// Cursor rectangles cover only links, rather than the surrounding prose.
 struct PatientWikiSourceText: NSViewRepresentable {
+    /// `standard` paints links in the link colour; `quiet` keeps the text colour (page links come
+    /// bold, source dates with a dotted underline) and underlines a link only under the pointer.
+    enum LinkStyle { case standard, quiet }
+
     let attributedText: AttributedString
+    var linkStyle: LinkStyle = .standard
     let onOpen: (URL) -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -224,16 +229,27 @@ struct PatientWikiSourceText: NSViewRepresentable {
             let strong = run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
             let italic = run.inlinePresentationIntent?.contains(.emphasized) == true
             // Source markers are small; links to other wiki pages keep the body size.
-            var font = run.link?.scheme == "openpep-source" ? NSFont.preferredFont(forTextStyle: .caption1)
+            var font = run.link?.scheme == "openpep-source" && linkStyle == .standard ? NSFont.preferredFont(forTextStyle: .caption1)
                 : NSFont.preferredFont(forTextStyle: .body)
             if strong { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
             if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
             var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
-            if let link = run.link { attributes[.link] = link }
+            if let link = run.link {
+                attributes[.link] = link
+                if linkStyle == .quiet, link.scheme == "openpep-source" {
+                    attributes[.underlineStyle] = NSUnderlineStyle([.single, .patternDot]).rawValue
+                    attributes[.underlineColor] = NSColor.tertiaryLabelColor
+                }
+            }
             text.append(NSAttributedString(string: value, attributes: attributes))
         }
-        view.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
-        if view.textStorage?.isEqual(to: text) != true { view.textStorage?.setAttributedString(text) }
+        view.hoverUnderlines = linkStyle == .quiet
+        view.linkTextAttributes = linkStyle == .quiet ? [:]
+            : [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
+        if view.textStorage?.isEqual(to: text) != true {
+            view.clearHover()
+            view.textStorage?.setAttributedString(text)
+        }
         view.window?.invalidateCursorRects(for: view)
     }
 
@@ -262,6 +278,64 @@ struct PatientWikiSourceText: NSViewRepresentable {
     }
 
     final class SourceTextView: NSTextView {
+        /// Underlines the link under the pointer, without touching the text storage.
+        var hoverUnderlines = false {
+            didSet { if hoverUnderlines != oldValue { updateTrackingAreas() } }
+        }
+        private var hovered: NSRange?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            for area in trackingAreas where area.owner === self && area.userInfo?["hover"] != nil {
+                removeTrackingArea(area)
+            }
+            guard hoverUnderlines else { return }
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited,
+                .activeInActiveApp, .inVisibleRect], owner: self, userInfo: ["hover": true]))
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            super.mouseMoved(with: event)
+            guard hoverUnderlines else { return }
+            setHovered(linkRange(at: convert(event.locationInWindow, from: nil)))
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            super.mouseExited(with: event)
+            setHovered(nil)
+        }
+
+        func clearHover() { setHovered(nil) }
+
+        private func setHovered(_ range: NSRange?) {
+            guard range != hovered, let layout = layoutManager else { return }
+            if let hovered {
+                layout.removeTemporaryAttribute(.underlineStyle, forCharacterRange: hovered)
+                layout.removeTemporaryAttribute(.underlineColor, forCharacterRange: hovered)
+            }
+            hovered = range
+            if let range {
+                layout.addTemporaryAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
+                                               .underlineColor: NSColor.labelColor], forCharacterRange: range)
+            }
+        }
+
+        /// The link whose glyphs are under `point`, not merely the nearest character.
+        func linkRange(at point: NSPoint) -> NSRange? {
+            guard let storage = textStorage, let layout = layoutManager, let container = textContainer,
+                  storage.length > 0 else { return nil }
+            let local = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+            var fraction: CGFloat = 0
+            let glyph = layout.glyphIndex(for: local, in: container, fractionOfDistanceThroughGlyph: &fraction)
+            guard layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else {
+                return nil
+            }
+            let index = layout.characterIndexForGlyph(at: glyph)
+            guard index < storage.length else { return nil }
+            var range = NSRange()
+            return storage.attribute(.link, at: index, effectiveRange: &range) == nil ? nil : range
+        }
+
         override func resetCursorRects() {
             super.resetCursorRects()
             guard let storage = textStorage, let layout = layoutManager, let container = textContainer else { return }

@@ -22,7 +22,7 @@ struct PatientWikiPagesViewTests {
 
             ## Evolução
 
-            Episódios sintéticos no fim da tarde [F1] [F9].
+            Em 01/09/2026, episódios sintéticos no fim da tarde [F1] [F9].
             Ver [Losartana](../medicamentos/losartana.md), [Site](https://example.com) e [Índice](../index.md).
             """, citations: []),
     ]
@@ -75,7 +75,7 @@ struct PatientWikiPagesViewTests {
     @MainActor
     @Test("a reader given a page of this summary opens on it, and on the overview otherwise")
     func readerStartsOnPage() async throws {
-        for (start, text) in [("problemas/cefaleia.md", "Episódios sintéticos"), ("problemas/ausente.md", "Visão sintética")] {
+        for (start, text) in [("problemas/cefaleia.md", "episódios sintéticos"), ("problemas/ausente.md", "Visão sintética")] {
             let view = PatientWikiPagesView(pages: pages, sourceEntries: [:], findings: nil, onOpenSource: { _ in },
                                             initialPage: start)
             let hosting = NSHostingView(rootView: view.frame(width: 640, height: 480).environment(\.colorScheme, .light))
@@ -87,25 +87,59 @@ struct PatientWikiPagesViewTests {
         }
     }
 
-    @Test("only links to pages in this wiki and verified sources become links")
+    @Test("markers are hidden, pages link in bold and the date opens its verified source")
     func inlineLinks() {
         let text = PatientWikiPagesView.blocks(pages[2].markdown).compactMap { block -> String? in
             if case let .paragraph(text) = block { return text } else { return nil }
         }.joined()
         let attributed = PatientWikiPageText.attributed(text, page: "problemas/cefaleia.md",
-            pages: pages.map(\.path), activeLabels: ["F1"])
+            pages: pages.map(\.path), sourceDates: ["F1": "01/09/2026"])
         let links = attributed.runs.compactMap { run in run.link.map { (String(attributed[run.range].characters), $0.absoluteString) } }
-        #expect(links.map(\.0) == ["[F1]", "Índice"])
+        #expect(links.map(\.0) == ["01/09/2026", "Índice"])
         #expect(links.map(\.1) == ["openpep-source://F1", "openpep-page://1"])
+        let bold = attributed.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+            .map { String(attributed[$0.range].characters) }
+        #expect(bold == ["Índice"])
         let plain = String(attributed.characters)
-        #expect(plain.contains("[F9]") && plain.contains("Losartana") && plain.contains("Site") && !plain.contains("https"))
+        #expect(plain.hasPrefix("Em 01/09/2026, episódios sintéticos no fim da tarde. Ver Losartana"))
+        #expect(!plain.contains("[F") && plain.contains("Site") && !plain.contains("https"))
+    }
+
+    @Test("a date opens the cited source of its day, else the next one cited in its sentence")
+    func dateSources() {
+        let days = ["F1": "07/09/2026", "F2": "29/11/2026", "F3": "06/11/2026"]
+        // One date, one citation of another day in the same sentence.
+        #expect(PatientWikiPageText.dateSources("Em 01/08/2026, começou a dor [F2].", sourceDates: days)
+            == ["01/08/2026": "F2"])
+        // One date, several citations: the source of the same day wins, wherever it is cited.
+        #expect(PatientWikiPageText.dateSources("Em 06/11/2026, trouxe exames [F2] [F3].", sourceDates: days)
+            == ["06/11/2026": "F3"])
+        // Two dates before one citation: each finds its own day, or the citation that follows.
+        #expect(PatientWikiPageText.dateSources("Entre 07/09/2026 e 10/10/2026 houve melhora [F1].", sourceDates: days)
+            == ["07/09/2026": "F1", "10/10/2026": "F1"])
+        // A date without a citation in its sentence stays plain; the next sentence's source is not borrowed.
+        #expect(PatientWikiPageText.dateSources("Em 02/02/2026 houve febre. Depois melhorou [F2].", sourceDates: days)
+            .isEmpty)
+        // A label that is not a verified source is never opened.
+        #expect(PatientWikiPageText.dateSources("Em 29/11/2026, retorno [F9].", sourceDates: days).isEmpty)
+        let plain = String(PatientWikiPageText.attributed("[F1] Dora é florista [F1] e [F2], trabalha em pé [F4]. Fim [F2] [F3]",
+            page: "summary.md", pages: [], sourceDates: days).characters)
+        #expect(plain == "Dora é florista e, trabalha em pé. Fim")
+    }
+
+    @Test("the overview headings read as the case in one line and the full summary")
+    func headings() {
+        #expect(PatientWikiPagesView.headingTitle("Resumo breve", level: 1, page: "summary.md") == "O caso em uma linha")
+        #expect(PatientWikiPagesView.headingTitle("Resumo", level: 1, page: "summary.md") == "Resumo completo")
+        #expect(PatientWikiPagesView.headingTitle("Resumo", level: 2, page: "summary.md") == "Resumo")
+        #expect(PatientWikiPagesView.headingTitle("Resumo breve", level: 1, page: "index.md") == "Resumo breve")
     }
 
     @Test("the page subset parses headings, items and paragraphs")
     func blocks() {
         #expect(PatientWikiPagesView.blocks(pages[2].markdown) == [
             .heading(1, "Cefaleia"), .heading(2, "Evolução"),
-            .paragraph("Episódios sintéticos no fim da tarde [F1] [F9]. Ver [Losartana](../medicamentos/losartana.md), [Site](https://example.com) e [Índice](../index.md)."),
+            .paragraph("Em 01/09/2026, episódios sintéticos no fim da tarde [F1] [F9]. Ver [Losartana](../medicamentos/losartana.md), [Site](https://example.com) e [Índice](../index.md)."),
         ])
         #expect(PatientWikiPagesView.blocks(pages[1].markdown).count == 3)
     }
@@ -128,8 +162,8 @@ struct PatientWikiPagesViewTests {
 
         let index = try await textView(containing: "Cefaleia", in: hosting)
         try click("Cefaleia", in: index)
-        let page = try await textView(containing: "Episódios sintéticos", in: hosting)
-        try click("[F1]", in: page)
+        let page = try await textView(containing: "episódios sintéticos", in: hosting)
+        try click("01/09/2026", in: page)
         #expect(opened.ids == [entry.id])
         try click("Índice", in: page)
         _ = try await textView(containing: "narrativa atual", in: hosting)
