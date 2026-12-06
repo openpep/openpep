@@ -46,7 +46,7 @@ struct PatientIPSCard: Equatable {
         Set(current.map(\.id)).symmetricDifference(publication.items.compactMap(\.itemKey)).count
     }
 
-    static let currentVersionLine = "IPS atual · proposta da wiki, ainda não aprovada · a aprovação acontece ao exportar"
+    static let currentVersionLine = "IPS atual · ainda não aprovado · a aprovação acontece ao exportar"
 
     /// The general known-absence concept ("no known allergy"); narrower claims are listed as items.
     private static let knownAbsence = "716186003"
@@ -180,8 +180,9 @@ struct PatientIPSCardView: View {
     let canWrite: Bool
     @State private var publications: [PatientIPSPublication] = []
     @State private var preview: Data?
-    /// 0 is the current proposal; nil follows it, or the latest version when there is none.
-    @State private var selectedVersion: Int?
+    /// 0 is the current proposal; nil follows it, or the latest version when there is none. The page
+    /// shares it so that the editable boxes below show only with the current proposal.
+    @Binding var selectedVersion: Int?
     @State private var pending = 0
     @State private var expanded: String?
     @State private var busy = false
@@ -199,6 +200,9 @@ struct PatientIPSCardView: View {
 
     private var patientName: String { patient.record?.fullName ?? patient.displayName }
 
+    /// The same icons as the boxes of the current IPS, by section code.
+    private static let symbols = ["11450-4": "heart.text.square", "10160-0": "pills", "30954-2": "testtube.2"]
+
     var body: some View {
         Group {
             if case let .altered(message) = patient.ips {
@@ -215,6 +219,9 @@ struct PatientIPSCardView: View {
                      publication: shown)
             } else if let issue {
                 Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+            } else {
+                // Something must exist for `.task` to run: an empty group never loads.
+                Color.clear.frame(height: 0)
             }
         }
         .task(id: (patient.ips.publication?.sha256 ?? "") + refresh.uuidString) { await load() }
@@ -259,33 +266,36 @@ struct PatientIPSCardView: View {
                 }
                 if busy { ProgressView().controlSize(.small) }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Alergias", systemImage: "allergens").font(.headline)
-                if let text = card.allergyText { Text(text) }
-                ForEach(card.allergies) { line in lineView(line) }
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .top)], alignment: .leading, spacing: 14) {
-                ForEach(card.grid) { group in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(group.title).font(.headline)
-                        if group.lines.isEmpty { Text(group.emptyText).foregroundStyle(.secondary) }
-                        ForEach(group.lines) { line in lineView(line) }
-                    }.frame(maxWidth: .infinity, alignment: .topLeading)
+            // The current proposal is drawn below as editable boxes; a published version is drawn here, read only.
+            if publication != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Alergias", systemImage: "allergens").font(.headline)
+                    if let text = card.allergyText { Text(text) }
+                    ForEach(card.allergies) { line in lineView(line) }
                 }
-            }
-            if card.othersSummary != nil {
-                HStack(spacing: 6) {
-                    Text("Também:").foregroundStyle(.secondary)
-                    ForEach(card.others.filter { !$0.lines.isEmpty }) { group in
-                        Button("\(group.title.lowercased()) \(group.lines.count)") {
-                            expanded = expanded == group.id ? nil : group.id
-                        }.buttonStyle(.link)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .top)], alignment: .leading, spacing: 14) {
+                    ForEach(card.grid) { group in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(group.title, systemImage: Self.symbols[group.id] ?? "list.bullet").font(.headline)
+                            if group.lines.isEmpty { Text(group.emptyText).foregroundStyle(.secondary) }
+                            ForEach(group.lines) { line in lineView(line) }
+                        }.frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                }.font(.callout)
-                if let group = card.others.first(where: { $0.id == expanded }) {
-                    VStack(alignment: .leading, spacing: 4) { ForEach(group.lines) { line in lineView(line) } }
+                }
+                if card.othersSummary != nil {
+                    HStack(spacing: 6) {
+                        Text("Também:").foregroundStyle(.secondary)
+                        ForEach(card.others.filter { !$0.lines.isEmpty }) { group in
+                            Button("\(group.title.lowercased()) \(group.lines.count)") {
+                                expanded = expanded == group.id ? nil : group.id
+                            }.buttonStyle(.link)
+                        }
+                    }.font(.callout)
+                    if let group = card.others.first(where: { $0.id == expanded }) {
+                        VStack(alignment: .leading, spacing: 4) { ForEach(group.lines) { line in lineView(line) } }
+                    }
                 }
             }
             if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }

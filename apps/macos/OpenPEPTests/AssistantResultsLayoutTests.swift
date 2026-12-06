@@ -372,10 +372,10 @@ extension AssistantResultsLayoutTests {
             case .summary:
                 // The seeded demo has subject pages: the reader opens on the overview, with the subjects aside.
                 #expect(labels.contains("Assuntos") && labels.contains("Visão geral") && labels.contains("1 assunto"))
-                #expect(!labels.contains("Confirme ou ajuste cada informação") && !labels.localizedCaseInsensitiveContains("wiki"))
+                #expect(!labels.contains("Aprovar e exportar") && !labels.localizedCaseInsensitiveContains("wiki"))
             case .records: #expect(labels.contains("Opções de leitura"))
             case .ips:
-                #expect(labels.contains("Confirme ou ajuste cada informação") && !labels.contains("Assuntos"))
+                #expect(labels.contains("Aprovar e exportar") && labels.contains("Medicamentos") && !labels.contains("Assuntos"))
             }
             if section == .ips {
                 // The section button already names the IPS: no second frame title on the page.
@@ -431,7 +431,7 @@ extension AssistantResultsLayoutTests {
             #expect(labels.contains(patientID == nil ? "Escolha um paciente" : "Visão geral"))
             if patientID != nil {
                 // A patient opened here shows the full summary to read, not the IPS review.
-                #expect(labels.contains("Assuntos") && !labels.contains("Confirme ou ajuste cada informação"))
+                #expect(labels.contains("Assuntos") && !labels.contains("Aprovar e exportar"))
             }
             #expect(try PatientWikiStore().load(for: patient).summary?.persistedData == before)
             if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {

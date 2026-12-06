@@ -30,6 +30,8 @@ struct PatientWikiView: View {
     var initialPage: String? = nil
     var concepts: [VaultConceptLink] = []
     var onOpenConcept: ((String) -> Void)? = nil
+    /// False while the patient page shows a published IPS version: the editable boxes are the current IPS only.
+    var showsIPSBoard = true
     @AppStorage(AITextSettings.enabledKey) private var allowsText = false
     @AppStorage(AITextSettings.autoWikiKey) private var autoWiki = false
     @State private var saved: PatientWikiSnapshot?
@@ -68,8 +70,10 @@ struct PatientWikiView: View {
         textRequester: TextRequester? = nil,
         initialPage: String? = nil,
         concepts: [VaultConceptLink] = [],
-        onOpenConcept: ((String) -> Void)? = nil
+        onOpenConcept: ((String) -> Void)? = nil,
+        showsIPSBoard: Bool = true
     ) {
+        self.showsIPSBoard = showsIPSBoard
         self.isEmbedded = isEmbedded
         self.part = part
         self.patient = patient
@@ -134,7 +138,7 @@ struct PatientWikiView: View {
                     Text("Problemas, medicamentos, procedimentos, alergias, exames, imunizações e estilo de vida aparecerão aqui para sua revisão.")
                         .foregroundStyle(.secondary)
                 }
-                if showsIPS, let summary = saved?.summary, let sources {
+                if showsIPS, showsIPSBoard, let summary = saved?.summary, let sources {
                     PatientWikiReviewView(summary: summary, sourceContext: sources,
                         historyContext: context, canWrite: canWrite && !invalidated && sources.writingAllowed
                             && !sources.patient.isArchived && job.phase != .running,
@@ -181,8 +185,10 @@ struct PatientWikiView: View {
                     }
                 }
                 if part == .ips {
-                    Text("Para corrigir, registre uma nota complementar em Resumo completo: ela vale para o resumo e para o IPS.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if showsIPSBoard {
+                        Text("Clique num item para ver os detalhes, editar, deixar fora da exportação ou marcar como errado.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
                     DisclosureGroup("Notas complementares do médico") { complementaryNotesSection }
                 }
