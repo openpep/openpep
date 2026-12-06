@@ -7,6 +7,8 @@ import SwiftUI
 struct PatientWikiPageNavigation: Equatable, Sendable {
     private(set) var current: String
     private(set) var history: [String] = []
+    /// Pages left by going back, reopened by going forward; opening another page clears them.
+    private(set) var forwardHistory: [String] = []
 
     /// Starts at `page` with `home` to go back to, or at `home`, the overview page.
     init(start page: String? = nil, home: String = PatientWikiPagePath.summary) {
@@ -17,12 +19,20 @@ struct PatientWikiPageNavigation: Equatable, Sendable {
     mutating func open(_ path: String) {
         guard path != current else { return }
         history.append(current)
+        forwardHistory.removeAll()
         current = path
     }
 
     mutating func back() {
         guard let previous = history.popLast() else { return }
+        forwardHistory.append(current)
         current = previous
+    }
+
+    mutating func forward() {
+        guard let next = forwardHistory.popLast() else { return }
+        history.append(current)
+        current = next
     }
 }
 
@@ -153,6 +163,8 @@ struct PatientWikiPagesView: View {
     let onOpenConcept: ((String) -> Void)?
     @State private var navigation: PatientWikiPageNavigation
     @State private var showsFindings = false
+    @State private var historyOwner = UUID()
+    @Environment(\.inPageHistory) private var inPageHistory
 
     init(pages: [PatientWikiPage], sourceEntries: [String: PatientHistoryEntry], findings: [PatientWikiLintFinding]?,
          onOpenSource: @escaping (PatientHistoryEntry) -> Void, initialPage: String? = nil,
@@ -208,6 +220,17 @@ struct PatientWikiPagesView: View {
                 findingsView
             }
         }
+        .onAppear(perform: publishHistory)
+        .onChange(of: navigation) { _, _ in publishHistory() }
+        .onDisappear { inPageHistory?.clear(owner: historyOwner) }
+    }
+
+    /// Lets the window's back and forward (toolbar, ⌘[ ⌘], mouse buttons, swipe) move between
+    /// subjects before leaving the patient.
+    private func publishHistory() {
+        inPageHistory?.update(owner: historyOwner, canGoBack: !navigation.history.isEmpty,
+                              canGoForward: !navigation.forwardHistory.isEmpty,
+                              back: { navigation.back() }, forward: { navigation.forward() })
     }
 
     private var subjectList: some View {

@@ -219,6 +219,8 @@ struct ContentView: View {
     @State private var selection: AppSelection? = .home
     @State private var backHistory: [AppSelection] = []
     @State private var forwardHistory: [AppSelection] = []
+    /// The subjects of the open patient's full summary, walked before the app's own history.
+    @State private var inPageHistory = InPageHistory()
     @State private var draftText = ""
     @State private var preparedConsultationDocument: PreparedConsultationDocumentContext?
     @State private var pendingDocumentPreparation: PreparedConsultationDocumentContext?
@@ -409,10 +411,10 @@ struct ContentView: View {
         .frame(minWidth: 820, minHeight: 560)
         .background {
             MouseHistoryNavigation(
-                canGoBack: !backHistory.isEmpty,
-                canGoForward: !forwardHistory.isEmpty,
-                onBack: requestBack,
-                onForward: requestForward
+                canGoBack: canNavigateBack,
+                canGoForward: canNavigateForward,
+                onBack: navigateBack,
+                onForward: navigateForward
             )
             .frame(width: 0, height: 0)
         }
@@ -545,17 +547,19 @@ struct ContentView: View {
                 Button(action: toggleAssistant) {
                     Label("Assistente", systemImage: "sparkles")
                 }.help("Mostrar ou ocultar o assistente · ⌘J")
-                Button(action: requestBack) {
+                Button(action: navigateBack) {
                     Label("Voltar", systemImage: "chevron.left")
                 }
-                .disabled(backHistory.isEmpty)
-                .help("Voltar")
+                .disabled(!canNavigateBack)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Voltar · ⌘[ ou deslize para a direita")
 
-                Button(action: requestForward) {
+                Button(action: navigateForward) {
                     Label("Avançar", systemImage: "chevron.right")
                 }
-                .disabled(forwardHistory.isEmpty)
-                .help("Avançar")
+                .disabled(!canNavigateForward)
+                .keyboardShortcut("]", modifiers: .command)
+                .help("Avançar · ⌘] ou deslize para a esquerda")
 
                 Button(action: requestToday) {
                     Label("Hoje", systemImage: "calendar")
@@ -3360,6 +3364,7 @@ struct ContentView: View {
                         .tint(.accentColor)
                 }
                 .modifier(patientFileDrop(for: patient))
+                .environment(\.inPageHistory, inPageHistory)
             } else {
                 emptyPatientView
             }
@@ -3827,6 +3832,18 @@ struct ContentView: View {
         }
         forwardHistory.removeAll()
         selection = destination
+    }
+
+    private var canNavigateBack: Bool { inPageHistory.canGoBack || !backHistory.isEmpty }
+    private var canNavigateForward: Bool { inPageHistory.canGoForward || !forwardHistory.isEmpty }
+
+    /// Back as in a browser: the subjects of the open summary first, then the app's history.
+    private func navigateBack() {
+        if !inPageHistory.goBack() { requestBack() }
+    }
+
+    private func navigateForward() {
+        if !inPageHistory.goForward() { requestForward() }
     }
 
     private func requestBack() {
