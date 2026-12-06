@@ -32,9 +32,13 @@ struct PatientWikiReadingSnapshotTests {
             let resolved = fact(patient: patient, entry: original, status: "resolved")
             try active.validate(); try resolved.validate()
             var reviews = PatientWikiReviews(patientID: patient.patientID, records: [review(active), review(resolved)])
-            let wiki = snapshot(context, sources: [source(original)], text: "Condição registrada. [F1]")
+            let wiki = snapshot(context, sources: [source(original)], text: "Condição registrada. [F1]", proposals: [active, resolved])
             let loaded = try PatientWikiReadingSnapshot.make(context: context, wiki: wiki, reviews: reviews, reviewData: Data("reviews".utf8))
             #expect(loaded.acceptedIPS.count == 2)
+            // Approvals the current wiki no longer proposes have left the IPS: the assistant does not read them.
+            let dropped = snapshot(context, sources: [source(original)], text: "Condição registrada. [F1]", proposals: [resolved])
+            #expect(try PatientWikiReadingSnapshot.make(context: context, wiki: dropped, reviews: reviews,
+                reviewData: Data("reviews".utf8)).acceptedIPS.map(\.fact.id) == [resolved.id])
             #expect(loaded.conflictingAcceptedIDs == [active.id, resolved.id])
             let changed = try PatientWikiContext.make(patient: patient, entries: [entry("first", "Texto corrigido.")], corrections: "")
             let outdated = try PatientWikiReadingSnapshot.make(context: changed, wiki: wiki, reviews: reviews, reviewData: Data("reviews".utf8))
@@ -125,9 +129,10 @@ struct PatientWikiReadingSnapshotTests {
     private func review(_ fact: PatientWikiFact, decision: PatientWikiReview.Decision = .accepted) -> PatientWikiReview {
         .init(fact: fact, decision: decision, reviewer: "Profissional Sintético", reviewedAt: "2026-09-17T12:00:00Z")
     }
-    private func snapshot(_ context: PatientWikiContext, sources: [PatientWikiSource], text: String) -> PatientWikiSnapshot {
+    private func snapshot(_ context: PatientWikiContext, sources: [PatientWikiSource], text: String,
+                          proposals: [PatientWikiFact] = []) -> PatientWikiSnapshot {
         .init(summary: .init(markdown: text, sourceFingerprint: context.fingerprint, model: "synthetic",
-            generatedAt: "2026-09-17T12:00:00Z", sources: sources, overview: nil, exclusions: nil, proposals: [],
+            generatedAt: "2026-09-17T12:00:00Z", sources: sources, overview: nil, exclusions: nil, proposals: proposals,
             promptVersion: PatientWikiGeneration.prompt.id, persistedData: Data(text.utf8)),
             corrections: nil, summaryIssue: nil, correctionsIssue: nil)
     }

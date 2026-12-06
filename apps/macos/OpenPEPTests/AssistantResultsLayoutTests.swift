@@ -380,7 +380,7 @@ extension AssistantResultsLayoutTests {
             if section == .ips {
                 // The section button already names the IPS: no second frame title on the page.
                 #expect(!labels.contains("Resumo Internacional do Paciente"))
-                #expect(labels.contains("IPS revisado") || labels.contains("a revisar"))
+                #expect(labels.contains("alergias e exames"))
             }
             if section == .records {
                 // Questions about the records go to the assistant, not to a second AI box.

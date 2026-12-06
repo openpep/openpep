@@ -98,7 +98,6 @@ struct PatientPageView<Actions: View>: View {
     var onAsk: ((String) -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
     @State private var copiedCPF = false
-    @State private var ipsPending: Int?
     @State private var ipsRefresh = UUID()
     @State private var summaryAvailability: PatientSummaryAvailability?
     @State private var summaryChecked = false
@@ -171,8 +170,6 @@ struct PatientPageView<Actions: View>: View {
         .navigationTitle(patient.displayName)
         .task(id: patient.url.standardizedFileURL.path + ipsRefresh.uuidString) {
             let patient = patient, context = context
-            let count = try? await Task.detached { try PatientIPSReviewState.pendingCount(patient: patient, context: context) }.value
-            ipsPending = count ?? nil
             summaryAvailability = await Task.detached { PatientSummaryAvailability.load(patient: patient, context: context) }.value
             summaryChecked = true
         }
@@ -204,13 +201,7 @@ struct PatientPageView<Actions: View>: View {
         case .records:
             Text("Consultas, transcrições e documentos").foregroundStyle(.secondary)
         case .ips:
-            if let ipsPending, ipsPending > 0 {
-                Text("\(ipsPending) \(ipsPending == 1 ? "item" : "itens") a revisar").foregroundStyle(.orange)
-            } else if ipsPending == 0 {
-                Text("IPS revisado").foregroundStyle(.secondary)
-            } else {
-                Text("Problemas, medicamentos, alergias e exames").foregroundStyle(.secondary)
-            }
+            Text("Problemas, medicamentos, alergias e exames").foregroundStyle(.secondary)
         }
     }
 

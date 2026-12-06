@@ -38,39 +38,6 @@ import Testing
         #expect(PatientHistoryPresentation.kind(of: entry("Consulta", asset: false, media: nil)) == "encounters")
     }
 
-    @Test("the IPS count on the page matches the items awaiting review, and is absent without an IPS")
-    func ipsPendingCount() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "ips-count-\(UUID())")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let vault = try SyntheticReleaseSeeder().seed(in: root, at: Date())
-        let patient = try #require(vault.patients.first)
-        let context = PatientHistoryContext(patientID: patient.patientID, patientName: patient.displayName,
-                                            vaultURL: vault.url, authorizationURL: root)
-        let store = PatientWikiStore()
-        let summary = try #require(try store.load(for: patient).summary)
-        let sources = try PatientWikiContext.load(context: context,
-            corrections: try store.load(for: patient).corrections?.markdown ?? "")
-        let reviews = try? store.loadReviews(for: patient).0
-        let facts = PatientIPSReviewState.facts(summary: summary, reviews: reviews, context: sources)
-        #expect(!facts.isEmpty)
-        let expected = facts.filter { PatientIPSReviewState.isPending($0, reviews: reviews, context: sources) }.count
-        #expect(try PatientIPSReviewState.pendingCount(patient: patient, context: context) == expected)
-
-        let empty = FileManager.default.temporaryDirectory.appending(path: "ips-none-\(UUID())")
-        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: empty) }
-        let created = try VaultCreator().create(in: empty, identity: .init(
-            vaultID: "vlt_0198f5c0-7f36-7b65-9f31-11a0d536a21f",
-            deviceID: "dev_0198f5c1-0d8f-7f8f-82a2-0e4390d41a22"), createdAt: Date())
-        _ = try PatientCreator().createRegistered(in: created.url,
-            identity: .init(patientID: "pt_0198f5c2-0000-7000-8000-000000000001"),
-            input: .init(fullName: "Ana Fictícia", preferredName: nil, birthDate: nil, contacts: [], identifiers: [], alerts: []))
-        let ana = try #require(try VaultReader().open(created.url).patients.first)
-        #expect(try PatientIPSReviewState.pendingCount(patient: ana, context: PatientHistoryContext(
-            patientID: ana.patientID, patientName: ana.displayName, vaultURL: created.url, authorizationURL: empty)) == nil)
-    }
-
     @Test("an answer points at the records it cites, newest first, and at nothing when it cites none")
     func pointerFollowsCitations() {
         func entry(_ id: String, _ timestamp: String) -> PatientHistoryEntry {

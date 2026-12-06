@@ -23,19 +23,6 @@ enum PatientIPSReviewState {
     static func isPending(_ fact: PatientWikiFact, reviews: PatientWikiReviews?, context: PatientWikiContext) -> Bool {
         !fact.matches(context.entries) || reviews?.decision(for: fact) == nil || reviews?.decision(for: fact) == .pending
     }
-
-    /// Items awaiting review, or nil while there is no IPS to review.
-    static func pendingCount(patient: PatientSummary, context: PatientHistoryContext) throws -> Int? {
-        let granted = context.authorizationURL.startAccessingSecurityScopedResource()
-        defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
-        let store = PatientWikiStore()
-        let wiki = try store.load(for: patient)
-        guard let summary = wiki.summary else { return nil }
-        let sources = try PatientWikiContext.load(context: context, corrections: wiki.corrections?.markdown ?? "")
-        let reviews = try? store.loadReviews(for: patient).0
-        return facts(summary: summary, reviews: reviews, context: sources)
-            .filter { isPending($0, reviews: reviews, context: sources) }.count
-    }
 }
 
 struct PatientWikiReviewView: View {
@@ -89,10 +76,9 @@ struct PatientWikiReviewView: View {
                 Button("Concluir revisão") { completed = true }
                     .disabled(reviews == nil || saving || facts.isEmpty)
                 Menu {
-                    Button("Publicar ou exportar…") { showingExport = true }
-                        .disabled(!canReview)
+                    Button("Exportar wiki OKF…") { showingExport = true }
                 } label: { Image(systemName: "square.and.arrow.up") }
-                .help("Publicar ou exportar o IPS")
+                .help("Exportar a wiki. O IPS é aprovado e exportado no cartão acima.")
             }
             HStack {
                 Text(facts.isEmpty ? "Nenhum item disponível para revisão" : pendingCount == 0 ? "Sem propostas pendentes" : "\(pendingCount) itens a revisar")
@@ -166,8 +152,7 @@ struct PatientWikiReviewView: View {
         }
         .sheet(isPresented: $showingExport, onDismiss: { revision += 1 }) {
             PatientWikiExportView(summary: summary, context: sourceContext, historyContext: historyContext,
-                reviews: reviews ?? .init(patientID: sourceContext.patient.patientID), expectedReviews: expectedData,
-                reviewer: reviewer, proposals: reviews?.candidates(for: summary, in: sourceContext) ?? [], canWrite: canReview)
+                expectedReviews: expectedData)
         }
         .alert(pendingCount == 0 ? "Revisão concluída" : "Ainda há itens a revisar", isPresented: $completed) {
             Button("Voltar ao IPS", role: .cancel) { }

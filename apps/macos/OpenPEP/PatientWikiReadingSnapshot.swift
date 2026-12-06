@@ -119,7 +119,10 @@ struct PatientWikiReadingSnapshot: Sendable {
             }
         }
         let availableReviews = reviewsIssue == nil ? reviews : nil
-        let accepted = (availableReviews?.accepted(in: context) ?? []).compactMap { fact -> AcceptedFact? in
+        // Approvals the current wiki no longer proposes have left the IPS, so the assistant does not read them.
+        let current = summary.map { summary in Set(availableReviews?.current(for: summary, in: context).map(\.id) ?? []) }
+        let accepted = (availableReviews?.accepted(in: context) ?? []).filter { current?.contains($0.id) ?? true }
+            .compactMap { fact -> AcceptedFact? in
             number(for: fact.source).map { AcceptedFact(fact: fact, sourceNumber: $0, note: availableReviews?.latestReview(for: fact)?.note) }
         }
         let encoder = JSONEncoder()
