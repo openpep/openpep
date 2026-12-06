@@ -399,6 +399,16 @@ struct PatientIPSArtifactTests {
             }
             #expect(board.box("medications").lines.map(\.detail) == ["5 mg · 1 vez/dia · Via oral"])
             #expect(board.box("problems").lines.allSatisfy { $0.included && $0.qualifier == nil && $0.detail.isEmpty })
+            // Marks show only what changed since an export: none before the first, none right after it.
+            let facts = approvedReviews.current(for: rebuilt, in: setup.context)
+            #expect(!board.boxes.flatMap(\.lines).contains { $0.isNew })
+            let exported = Set(publication.items.compactMap(\.itemKey))
+            #expect(!PatientIPSBoard.make(facts: facts, reviews: approvedReviews, context: setup.context, exported: exported)
+                .boxes.flatMap(\.lines).contains { $0.isNew })
+            let partial = PatientIPSBoard.make(facts: facts, reviews: approvedReviews, context: setup.context,
+                                               exported: [setup.facts[0].id])
+            #expect(partial.boxes.flatMap(\.lines).filter(\.isNew).map(\.primary.id) == [setup.facts[1].id])
+            #expect(PatientIPSCard.changes(current: [setup.facts[0]], since: publication) == .init(added: 0, removed: 1))
             // Exporting again with nothing changed reuses the version instead of writing a duplicate.
             let again = try PatientIPSActions.approveCurrent(historyContext: history, author: author,
                                                              at: fixedDate.addingTimeInterval(700))

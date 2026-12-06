@@ -37,13 +37,23 @@ struct PatientIPSCard: Equatable {
         return "Também: " + present.map { "\($0.title.lowercased()) \($0.lines.count)" }.joined(separator: " · ")
     }
 
-    static func pendingText(_ count: Int) -> String {
-        count == 1 ? "1 mudança desde a última exportação" : "\(count) mudanças desde a última exportação"
+    /// Items the next export adds or changes, and items it drops, against an exported version, by review identity.
+    struct Changes: Equatable {
+        let added: Int
+        let removed: Int
+        var total: Int { added + removed }
+
+        /// "2 novos ou alterados · 1 sai", or nil without changes.
+        var text: String? {
+            let parts = [added == 0 ? nil : added == 1 ? "1 novo ou alterado" : "\(added) novos ou alterados",
+                         removed == 0 ? nil : removed == 1 ? "1 sai" : "\(removed) saem"].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
     }
 
-    /// Items added to or dropped from the IPS since a version, by review identity.
-    static func changes(current: [PatientWikiFact], since publication: PatientIPSPublication) -> Int {
-        Set(current.map(\.id)).symmetricDifference(publication.items.compactMap(\.itemKey)).count
+    static func changes(current: [PatientWikiFact], since publication: PatientIPSPublication) -> Changes {
+        let now = Set(current.map(\.id)), then = Set(publication.items.compactMap(\.itemKey))
+        return Changes(added: now.subtracting(then).count, removed: then.subtracting(now).count)
     }
 
     /// The general known-absence concept ("no known allergy"); narrower claims are listed as items.
@@ -181,7 +191,7 @@ struct PatientIPSExportMenu: View {
     var onExportWiki: () -> Void = {}
     @State private var publications: [PatientIPSPublication] = []
     @State private var hasCurrent = false
-    @State private var pending = 0
+    @State private var changes: PatientIPSCard.Changes?
     @State private var busy = false
     @State private var issue: String?
     @State private var showingCredits = false
@@ -196,7 +206,7 @@ struct PatientIPSExportMenu: View {
                 .disabled(!canWrite || busy || !hasCurrent || reviewer.isEmpty)
             if let latest = publications.last {
                 Text("Última exportação: versão \(latest.version), \(PatientIPSCard.displayDate(latest.publishedAt))"
-                     + (pending > 0 ? " · " + PatientIPSCard.pendingText(pending) : " · sem mudanças"))
+                     + " · " + (changes?.text ?? "sem mudanças"))
                 Menu("Versões exportadas") {
                     ForEach(publications.reversed(), id: \.version) { item in
                         Button("Versão \(item.version) · \(PatientIPSCard.displayDate(item.publishedAt))") {
@@ -209,7 +219,12 @@ struct PatientIPSExportMenu: View {
             Button("Exportar wiki OKF…", action: onExportWiki)
             Button("Créditos de terminologia…") { showingCredits = true }
         } label: {
-            if busy { ProgressView().controlSize(.small) } else { Image(systemName: "square.and.arrow.up") }
+            if busy { ProgressView().controlSize(.small) } else {
+                Image(systemName: "square.and.arrow.up")
+                    .overlay(alignment: .topTrailing) {
+                        if (changes?.total ?? 0) > 0 { Circle().fill(.tint).frame(width: 6, height: 6).offset(x: 3, y: -2) }
+                    }
+            }
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help(reviewer.isEmpty ? "Exportar · configure seu nome profissional nos ajustes do Solo para aprovar"
@@ -232,7 +247,7 @@ struct PatientIPSExportMenu: View {
 
     @MainActor private func load() async {
         let patient = patient, context = context
-        let result = await Task.detached { () -> ([PatientIPSPublication], Bool, Int) in
+        let result = await Task.detached { () -> ([PatientIPSPublication], Bool, PatientIPSCard.Changes?) in
             let access = context.authorizationURL.startAccessingSecurityScopedResource()
             defer { if access { context.authorizationURL.stopAccessingSecurityScopedResource() } }
             let publications = PatientIPSInspector().publications(patientURL: patient.url)
@@ -240,13 +255,13 @@ struct PatientIPSExportMenu: View {
             let store = PatientWikiStore()
             guard let saved = try? store.load(for: patient), let summary = saved.summary,
                   let wiki = try? PatientWikiContext.load(context: context, corrections: saved.corrections?.markdown ?? ""),
-                  let reviews = try? store.loadReviews(for: wiki.patient).0 else { return (publications, false, 0) }
+                  let reviews = try? store.loadReviews(for: wiki.patient).0 else { return (publications, false, nil) }
             let current = reviews.exportable(for: summary, in: wiki)
-            return (publications, true, publications.last.map { PatientIPSCard.changes(current: current, since: $0) } ?? 0)
+            return (publications, true, publications.last.map { PatientIPSCard.changes(current: current, since: $0) })
         }.value
         publications = result.0
         hasCurrent = result.1
-        pending = result.2
+        changes = result.2
         if let selectedVersion, selectedVersion != 0, !publications.contains(where: { $0.version == selectedVersion }) {
             self.selectedVersion = nil
         }
@@ -254,8 +269,11 @@ struct PatientIPSExportMenu: View {
 
     /// Chooses the destination first, so cancelling writes nothing; then approves, publishes and copies.
     private func approveAndExport() {
+        let since = publications.last.map { latest in
+            "Desde a versão \(latest.version): " + (changes?.text ?? "sem mudanças") + ". "
+        } ?? ""
         guard let parent = PatientIPSExportFlow.chooseDestination(
-            message: "Aprovar pede a autenticação deste Mac e registra você como responsável pela nova versão do IPS. A assinatura digital ICP-Brasil ainda não está disponível.")
+            message: since + "Aprovar pede a autenticação deste Mac e registra você como responsável pela nova versão do IPS. A assinatura digital ICP-Brasil ainda não está disponível.")
         else { return }
         busy = true; issue = nil
         let context = context, patient = patient, author = reviewer

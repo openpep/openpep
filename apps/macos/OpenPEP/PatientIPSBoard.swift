@@ -22,6 +22,9 @@ struct PatientIPSBoard: Equatable {
         let included: Bool
         let sourceChanged: Bool
         let hasConflict: Bool
+        /// What the line shows is not in the last export: a new or changed AI suggestion to check.
+        /// False before the first export, when everything would be new.
+        var isNew = false
         /// A real allergy: neither a denial ("nega alergias", "nega alergia a dipirona") nor a refuted one.
         /// Only these turn the allergy box red.
         var isAllergy: Bool { PatientIPSBoard.isAllergy(primary) }
@@ -64,8 +67,10 @@ struct PatientIPSBoard: Equatable {
         }
     }
 
-    /// `facts` are the items the IPS shows now (retired ones are listed apart by the caller).
-    static func make(facts: [PatientWikiFact], reviews: PatientWikiReviews?, context: PatientWikiContext) -> PatientIPSBoard {
+    /// `facts` are the items the IPS shows now (retired ones are listed apart by the caller). `exported`
+    /// holds the item keys of the last export, nil when there is none.
+    static func make(facts: [PatientWikiFact], reviews: PatientWikiReviews?, context: PatientWikiContext,
+                     exported: Set<String>? = nil) -> PatientIPSBoard {
         var groups: [(key: String, facts: [PatientWikiFact])] = []
         for fact in facts {
             let section = PatientWikiExport.ipsSectionKey(fact.draft)
@@ -87,7 +92,8 @@ struct PatientIPSBoard: Equatable {
             return (PatientWikiExport.ipsSectionKey(primary.draft), Line(id: group.key, label: primary.draft.label, detail: detail(primary),
                 qualifier: qualifier(primary), primary: primary, members: group.facts, included: included,
                 sourceChanged: !primary.matches(context.entries),
-                hasConflict: !PatientWikiFact.conflictingIDs(in: group.facts).isEmpty))
+                hasConflict: !PatientWikiFact.conflictingIDs(in: group.facts).isEmpty,
+                isNew: included && exported.map { !$0.contains(primary.id) } == true))
         }
         return PatientIPSBoard(boxes: sections.map { section in
             Box(id: section.key, title: section.title, symbol: section.symbol,
