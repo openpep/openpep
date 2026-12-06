@@ -424,7 +424,7 @@ function validateV3GenerationLinks(
   }
 }
 
-function splitFrontmatter(
+export function splitFrontmatter(
   bytes: Uint8Array,
   source: string,
 ): { readonly yaml: string; readonly body: string } {

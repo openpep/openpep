@@ -4,6 +4,10 @@
 import type { Dirent } from "node:fs";
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  bindComplementaryNote,
+  validateComplementaryNoteMarkdown,
+} from "./complementary-note.js";
 import { ProtocolValidationError } from "./errors.js";
 import {
   bindAppointmentManifestToFile,
@@ -705,6 +709,10 @@ async function inspectPatient(
     }
   }
 
+  if (!items.some((candidate) => candidate.status === "blocked")) {
+    items.push(...await inspectComplementaryNotes(root, patientID));
+  }
+
   for (const entry of entries) {
     if (entry.name !== "patient.yaml" && !requiredPatientDirectories.includes(
       entry.name as typeof requiredPatientDirectories[number],
@@ -717,6 +725,67 @@ async function inspectPatient(
         "a raiz do paciente contém uma entrada fora do layout implementado",
         patientID,
       ));
+    }
+  }
+  return items;
+}
+
+// Complementary notes are clinical records: each file is validated strictly,
+// independently of the app, and bound to its file name and patient directory.
+async function inspectComplementaryNotes(
+  root: string,
+  patientID: string,
+): Promise<VaultInspectionItem[]> {
+  const relativeDirectory =
+    `patients/${patientID}/content/notes/complementary`;
+  const directory = join(root, relativeDirectory);
+  const metadata = await metadataOrNull(directory);
+  if (metadata === null) return [];
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
+    return [item(
+      "artifact",
+      "invalid",
+      relativeDirectory,
+      "filesystem.directory",
+      "content/notes/complementary deve ser um diretório",
+      patientID,
+    )];
+  }
+  const items: VaultInspectionItem[] = [];
+  const entries = (await readdir(directory, { withFileTypes: true }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of entries) {
+    const path = `${relativeDirectory}/${entry.name}`;
+    // Same rule as the app: a regular Finder .DS_Store is ignored; any other stray is an error.
+    if (entry.name === ".DS_Store" && entry.isFile()) continue;
+    if (!entry.isFile()) {
+      items.push(item(
+        "artifact",
+        "invalid",
+        path,
+        "filesystem.regular_file",
+        "a nota complementar deve ser arquivo regular",
+        patientID,
+      ));
+      continue;
+    }
+    try {
+      const note = validateComplementaryNoteMarkdown(
+        await readFile(join(directory, entry.name)),
+        entry.name,
+      );
+      bindComplementaryNote(note.metadata, patientID, entry.name);
+      items.push(item(
+        "artifact",
+        "valid",
+        path,
+        "complementary_note.valid",
+        "nota complementar validada",
+        patientID,
+      ));
+    } catch (error) {
+      items.push(...protocolItems(error, "artifact", "invalid", path)
+        .map((candidate) => ({ ...candidate, path, patient_id: patientID })));
     }
   }
   return items;

@@ -198,7 +198,7 @@ enum PatientIPSReviewService {
             throw PatientIPSInputIssue.invalid(message)
         }
         guard context.writingAllowed, !context.patient.isArchived,
-              summary.sourceFingerprint == context.fingerprint,
+              summary.allowsReview(in: context),
               let fact = try PatientWikiFact.bind([draft], to: context).first else { throw PatientAIIssue.changed }
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
         guard bytes == expectedReviews,
@@ -210,7 +210,7 @@ enum PatientIPSReviewService {
         try store.saveReviews([record], for: context.patient, expectedData: bytes) {
             let saved = try store.load(for: context.patient)
             let latest = try PatientWikiContext.load(context: historyContext, corrections: saved.corrections?.markdown ?? "")
-            guard latest.fingerprint == context.fingerprint, latest.writingAllowed,
+            guard summary.allowsReview(in: latest), latest.writingAllowed,
                   !latest.patient.isArchived, fact.matches(latest.entries),
                   saved.summary?.persistedData == summary.persistedData else { throw PatientAIIssue.changed }
         }
@@ -225,7 +225,7 @@ enum PatientIPSReviewService {
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
         let available = reviews.candidates(for: summary, in: context) + reviews.outdatedAccepted(in: context)
         guard bytes == expectedReviews, context.writingAllowed, !context.patient.isArchived,
-              summary.sourceFingerprint == context.fingerprint,
+              summary.allowsReview(in: context),
               available.contains(original), !reviewer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PatientAIIssue.changed
         }
@@ -268,7 +268,7 @@ enum PatientIPSReviewService {
             guard current.patient.patientID == context.patient.patientID,
                   current.patient.url.standardizedFileURL == context.patient.url.standardizedFileURL,
                   current.writingAllowed, !current.patient.isArchived,
-                  current.fingerprint == context.fingerprint,
+                  summary.allowsReview(in: current),
                   saved.summary?.persistedData == summary.persistedData,
                   decision == .rejected || fact.matches(current.entries) else { throw PatientAIIssue.changed }
         }

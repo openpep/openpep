@@ -26,6 +26,8 @@ struct PatientSummary: Equatable, Sendable {
     let encounters: [EncounterSummary]
     let trashedRawAssets: [RawAssetSummary]
     let trashedEncounters: [EncounterSummary]
+    /// Patient-level professional records that correct the AI wiki and IPS.
+    let complementaryNotes: [ComplementaryNoteStatus]
 
     init(
         patientID: String,
@@ -34,7 +36,8 @@ struct PatientSummary: Equatable, Sendable {
         rawAssets: [RawAssetSummary],
         encounters: [EncounterSummary],
         trashedRawAssets: [RawAssetSummary] = [],
-        trashedEncounters: [EncounterSummary] = []
+        trashedEncounters: [EncounterSummary] = [],
+        complementaryNotes: [ComplementaryNoteStatus] = []
     ) {
         self.patientID = patientID
         self.url = url
@@ -43,6 +46,7 @@ struct PatientSummary: Equatable, Sendable {
         self.encounters = encounters
         self.trashedRawAssets = trashedRawAssets
         self.trashedEncounters = trashedEncounters
+        self.complementaryNotes = complementaryNotes
     }
 
     var rawAssetCount: Int { rawAssets.count }
@@ -1183,7 +1187,9 @@ struct PatientVaultInspector {
             rawAssets: rawAssets,
             encounters: encounters,
             trashedRawAssets: trashedRawAssets,
-            trashedEncounters: trashedEncounters
+            trashedEncounters: trashedEncounters,
+            complementaryNotes: try FinalizationInspector(fileManager: fileManager)
+                .complementaryNotes(patientURL: patientURL, patientID: patientID)
         )
     }
 

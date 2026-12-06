@@ -100,7 +100,9 @@ struct ClinicalSearchIndex: Equatable, Sendable {
             let patientTimestamp = patient.record?.updatedAt ?? patient.record?.createdAt ?? ""
             append(patient: patient, title: patient.displayName,
                    context: patient.isArchived ? "Cadastro arquivado" : "Cadastro do paciente",
-                   target: .patient, key: "patient", text: identity,
+                   target: .patient, key: "patient",
+                   // Patient-level complementary notes are found through the patient.
+                   text: identity + patient.complementaryNotes.compactMap { $0.verified?.body },
                    timestamp: patientTimestamp, kind: .patient)
             for encounter in patient.encounters.sorted(by: { $0.metadata.startedAt > $1.metadata.startedAt }) {
                 let body: String

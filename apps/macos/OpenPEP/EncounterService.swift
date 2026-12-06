@@ -812,10 +812,10 @@ struct ClinicalContentInspector {
         let noteEntries = try children(of: notesURL)
         let noteEntryNames = Set(noteEntries.map(\.lastPathComponent))
         guard noteEntryNames.contains("drafts"),
-              noteEntryNames.isSubset(of: ["drafts", "final", "addenda"]) else {
+              noteEntryNames.isSubset(of: ["drafts", "final", "addenda", "complementary"]) else {
             throw issue("clinical_document.layout", notesURL.path, "O diretório notes contém dados fora deste corte.")
         }
-        for optionalDirectory in ["final", "addenda"] where noteEntryNames.contains(optionalDirectory) {
+        for optionalDirectory in ["final", "addenda", "complementary"] where noteEntryNames.contains(optionalDirectory) {
             try requireDirectory(notesURL.appending(path: optionalDirectory, directoryHint: .isDirectory))
         }
         let draftsURL = notesURL.appending(path: "drafts", directoryHint: .isDirectory)
