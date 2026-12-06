@@ -532,7 +532,7 @@ final class AssistantSession {
     func readWiki(using read: @escaping ReadWiki, context: AssistantRequestContext? = nil) {
         guard !isBusy else { return }
         cancel()
-        beginTurn(request: "Wiki e IPS", context: context)
+        beginTurn(request: "Resumo e IPS", context: context)
         isBusy = true; isReadingWiki = true
         let id = requestID
         task = Task { [weak self] in
@@ -547,7 +547,7 @@ final class AssistantSession {
         }
     }
 
-    static let staleReadingMessage = "Consulte novamente a wiki e o IPS para conferir as fontes atuais."
+    static let staleReadingMessage = "Consulte novamente o resumo e o IPS para conferir as fontes atuais."
 
     /// A reading is a projection of the files when it was made. After a clinical change, or
     /// when the app returns to the foreground, no reading stays on screen, earlier turns included.

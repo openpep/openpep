@@ -3,18 +3,18 @@
 
 import SwiftUI
 
-/// The vault's concept pages by kind. Only reads; the lists are computed by the app.
+/// "Por condição": the vault's concept pages by kind. Only reads; the lists are computed by the app.
 struct VaultConceptListView: View {
     let catalog: VaultConceptCatalog
     let onOpen: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Cada conceito lista os pacientes cujas wikis o mencionam. As listas são calculadas pelo aplicativo, "
-                 + "não pela IA, e acompanham as wikis dos pacientes.")
+            Text("Problemas, alergias, medicamentos e procedimentos que aparecem no resumo completo de cada paciente. "
+                 + "As listas são feitas pelo aplicativo, não pela IA, e acompanham os resumos.")
                 .font(.callout).foregroundStyle(.secondary)
             if catalog.entries.isEmpty {
-                Text("Nenhum conceito nas wikis atuais.").foregroundStyle(.secondary)
+                Text("Nenhuma condição nos resumos atuais.").foregroundStyle(.secondary)
             }
             ForEach(VaultConceptKind.allCases, id: \.self) { kind in
                 let entries = catalog.entries.filter { $0.kind == kind }
@@ -31,7 +31,7 @@ struct VaultConceptListView: View {
                             }.padding(.vertical, 4).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Abrir conceito \(entry.title)")
+                        .accessibilityLabel("Abrir \(entry.title), \(entry.patients) \(entry.patients == 1 ? "paciente" : "pacientes")")
                     }
                 }
             }
@@ -40,8 +40,8 @@ struct VaultConceptListView: View {
     }
 }
 
-/// One concept page: its code and the patients whose wikis mention it, each one opening the
-/// matching page of that patient's wiki, and the AI synthesis kept apart when there is one.
+/// One condition: the patients whose full summaries mention it, each one opening the matching
+/// subject, and the AI synthesis kept apart when there is one. Codes stay on disk, off the screen.
 struct VaultConceptPageView: View {
     let page: VaultConceptPage
     /// Display names by patient id, from the open vault.
@@ -67,20 +67,15 @@ struct VaultConceptPageView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(page.header.title).font(.title3.weight(.semibold)).textSelection(.enabled)
             Text(page.header.kind.title).font(.caption).foregroundStyle(.secondary)
-            if let coding = page.header.coding {
-                Text("SNOMED CT \(coding.code) · \(coding.display)").font(.caption).textSelection(.enabled)
-            } else {
-                Text("Sem código SNOMED CT: agrupado pelo rótulo normalizado.").font(.caption).foregroundStyle(.secondary)
-            }
             Text("Pacientes").font(.headline).padding(.top, 4)
-            Text("Lista calculada pelo aplicativo a partir das wikis dos pacientes; a IA não escreve esta seção.")
+            Text("Lista feita pelo aplicativo a partir do resumo completo de cada paciente; a IA não escreve esta parte.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(backlinks, id: \.patientID) { link in
                 VStack(alignment: .leading, spacing: 2) {
                     Button(name(link)) { onOpenPatient(link.patientID, link.page) }
                         .buttonStyle(.link)
-                        .accessibilityHint("Abre a página da wiki deste paciente sobre o conceito.")
-                    Text("Rótulos: " + link.labels.joined(separator: "; ") + " · última data: "
+                        .accessibilityHint("Abre o assunto no resumo completo deste paciente.")
+                    Text("Registrado como: " + link.labels.joined(separator: "; ") + " · última data: "
                          + (link.latestDate.map(VaultConceptBuilder.displayDate) ?? "não informada"))
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -118,11 +113,11 @@ struct VaultConceptPageView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
-            Text("Páginas lidas: " + synthesis.sources.map { "\($0.label) \(names[$0.patientID] ?? $0.patientID)" }
+            Text("Lido: " + synthesis.sources.map { "\($0.label) \(names[$0.patientID] ?? $0.patientID)" }
                 .joined(separator: "; "))
                 .font(.caption).foregroundStyle(.secondary)
         } else {
-            Text("Opcional: a IA escreve o que é comum entre esses pacientes e o que fica em aberto, citando as páginas.")
+            Text("Opcional: a IA escreve o que é comum entre esses pacientes e o que fica em aberto, citando o que leu.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         HStack {

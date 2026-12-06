@@ -3,13 +3,14 @@
 
 import SwiftUI
 
-/// Where the reader is in the wiki: the open page and the pages to go back to.
+/// Where the reader is in the patient's full summary: the open page and the pages to go back to.
 struct PatientWikiPageNavigation: Equatable, Sendable {
-    private(set) var current = PatientWikiPagePath.index
+    private(set) var current: String
     private(set) var history: [String] = []
 
-    /// Starts at `page` with the index to go back to, or at the index.
-    init(start page: String? = nil) {
+    /// Starts at `page` with `home` to go back to, or at `home`, the overview page.
+    init(start page: String? = nil, home: String = PatientWikiPagePath.summary) {
+        current = home
         if let page { open(page) }
     }
 
@@ -63,8 +64,9 @@ enum PatientWikiPageText {
     }
 }
 
-/// Reads the pages of a multi-page wiki: index first, links between pages, back, and the
-/// automatic checks below. Nothing here edits the wiki; corrections go through complementary notes.
+/// Reads the patient's full summary (the multi-page wiki on disk): the subjects on the side, links
+/// between pages, back, and the automatic checks below. Nothing here edits the pages; corrections go
+/// through complementary notes.
 struct PatientWikiPagesView: View {
     let pages: [PatientWikiPage]
     let sourceEntries: [String: PatientHistoryEntry]
@@ -85,39 +87,72 @@ struct PatientWikiPagesView: View {
         self.onOpenSource = onOpenSource
         self.concepts = concepts
         self.onOpenConcept = onOpenConcept
+        let home = Self.home(of: pages)
         let start = initialPage.flatMap { path in pages.contains { $0.path == path } ? path : nil }
-        _navigation = State(initialValue: PatientWikiPageNavigation(start: start))
+        _navigation = State(initialValue: PatientWikiPageNavigation(start: start, home: home))
+    }
+
+    /// The overview page, or the index of a wiki without one.
+    static func home(of pages: [PatientWikiPage]) -> String {
+        pages.contains { $0.path == PatientWikiPagePath.summary } ? PatientWikiPagePath.summary : PatientWikiPagePath.index
+    }
+
+    /// The side list: the overview first, then every subject in the generation's order; the index
+    /// stays reachable through the links in the text.
+    static func subjects(of pages: [PatientWikiPage]) -> [(path: String, title: String)] {
+        let overview = pages.filter { $0.path == PatientWikiPagePath.summary }.map { (path: $0.path, title: "Visão geral") }
+        let others = pages.filter { $0.path != PatientWikiPagePath.summary && $0.path != PatientWikiPagePath.index }
+            .map { (path: $0.path, title: $0.title) }
+        return overview + others
     }
 
     private var page: PatientWikiPage? {
-        pages.first { $0.path == navigation.current } ?? pages.first { $0.path == PatientWikiPagePath.index }
+        pages.first { $0.path == navigation.current } ?? pages.first { $0.path == Self.home(of: pages) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Button("Voltar", systemImage: "chevron.left") { navigation.back() }
-                    .disabled(navigation.history.isEmpty)
-                Button("Índice", systemImage: "list.bullet") { navigation.open(PatientWikiPagePath.index) }
-                    .disabled(navigation.current == PatientWikiPagePath.index)
-                Spacer()
-                if let page { Text(page.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled) }
-            }
-            .controlSize(.small)
-            if let page {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(Self.blocks(page.markdown).enumerated()), id: \.offset) { _, block in
-                        blockView(block, page: page)
-                    }
+        HStack(alignment: .top, spacing: 16) {
+            subjectList
+            VStack(alignment: .leading, spacing: 8) {
+                if !navigation.history.isEmpty {
+                    Button("Voltar", systemImage: "chevron.left") { navigation.back() }.controlSize(.small)
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
-                .id(page.path)
-                conceptsView(for: page)
+                if let page {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(Self.blocks(page.markdown).enumerated()), id: \.offset) { _, block in
+                            blockView(block, page: page)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+                    .id(page.path)
+                    conceptsView(for: page)
+                }
+                findingsView
             }
-            findingsView
         }
+    }
+
+    private var subjectList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Assuntos").font(.caption).foregroundStyle(.secondary).padding(.bottom, 4)
+            ForEach(Self.subjects(of: pages), id: \.path) { subject in
+                let selected = subject.path == navigation.current
+                Button { navigation.open(subject.path) } label: {
+                    Text(subject.title)
+                        .fontWeight(selected ? .semibold : .regular)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4).padding(.horizontal, 6)
+                        .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .frame(width: 190, alignment: .leading)
     }
 
     @ViewBuilder private func blockView(_ block: Block, page: PatientWikiPage) -> some View {
@@ -127,10 +162,10 @@ struct PatientWikiPagesView: View {
                 .font(level == 1 ? .title3.weight(.semibold) : .headline)
                 .padding(.top, level == 1 ? 0 : 4)
         case let .item(text):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("•").foregroundStyle(.secondary)
-                inline(text, page: page)
-            }
+            // The bullet goes inside the text: the AppKit text view has no baseline to align a
+            // separate SwiftUI bullet with, and the item then broke into two lines.
+            inline("•  " + text, page: page)
+                .padding(.leading, 4)
         case let .paragraph(text):
             inline(text, page: page)
         }
@@ -147,26 +182,51 @@ struct PatientWikiPagesView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHint("Os links abrem outra página da wiki ou a fonte citada.")
+        .accessibilityHint("Os links abrem outro assunto ou a fonte citada.")
     }
 
-    /// On the index, every concept of the patient; on another page, the concepts that point to it.
+    /// On the overview and the index, every concept of the patient shared with someone else; on
+    /// another page, the shared concepts that point to it.
     static func conceptLinks(_ concepts: [VaultConceptLink], on page: String) -> [VaultConceptLink] {
-        page == PatientWikiPagePath.index ? concepts : concepts.filter { $0.page == page }
+        let shared = concepts.filter { $0.patients > 1 }
+        return page == PatientWikiPagePath.index || page == PatientWikiPagePath.summary
+            ? shared : shared.filter { $0.page == page }
+    }
+
+    /// "Outros pacientes com hipertensão arterial (2)": the concept as the doctor reads it.
+    static func otherPatientsLabel(_ link: VaultConceptLink) -> String {
+        let name = lowercasedFirst(link.title)
+        let phrase = switch link.kind {
+        case .medications: "Outros pacientes que usam \(name)"
+        case .allergies: PatientSearch.normalize(name).hasPrefix("alerg") ? "Outros pacientes com \(name)"
+            : "Outros pacientes com alergia a \(name)"
+        case .problems, .procedures: "Outros pacientes com \(name)"
+        }
+        return phrase + " (\(link.patients - 1))"
+    }
+
+    /// Lowercases the first letter unless the word looks like an acronym ("HAS", "DPOC").
+    static func lowercasedFirst(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        let second = text.dropFirst().first
+        if let second, second.isUppercase { return text }
+        return first.lowercased() + text.dropFirst()
     }
 
     @ViewBuilder private func conceptsView(for page: PatientWikiPage) -> some View {
         let links = Self.conceptLinks(concepts, on: page.path)
         if let onOpenConcept, !links.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Conceitos do prontuário").font(.caption.weight(.semibold))
                 ForEach(links, id: \.path) { link in
-                    Button(link.title) { onOpenConcept(link.path) }
-                        .buttonStyle(.link)
-                        .accessibilityHint("Abre a página do conceito, com os pacientes que o têm na wiki.")
+                    Button { onOpenConcept(link.path) } label: {
+                        Label(Self.otherPatientsLabel(link), systemImage: "person.2")
+                    }
+                    .buttonStyle(.link)
+                    .accessibilityHint("Abre a lista dos pacientes que têm o mesmo registro no resumo.")
                 }
-                Text("Listas calculadas pelo aplicativo a partir das wikis.").font(.caption).foregroundStyle(.secondary)
+                Text("Lista feita pelo aplicativo a partir dos resumos dos pacientes.").font(.caption).foregroundStyle(.secondary)
             }
+            .padding(.top, 4)
         }
     }
 
@@ -180,7 +240,7 @@ struct PatientWikiPagesView: View {
                         ForEach(findings, id: \.self) { finding in
                             Text(finding.page + " · " + finding.message).font(.caption).textSelection(.enabled)
                         }
-                        Text("A conferência não altera a wiki. Atualize o IPS para reescrevê-la a partir das fontes.")
+                        Text("A conferência não altera o resumo. Use Atualizar para reescrevê-lo a partir das fontes.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } label: {

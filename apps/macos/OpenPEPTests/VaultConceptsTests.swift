@@ -82,7 +82,8 @@ struct VaultConceptsTests {
         #expect(Set(files.keys) == ["index.md", "problemas/snomed-\(exact.code).md", "procedimentos/gesso.md",
                                     "alergias/gesso.md"])
         let coded = try header(files, "problemas/snomed-\(exact.code).md")
-        #expect(coded.title == exact.display)
+        // The title is the doctors' label (ties by alphabetical order); the English SNOMED CT display stays in the coding.
+        #expect(coded.title == "HAS sistêmica")
         #expect(coded.coding == VaultConceptCoding(system: exact.system, version: exact.version, code: exact.code,
                                                    display: exact.display))
         #expect(coded.backlinks == [

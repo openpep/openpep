@@ -21,7 +21,8 @@ struct VaultConceptCatalog: Equatable, Sendable {
     func concepts(of patientID: String) -> [VaultConceptLink] {
         entries.compactMap { entry in
             pages[entry.path]?.header.backlinks.first { $0.patientID == patientID }.map {
-                VaultConceptLink(path: entry.path, title: entry.title, kind: entry.kind, page: $0.page)
+                VaultConceptLink(path: entry.path, title: entry.title, kind: entry.kind, page: $0.page,
+                                 patients: entry.patients)
             }
         }
     }
@@ -33,6 +34,8 @@ struct VaultConceptLink: Equatable, Sendable {
     let title: String
     let kind: VaultConceptKind
     let page: String
+    /// Patients on the concept page, this one included.
+    var patients = 1
 }
 
 /// One rebuild in wiki/log.md at the vault root, written by the app: counts, paths and hashes, no

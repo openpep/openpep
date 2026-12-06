@@ -226,7 +226,8 @@ enum VaultConceptBuilder {
             return VaultConceptBacklink(patientID: patientID, page: page(for: key.kind, labels: labels, in: patient.pages),
                                         labels: labels, latestDate: dates.max())
         }
-        return VaultConceptHeader(kind: key.kind, title: coding?.display ?? frequent, coding: coding, backlinks: backlinks)
+        // The title is the doctors' own label; the SNOMED CT display stays in the coding.
+        return VaultConceptHeader(kind: key.kind, title: frequent, coding: coding, backlinks: backlinks)
     }
 
     /// The patient page about the concept: a page named after a label, first in the folder of the

@@ -19,7 +19,7 @@ Um prontuário ambulatorial brasileiro de código aberto, com transcrição, int
 ## O que já está no aplicativo
 
 - **Voz e IA na consulta:** transcrição local ou pela OpenAI, resumo revisável e assistente contextual. Serviços externos são opcionais e exigem autorização; recursos locais dependem da disponibilidade no Mac.
-- **Prontuário legível:** notas em Markdown, metadados YAML, anexos locais e visão IPS com fontes e revisão profissional. PDFs, imagens e textos podem ser importados para o paciente.
+- **Prontuário legível:** notas em Markdown, metadados YAML, anexos locais e visão IPS com fontes e revisão profissional. PDFs, imagens e textos podem ser importados para o paciente. A wiki de cada paciente aparece na tela como **Resumo completo**, um assunto por página com as fontes citadas, e as páginas de conceitos como **Outros pacientes com…** e **Por condição**.
 - **Agenda e Google Meet:** agenda local e criação de salas do Meet após conectar uma conta Google. Na alfa, a conexão requer importar um JSON OAuth de aplicativo Desktop; as instruções estão nas configurações. A chamada abre no navegador.
 - **Receitas e documentos:** composição e geração local de PDFs, integração com o SNCR para numeração e assinatura com certificado disponível no Mac. Homologação é o padrão do SNCR; produção exige escolha explícita e autorização própria.
 - **Controle dos registros:** rascunhos com salvamento automático, finalização com autenticação do Mac, correção da nota final por adendo e da wiki e do IPS por nota complementar, exportação, backup e restauração em uma nova pasta.

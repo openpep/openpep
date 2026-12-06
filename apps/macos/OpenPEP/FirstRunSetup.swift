@@ -231,7 +231,7 @@ struct FirstRunSetupView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Versão alfa pré-operacional", systemImage: "exclamationmark.triangle").font(.headline)
                 Text("Não use com pacientes reais. O OpenPEP não tem liberação clínica, certificação SBIS ou registro sanitário, e as garantias de segurança ainda estão em discussão.")
-                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar a wiki; com a atualização em segundo plano, salvar um registro também envia. A transcrição envia o áudio da consulta, e a voz do assistente, o áudio de cada comando. Use apenas os dados de demonstração.")
+                Text("Com a IA ativada, abrir um paciente envia à OpenAI o histórico dele, inclusive o texto de documentos importados, para atualizar o resumo completo; com a atualização em segundo plano, salvar um registro também envia. A transcrição envia o áudio da consulta, e a voz do assistente, o áudio de cada comando. Use apenas os dados de demonstração.")
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,10 +273,10 @@ struct FirstRunSetupView: View {
                 Text("Cole a chave da OpenAI. Vamos testar a conexão e preparar transcrição, resumos, assistente e atualização da história do paciente de uma vez.")
                 SecureField("Chave da API OpenAI", text: $key).textFieldStyle(.roundedBorder)
                     .textContentType(.password).disabled(task != nil)
-                Text("Ao ativar, você autoriza o envio de áudio durante a transcrição e de texto para os recursos de IA, incluindo atualização automática da wiki. A API tem cobrança própria. Tudo pode ser ajustado depois em Configurações.")
+                Text("Ao ativar, você autoriza o envio de áudio durante a transcrição e de texto para os recursos de IA, incluindo atualização automática dos resumos. A API tem cobrança própria. Tudo pode ser ajustado depois em Configurações.")
                     .font(.callout).foregroundStyle(.secondary)
-                Toggle("Atualizar a wiki em segundo plano", isOn: $backgroundWiki).disabled(task != nil)
-                Text("Ao salvar uma nota final, um adendo, uma nota complementar ou um documento importado, o histórico do paciente é enviado à OpenAI para atualizar a wiki, mesmo sem a wiki aberta na tela. Com a codificação por modelo de decisão ligada, os rótulos de problemas e procedimentos vão também ao provedor escolhido.")
+                Toggle("Atualizar resumos em segundo plano", isOn: $backgroundWiki).disabled(task != nil)
+                Text("Ao salvar uma nota final, um adendo, uma nota complementar ou um documento importado, o histórico do paciente é enviado à OpenAI para atualizar o resumo completo, mesmo sem o paciente aberto na tela. Com a codificação por modelo de decisão ligada, os rótulos de problemas e procedimentos vão também ao provedor escolhido.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Testar chave e ativar IA") { activate() }
