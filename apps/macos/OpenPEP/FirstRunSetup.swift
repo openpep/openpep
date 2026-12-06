@@ -72,10 +72,27 @@ enum FirstRunSetup {
         try DoctorProfileStore.save(profile, defaults: defaults)
     }
 
+    /// Decision coding stays outside `cloudKeys`: activating OpenAI never turns it on.
+    static let decisionKeys = [AITextSettings.decisionCodingKey, AITextSettings.decisionJevKey]
+
     static func useLocal(defaults: UserDefaults = .standard) {
-        for setting in cloudKeys { defaults.set(false, forKey: setting) }
+        for setting in cloudKeys + decisionKeys { defaults.set(false, forKey: setting) }
         defaults.set(ConsultationTranscriptionMode.appleLive.rawValue, forKey: ConsultationCaptureSettings.transcriptionModeKey)
         defaults.set(ProgressiveSummaryProvider.apple.rawValue, forKey: AITextSettings.consultationSummaryProviderKey)
+    }
+
+    static func saveJevKey(_ input: String, store: IntegrationCredentialStore = .init()) throws {
+        try store.save(Data(try JevKeyInput.normalized(input).utf8), account: JevKeyInput.account)
+    }
+
+    static func jevKeyStored(store: IntegrationCredentialStore = .init()) -> Bool {
+        ((try? store.read(account: JevKeyInput.account)) ?? nil) != nil
+    }
+
+    /// Removing the key also turns Jev off, so no request is attempted without it.
+    static func removeJevKey(defaults: UserDefaults = .standard, store: IntegrationCredentialStore = .init()) throws {
+        try store.delete(account: JevKeyInput.account)
+        defaults.set(false, forKey: AITextSettings.decisionJevKey)
     }
 }
 
@@ -163,6 +180,11 @@ struct FirstRunSetupView: View {
     @State private var doctorMessage: String?
     @State private var certificates: [String]?
     @State private var certificateIssue: String?
+    @AppStorage(AITextSettings.decisionCodingKey) private var decisionCoding = false
+    @AppStorage(AITextSettings.decisionJevKey) private var decisionJev = false
+    @State private var jevKey = ""
+    @State private var jevStored = false
+    @State private var decisionMessage: String?
 
     var body: some View {
         ScrollView {
@@ -177,6 +199,7 @@ struct FirstRunSetupView: View {
                     .foregroundStyle(.secondary)
                 alphaNotice
                 openAISection
+                decisionSection
                 microphoneSection
                 doctorSection
                 certificateSection
@@ -195,7 +218,7 @@ struct FirstRunSetupView: View {
             }.padding(32).frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
         }
         .onAppear(perform: load)
-        .onDisappear { key = ""; task?.cancel(); meter.stop() }
+        .onDisappear { key = ""; jevKey = ""; task?.cancel(); meter.stop() }
     }
 
     private var alphaNotice: some View {
@@ -276,6 +299,49 @@ struct FirstRunSetupView: View {
         }
     }
 
+    @ViewBuilder private var decisionSection: some View {
+        section("Modelo de decisão", done: decisionCoding && (!decisionJev || jevStored), optional: true) {
+            Text("Codifica problemas e procedimentos do IPS em SNOMED CT. Só os rótulos vão ao provedor; o código sempre vem do catálogo deste Mac e só é aceito com probabilidade suficiente.")
+                .foregroundStyle(.secondary)
+            Toggle("Codificar o IPS com modelo de decisão", isOn: $decisionCoding)
+                .disabled(existingModel == nil)
+            Toggle("Incluir Jev (TypeSafe) no lugar da OpenAI", isOn: $decisionJev)
+                .disabled(!decisionCoding)
+            if decisionJev {
+                if jevStored {
+                    HStack {
+                        Text("Chave TypeSafe guardada no Chaves deste Mac.")
+                        Button("Remover a chave") { removeJevKey() }
+                    }
+                } else {
+                    SecureField("Chave da API TypeSafe", text: $jevKey).textFieldStyle(.roundedBorder)
+                        .textContentType(.password)
+                    Button("Guardar chave TypeSafe") { saveJevKey() }.disabled(jevKey.isEmpty)
+                }
+                Text("Com o Jev, os rótulos vão também à TypeSafe, um destinatário separado da OpenAI. A OpenAI continua traduzindo os rótulos para a busca no catálogo.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if existingModel == nil {
+                Text("Ative a OpenAI acima para usar o modelo de decisão.").font(.callout).foregroundStyle(.secondary)
+            }
+            if let decisionMessage { Text(decisionMessage).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func saveJevKey() {
+        do {
+            try FirstRunSetup.saveJevKey(jevKey)
+            jevKey = ""; jevStored = true; decisionMessage = "Chave TypeSafe guardada."
+        } catch { decisionMessage = error.localizedDescription }
+    }
+
+    private func removeJevKey() {
+        do {
+            try FirstRunSetup.removeJevKey()
+            jevStored = false; decisionMessage = "Chave TypeSafe removida; o Jev foi desligado."
+        } catch { decisionMessage = error.localizedDescription }
+    }
+
     @ViewBuilder private var microphoneSection: some View {
         section("Microfone", done: microphoneAllowed) {
             if microphoneAllowed {
@@ -337,6 +403,7 @@ struct FirstRunSetupView: View {
 
     private func load() {
         existingModel = FirstRunSetup.existingOpenAIModel()
+        jevStored = FirstRunSetup.jevKeyStored()
         let profile = DoctorProfileStore.load()
         fullName = profile.fullName; registration = profile.registration; specialty = profile.specialty
         doctorComplete = FirstRunSetup.doctorEssentialsComplete(profile)
