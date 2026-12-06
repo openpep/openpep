@@ -347,6 +347,28 @@ struct PatientIPSArtifactTests {
         }
     }
 
+    @Test("a problem's CID-10 travels in the export as a second coding, with no CodeSystem version claimed")
+    func cid10Coding() throws {
+        try withPublishingVault { _, _, setup in
+            var problem = setup.facts[0]
+            problem.classification = PatientCID10.coding(code: "I10", mapping: PatientCID10.professional)
+            let reviews = PatientWikiReviews(schema: "openpep/wiki-reviews@2", patientID: setup.context.patient.patientID,
+                records: [PatientWikiReview(fact: problem, decision: .accepted, reviewer: reviewer, reviewedAt: reviewedAt)])
+            let data = try PatientWikiExport.ips(context: setup.context, reviews: reviews, author: reviewer, date: fixedDate)
+            let bundle = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let resources = (bundle["entry"] as? [[String: Any]] ?? []).compactMap { $0["resource"] as? [String: Any] }
+            let condition = try #require(resources.first { $0["resourceType"] as? String == "Condition" })
+            let codings = try #require((condition["code"] as? [String: Any])?["coding"] as? [[String: Any]])
+            let cid = try #require(codings.last)
+            #expect(cid["system"] as? String == "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCID10")
+            #expect(cid["code"] as? String == "I10" && cid["display"] as? String == "Hipertensão essencial (primária)")
+            #expect(cid["version"] == nil)
+            // Without a CID-10, the coding stays exactly as before.
+            let plain = try PatientWikiExport.ips(context: setup.context, reviews: setup.reviews([0]), author: reviewer, date: fixedDate)
+            #expect(!String(decoding: plain, as: UTF8.self).contains("BRCID10"))
+        }
+    }
+
     // MARK: - Fixture
 
     struct Setup {

@@ -381,10 +381,15 @@ struct PatientWikiExport {
     /// (the bundled IPS subset URI for SNOMED CT), and the professional's label as text.
     private static func clinicalCode(_ fact: PatientWikiFact) -> [String: Any] {
         var result: [String: Any] = ["text": fact.draft.label]
+        var codings: [[String: Any]] = []
         if let coding = fact.terminology {
-            result["coding"] = [["system": coding.system, "version": coding.version,
-                                 "code": coding.code, "display": coding.display]]
+            codings.append(["system": coding.system, "version": coding.version, "code": coding.code, "display": coding.display])
         }
+        // CID-10 as listed in the bundled DATASUS catalog; no CodeSystem version is claimed.
+        if let cid = fact.classification {
+            codings.append(["system": cid.system, "code": cid.code, "display": cid.display])
+        }
+        if !codings.isEmpty { result["coding"] = codings }
         return result
     }
 

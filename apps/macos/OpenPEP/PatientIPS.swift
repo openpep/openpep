@@ -190,7 +190,8 @@ enum PatientIPSFormValidation {
 
 /// Same append-only, CAS-protected review journal as export, independent of sharing.
 enum PatientIPSReviewService {
-    static func add(draft: PatientWikiFactDraft, decision: PatientWikiReview.Decision, note: String,
+    static func add(draft: PatientWikiFactDraft, classification: PatientIPSCoding? = nil,
+                    decision: PatientWikiReview.Decision, note: String,
                     summary: PatientWikiSummary, context: PatientWikiContext,
                     historyContext: PatientHistoryContext, expectedReviews: Data?, reviewer: String) throws {
         let store = PatientWikiStore()
@@ -199,7 +200,8 @@ enum PatientIPSReviewService {
         }
         guard context.writingAllowed, !context.patient.isArchived,
               summary.allowsReview(in: context),
-              let fact = try PatientWikiFact.bind([draft], to: context).first else { throw PatientAIIssue.changed }
+              var fact = try PatientWikiFact.bind([draft], to: context).first else { throw PatientAIIssue.changed }
+        if let classification { fact.classification = classification; try fact.validate() }
         let (reviews, bytes) = try store.loadReviews(for: context.patient)
         guard bytes == expectedReviews,
               !reviews.candidates(for: summary, in: context).contains(where: { $0.id == fact.id }) else {
@@ -271,6 +273,8 @@ enum PatientIPSReviewService {
             }
             fact.terminology = PatientIPSTerminology.retained(original.terminology, from: original.draft, for: fact.draft)
         }
+        // The professional's CID-10 stays; otherwise it follows the (possibly edited) wording.
+        if fact.classification?.mapping != PatientCID10.professional { fact.classification = PatientCID10.automatic(for: fact.draft) }
         try fact.validate()
         let stamp = ISO8601DateFormatter().string(from: Date())
         var records: [PatientWikiReview] = []

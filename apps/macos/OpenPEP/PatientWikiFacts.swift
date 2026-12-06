@@ -84,6 +84,8 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
     let source: PatientWikiSource
     var mappingVersion = "openpep/wiki-measurements@1"
     var terminology: PatientIPSCoding? = nil
+    /// CID-10 of a problem (`PatientCID10`). Absent from the encoding when nil, so earlier facts keep their IDs.
+    var classification: PatientIPSCoding? = nil
 
     var requiresIPSSchema: Bool { draft.ips != nil || terminology != nil || [.procedure, .result, .screening, .immunization, .socialHistory].contains(draft.kind) }
 
@@ -94,6 +96,8 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
         // a review refers to. Exact codings stay in the identity, so existing IDs do not change.
         var identity = self
         identity.terminology = identityTerminology
+        // An automatic CID-10 follows from the draft; only the professional's choice is an assertion of its own.
+        identity.classification = classification?.mapping == PatientCID10.professional ? classification : nil
         // All members are bounded values with a total Codable representation.
         return PatientAIContext.digest((try? encoder.encode(identity)) ?? Data())
     }
@@ -246,6 +250,7 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
                     catch { fact.terminology = nil }
                 }
             }
+            fact.classification = PatientCID10.automatic(for: draft)
             facts.append(fact)
         }
         var seenIDs = Set<String>()
@@ -318,6 +323,15 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
         }
         try draft.ips?.validate(kind: draft.kind)
         if let terminology { try PatientIPSTerminology.validate(terminology, label: draft.label, kind: draft.kind) }
+        // A CID-10 is a problem's, from the bundled catalog, exactly as listed there.
+        if let classification {
+            guard draft.kind == .problem, classification.system == PatientCID10.system,
+                  classification.version == PatientCID10.catalog,
+                  PatientCID10.coding(code: classification.code, mapping: classification.mapping) == classification,
+                  [PatientCID10.professional, "exact/title", "exact/cited"].contains(classification.mapping) else {
+                throw OpenAITextIssue.invalidResponse
+            }
+        }
         let fields = [draft.label, draft.text, draft.quote, draft.date, draft.dosage, draft.method]
         let registration = source.id == patientID && source.path == "patient.yaml"
         let validator = PatientWikiStore()

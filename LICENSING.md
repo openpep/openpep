@@ -39,6 +39,10 @@ obtido em 22/11/2026; a [página de distribuição](http://www2.datasus.gov.br/c
 oferece uso em aplicações sem esclarecer integralmente a redistribuição da
 tradução CBCD/FSP-USP/OMS/OPAS. O recurso contém 14.233 códigos; não é a edição
 atual, não inclui códigos posteriores como os de COVID-19 e não é ICD-10-CM.
+O IPS exportado leva o código e a descrição deste catálogo nos problemas, com o
+sistema `https://terminologia.saude.gov.br/fhir/CodeSystem/BRCID10` do guia
+Terminologias do Brasil 1.1.0. O guia não publica os conceitos desse sistema, e o
+IPS não declara versão dele nem conformidade com perfis nacionais.
 
 O conversor `scripts/build-cid10.py` preserva códigos e descrições, fixa os hashes
 de entrada e saída e não cria traduções. SHA-256 do ZIP:

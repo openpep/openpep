@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import Testing
+@testable import OpenPEP
+
+/// CID-10 is attached only when certain, from the bundled catalog, and never changes which item a review refers to.
+struct PatientCID10Tests {
+    private func draft(_ label: String, kind: PatientWikiFactKind = .problem, quote: String = "Texto",
+                       text: String = "Texto") -> PatientWikiFactDraft {
+        PatientWikiFactDraft(kind: kind, label: label, text: text, source: "enc", quote: quote)
+    }
+
+    private func fact(_ draft: PatientWikiFactDraft, classification: PatientIPSCoding? = nil) -> PatientWikiFact {
+        PatientWikiFact(patientID: "pt_0198f700-0000-7000-8000-000000000091", draft: draft,
+            source: PatientWikiSource(id: "enc", path: "content/notes/final/x.md", sha256: String(repeating: "a", count: 64)),
+            classification: classification)
+    }
+
+    @Test("a label equal to a CID-10 title, accents aside, or a code cited for the same problem")
+    func automatic() throws {
+        let title = try #require(PatientCID10.automatic(for: draft("Cefaleia")))
+        #expect(title.code == "R51" && title.mapping == "exact/title" && title.system == PatientCID10.system)
+        let cited = try #require(PatientCID10.automatic(for: draft("Hipertensão arterial",
+            quote: "Hipertensão arterial (I10) em acompanhamento.")))
+        #expect(cited.code == "I10" && cited.display == "Hipertensão essencial (primária)" && cited.mapping == "exact/cited")
+        // A code about something else, nearby, is not taken; nor is a lower-case look-alike.
+        #expect(PatientCID10.automatic(for: draft("Cefaleia tensional"))?.code == "G44.2")
+        #expect(PatientCID10.automatic(for: draft("Dor lombar crônica", quote: "Também hipertensão (I10).")) == nil)
+        #expect(PatientCID10.automatic(for: draft("Hipertensão arterial", quote: "hipertensão i10")) == nil)
+        // Only problems carry a CID-10; nothing certain means nothing.
+        #expect(PatientCID10.automatic(for: draft("Cefaleia", kind: .allergy)) == nil)
+        #expect(PatientCID10.automatic(for: draft("Hipertensão arterial")) == nil)
+    }
+
+    @Test("search finds by code without the dot and by words of the title")
+    func search() {
+        #expect(PatientCID10.search("E119").first?.code == "E11.9")
+        #expect(PatientCID10.search("hipertensao essencial").map(\.code) == ["I10", "O10.0"])
+        #expect(PatientCID10.search("  ").isEmpty)
+    }
+
+    @Test("an automatic CID-10 keeps the item identity; the professional's choice is an edit")
+    func identity() throws {
+        let base = draft("Hipertensão arterial", quote: "Hipertensão arterial (I10) em acompanhamento.")
+        let plain = fact(base)
+        let automatic = fact(base, classification: PatientCID10.automatic(for: base))
+        #expect(automatic.classification != nil && automatic.id == plain.id)
+        let chosen = fact(base, classification: PatientCID10.coding(code: "I15", mapping: PatientCID10.professional))
+        #expect(chosen.id != plain.id)
+        // Nil is left out of the encoding, so items stored before CID-10 decode and hash the same.
+        let encoded = String(decoding: try JSONEncoder().encode(plain), as: UTF8.self)
+        #expect(!encoded.contains("classification"))
+    }
+
+    @Test("a stored CID-10 must be a problem's and exactly as the catalog lists it")
+    func validation() throws {
+        let base = draft("Hipertensão arterial")
+        let source = PatientWikiSource(id: "enc_0198f5d1-0000-7000-8000-000000000001",
+                                       path: "content/notes/final/x.md", sha256: String(repeating: "a", count: 64))
+        func checked(_ draft: PatientWikiFactDraft, _ coding: PatientIPSCoding?) -> Bool {
+            var draft = draft; draft.source = source.id
+            let fact = PatientWikiFact(patientID: "pt_0198f700-0000-7000-8000-000000000091", draft: draft,
+                                       source: source, classification: coding)
+            return (try? fact.validate()) != nil
+        }
+        let valid = try #require(PatientCID10.coding(code: "I10", mapping: PatientCID10.professional))
+        #expect(checked(base, valid))
+        #expect(!checked(base, PatientIPSCoding(system: valid.system, version: valid.version, code: "I10",
+                                                display: "Outro nome", mapping: valid.mapping)))
+        #expect(!checked(base, PatientIPSCoding(system: valid.system, version: valid.version, code: "I10",
+                                                display: valid.display, mapping: "decision/openAI/x")))
+        #expect(!checked(draft("Amendoim", kind: .allergy), valid))
+    }
+}

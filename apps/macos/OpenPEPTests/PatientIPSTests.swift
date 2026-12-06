@@ -330,8 +330,22 @@ struct PatientIPSTests {
     @MainActor @Test("new item editor displays required-field guidance and source access within the window")
     func editorPreview() async throws {
         let context = try context()
-        let editor = PatientIPSFactEditor(target: .init(section: .immunizations, fact: nil), context: context,
-            initialNote: "", canSave: true, saving: false, issue: nil, onCancel: {}, onSave: { _, _, _ in })
+        let (text, bitmap) = try await renderEditor(.immunizations, context: context)
+        #expect(text.contains("Preencha o nome"))
+        #expect(text.contains("Consultar documento selecionado"))
+        #expect(text.contains("Salvar") && text.contains("Cancelar"))
+        #expect(!text.contains("wiki/review.json") && !text.contains("CID-10"))
+        try #require(bitmap.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: "/tmp/openpep-ips-editor-fix.png"))
+        // Problems, and only problems, take a CID-10 from the catalog.
+        let (problem, _) = try await renderEditor(.problems, context: context)
+        #expect(problem.contains("CID-10"))
+    }
+
+    @MainActor private func renderEditor(_ section: PatientIPSSection, context: PatientWikiContext) async throws
+        -> (String, NSBitmapImageRep) {
+        let editor = PatientIPSFactEditor(target: .init(section: section, fact: nil), context: context,
+            initialNote: "", canSave: true, saving: false, issue: nil, onCancel: {}, onSave: { _, _, _, _ in })
         let hosting = NSHostingView(rootView: editor.frame(width: 700, height: 900)
             .environment(\.colorScheme, .light).background(Color(nsColor: .windowBackgroundColor)))
         hosting.appearance = NSAppearance(named: .aqua)
@@ -346,13 +360,7 @@ struct PatientIPSTests {
         let image = try #require(bitmap.cgImage)
         let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
         try VNImageRequestHandler(cgImage: image).perform([request])
-        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-        #expect(text.contains("Preencha o nome"))
-        #expect(text.contains("Consultar documento selecionado"))
-        #expect(text.contains("Salvar") && text.contains("Cancelar"))
-        #expect(!text.contains("wiki/review.json"))
-        try #require(bitmap.representation(using: .png, properties: [:]))
-            .write(to: URL(fileURLWithPath: "/tmp/openpep-ips-editor-fix.png"))
+        return ((request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"), bitmap)
     }
 
     private func context(url: URL? = nil, text: String? = nil) throws -> PatientWikiContext {
