@@ -369,6 +369,22 @@ struct PatientIPSArtifactTests {
         }
     }
 
+    @Test("a medication goes out with its OBM product code, without a version")
+    func medicationCoding() throws {
+        try withPublishingVault { _, _, setup in
+            let data = try PatientWikiExport.ips(context: setup.context, reviews: setup.reviews([1]), author: reviewer, date: fixedDate)
+            let bundle = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let resources = (bundle["entry"] as? [[String: Any]] ?? []).compactMap { $0["resource"] as? [String: Any] }
+            let statement = try #require(resources.first { $0["resourceType"] as? String == "MedicationStatement" })
+            let medication = try #require(statement["medicationCodeableConcept"] as? [String: Any])
+            #expect(medication["text"] as? String == "Varfarina")
+            let coding = try #require((medication["coding"] as? [[String: Any]])?.first)
+            #expect(coding["system"] as? String == "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmVMP")
+            #expect(coding["code"] as? String == "@brasil13905196350" && coding["display"] as? String == "Varfarina 5 mg comprimido")
+            #expect(coding["version"] == nil)
+        }
+    }
+
     // MARK: - Fixture
 
     struct Setup {

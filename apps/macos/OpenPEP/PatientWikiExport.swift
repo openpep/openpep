@@ -204,7 +204,7 @@ struct PatientWikiExport {
                 resource["resourceType"] = prescribed ? "MedicationRequest" : "MedicationStatement"
                 resource["meta"] = profile(prescribed ? "MedicationRequest-uv-ips" : "MedicationStatement-uv-ips")
                 resource["status"] = draft.clinicalStatus == "resolved" ? "stopped" : draft.clinicalStatus
-                resource["medicationCodeableConcept"] = ["text": draft.label]
+                resource["medicationCodeableConcept"] = clinicalCode(fact)
                 resource["note"] = [["text": draft.text]]
                 if prescribed { resource["intent"] = "order" }
                 else if draft.date.isEmpty { resource["_effectiveDateTime"] = ["extension": absent] }
@@ -385,7 +385,7 @@ struct PatientWikiExport {
         if let coding = fact.terminology {
             codings.append(["system": coding.system, "version": coding.version, "code": coding.code, "display": coding.display])
         }
-        // CID-10 as listed in the bundled Ministry list; no CodeSystem version is claimed (the server has only HEAD).
+        // CID-10 or OBM code as listed in the bundled Ministry lists; no CodeSystem version is claimed (the server has only HEAD).
         if let cid = fact.classification {
             codings.append(["system": cid.system, "code": cid.code, "display": cid.display])
         }

@@ -274,7 +274,7 @@ enum PatientIPSReviewService {
             fact.terminology = PatientIPSTerminology.retained(original.terminology, from: original.draft, for: fact.draft)
         }
         // The professional's CID-10 stays; otherwise it follows the (possibly edited) wording.
-        if fact.classification?.mapping != PatientCID10.professional { fact.classification = PatientCID10.automatic(for: fact.draft) }
+        if fact.classification?.mapping != PatientCID10.professional { fact.classification = PatientNationalCode.automatic(for: fact.draft) }
         try fact.validate()
         let stamp = ISO8601DateFormatter().string(from: Date())
         var records: [PatientWikiReview] = []

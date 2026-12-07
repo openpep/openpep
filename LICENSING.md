@@ -70,6 +70,9 @@ manifesto sem rede. O guia Terminologias do Brasil 1.1.0 declara CC0-1.0, usado
 para as listas do próprio Ministério. CID-10, CIAP-2, nomes LOINC e CBHPM/TUSS
 pertencem a terceiros e usam `LicenseRef-Terminologias-MS-Terceiros`. A lista
 BRMedDRA fica de fora: MedDRA exige assinatura da ICH/MSSO.
+O IPS exportado leva nos medicamentos o código OBM VMP (produto) ou VTM
+(substância) quando nome e dose correspondem a uma única entrada, sem declarar
+versão nem conformidade com o ValueSet BRTerminologiaMedicamento.
 
 ## Terminologia e dependências
 

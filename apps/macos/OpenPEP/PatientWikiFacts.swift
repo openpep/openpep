@@ -250,7 +250,7 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
                     catch { fact.terminology = nil }
                 }
             }
-            fact.classification = PatientCID10.automatic(for: draft)
+            fact.classification = PatientNationalCode.automatic(for: draft)
             facts.append(fact)
         }
         var seenIDs = Set<String>()
@@ -323,9 +323,9 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
         }
         try draft.ips?.validate(kind: draft.kind)
         if let terminology { try PatientIPSTerminology.validate(terminology, label: draft.label, kind: draft.kind) }
-        // A CID-10 is a problem's, from the bundled catalog, exactly as listed there.
+        // A CID-10 (problem) or OBM code (medication), from the bundled lists, exactly as listed there.
         if let classification {
-            guard draft.kind == .problem, PatientCID10.accepts(classification) else { throw OpenAITextIssue.invalidResponse }
+            guard PatientNationalCode.accepts(classification, kind: draft.kind) else { throw OpenAITextIssue.invalidResponse }
         }
         let fields = [draft.label, draft.text, draft.quote, draft.date, draft.dosage, draft.method]
         let registration = source.id == patientID && source.path == "patient.yaml"
