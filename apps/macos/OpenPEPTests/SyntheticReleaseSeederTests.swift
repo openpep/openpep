@@ -41,9 +41,9 @@ struct SyntheticReleaseSeederTests {
 
       #expect(
         seeded.url.deletingLastPathComponent().standardizedFileURL == parent.standardizedFileURL)
-      #expect(seeded.patients.count == 10)
+      #expect(seeded.patients.count == 13)
       let cpfs = seeded.patients.compactMap { $0.record?.identifiers.first(where: { $0.type == .cpf })?.value }
-      #expect(cpfs.count == 10 && Set(cpfs).count == 10)
+      #expect(cpfs.count == 13 && Set(cpfs).count == 13)
       #expect(cpfs.allSatisfy(PatientCPF.isStructurallyValid))
       for patient in seeded.patients {
         let prescription = CockpitPrescription(patient: patient)
@@ -52,7 +52,7 @@ struct SyntheticReleaseSeederTests {
         #expect(prescription.paciente.cidade == "São Paulo" && prescription.paciente.uf == "SP")
       }
 
-      #expect(seeded.appointments.count == 30)
+      #expect(seeded.appointments.count == 39)
       #expect(seeded.unavailablePatients.isEmpty)
       #expect(seeded.unavailableAppointments.isEmpty)
       #expect(seeded.writingAllowed)
@@ -60,23 +60,23 @@ struct SyntheticReleaseSeederTests {
       #expect(seeded.patients.allSatisfy { !$0.displayName.localizedCaseInsensitiveContains("sintética") })
       let contacts = seeded.patients.flatMap { $0.record?.contacts ?? [] }
       let emailContacts = contacts.filter { $0.type == .email }
-      #expect(emailContacts.count == 10)
+      #expect(emailContacts.count == 13)
       #expect(emailContacts.allSatisfy { $0.value.hasSuffix("@example.invalid") })
       let phoneContacts = contacts.filter { $0.type == .phone }
-      #expect(phoneContacts.count == 10)
+      #expect(phoneContacts.count == 13)
       #expect(phoneContacts.allSatisfy { $0.value.hasPrefix("+1 202-555-") })
-      #expect(phoneContacts.filter(\.authorizedForCare).count == 8)
-      #expect(seeded.patients.flatMap(\.encounters).count == 30)
-      #expect(seeded.patients.flatMap(\.rawAssets).count == 10)
+      #expect(phoneContacts.filter(\.authorizedForCare).count == 10)
+      #expect(seeded.patients.flatMap(\.encounters).count == 48)
+      #expect(seeded.patients.flatMap(\.rawAssets).count == 13)
 
       let finalizations = seeded.patients.flatMap(\.encounters).map(\.finalizationStatus)
       #expect(finalizations.filter { if case .draft = $0 { true } else { false } }.isEmpty)
-      #expect(finalizations.filter { if case .verified = $0 { true } else { false } }.count == 30)
+      #expect(finalizations.filter { if case .verified = $0 { true } else { false } }.count == 48)
       #expect(
         finalizations.compactMap { status -> Int? in
           guard case .verified(let summary) = status else { return nil }
           return summary.addenda.count
-        }.reduce(0, +) == 3)
+        }.reduce(0, +) == 4)
       // One demo patient carries a correction and a rejection, written like real notes.
       let notes = seeded.patients.flatMap(\.complementaryNotes)
       #expect(notes.count == 2)
@@ -96,7 +96,7 @@ struct SyntheticReleaseSeederTests {
           .filter { $0.element.path.hasPrefix("content/notes/final/") }.map { "[F\($0.offset + 1)]" }
         // Every finalized consultation is cited somewhere in the wiki pages.
         let wikiText = (wiki.pages ?? []).map(\.markdown).joined(separator: "\n")
-        #expect(finalLabels.count == 3 && finalLabels.allSatisfy(wikiText.contains), "\(scenario.name)")
+        #expect(finalLabels.count == scenario.encounters.count && finalLabels.allSatisfy(wikiText.contains), "\(scenario.name)")
         let encounterIDs = Set(patient.encounters.map(\.metadata.encounterID))
         #expect(encounterIDs.isSubset(of: Set(summary.sources.map(\.id))))
         let response = SyntheticPatientWikiResponses.responses[index]

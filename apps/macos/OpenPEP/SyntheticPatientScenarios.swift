@@ -297,5 +297,152 @@ enum SyntheticPatientScenarios {
         """),
       ]
     ),
+    SyntheticPatientScenario(
+      name: "Nélvia Brumal",
+      age: 62,
+      occupation: "relojoeira",
+      encounters: [
+        SyntheticPatientEncounter(daysAgo: 721, body: """
+        Motivo: revisão do diabetes tipo 2, da pressão alta e do colesterol alto.
+
+        Nélvia usa metformina de liberação imediata 500 mg no café da manhã e no jantar e losartana 50 mg pela manhã, ambas por via oral, e diz tomar sinvastatina à noite, sem saber a dose. Relata urticária generalizada menos de uma hora após tomar dipirona, sem falta de ar ou desmaio. Parou de fumar há nove anos, após 10 maços-ano, toma uma taça de vinho em alguns fins de semana e bebe uma xícara de chá de erva-doce à noite. Caminha duas vezes por semana e costuma atrasar o almoço quando está sozinha no balcão da oficina. Pressão de 142/86 mmHg, peso de 78,4 kg e exames desta consulta com HbA1c de 8,1%, creatinina de 0,81 mg/dL e LDL de 143 mg/dL.
+
+        Plano: combinar pausas para refeições e manter o tratamento até conferir as embalagens. Pendência: trazer a receita do remédio para colesterol.
+        """),
+        SyntheticPatientEncounter(daysAgo: 568, body: """
+        Motivo: diarreia e conciliação dos medicamentos.
+
+        A filha trouxe a receita e a cartela de atorvastatina 20 mg, um comprimido à noite, via oral, e confirma que esse é o medicamento que Nélvia já tomava quando referiu sinvastatina. Nélvia relata fezes líquidas após as duas tomadas de metformina, sem sangue ou febre, e conseguiu regularizar os horários das refeições. Exames da véspera mostram HbA1c de 7,2% e LDL de 101 mg/dL, com pressão de 132/80 mmHg e abdome indolor na consulta. A carteira registra vacina contra influenza aplicada há quatro dias.
+
+        Plano: suspender a metformina de liberação imediata pela diarreia e iniciar a formulação de liberação prolongada, 500 mg por via oral no café da manhã e no jantar. Pendência: conferir tolerância à nova formulação.
+        """),
+        SyntheticPatientEncounter(daysAgo: 369, body: """
+        Motivo: formigamento noturno na mão direita.
+
+        A diarreia cessou na primeira semana após a troca da metformina. O formigamento atinge polegar, indicador e dedo médio, acorda Nélvia à noite e dificulta segurar as peças pequenas na bancada. Exame com manobra de Phalen positiva à direita, força preservada e sensibilidade dos pés normal ao monofilamento. O quadro é compatível com Síndrome do túnel do carpo (G56.0) à direita.
+
+        Plano: usar órtese noturna em posição neutra, ajustar a altura da bancada e solicitar eletroneuromiografia. Pendência: avaliar a resposta à órtese e trazer o exame.
+        """),
+        SyntheticPatientEncounter(daysAgo: 221, body: """
+        Motivo: retorno do formigamento e revisão do controle metabólico.
+
+        Nélvia não fez a eletroneuromiografia porque não conseguiu fechar a oficina no horário marcado. A órtese reduziu os despertares, mas ela ainda derruba peças pequenas e tem discreta redução de força de oposição do polegar direito ao exame. Nos exames da véspera, a HbA1c foi de 7,8% e a creatinina de 0,85 mg/dL, com pressão de 130/78 mmHg na consulta sob losartana para Hipertensão essencial (primária). A carteira registra reforço de dupla adulto aplicado no dia da consulta.
+
+        Plano: aumentar a metformina de liberação prolongada para 1.000 mg por via oral no café da manhã e no jantar, manter a órtese e encaminhar para avaliação da mão. Pendência: reagendar a eletroneuromiografia em horário em que a filha possa cobrir o balcão.
+        """),
+        SyntheticPatientEncounter(daysAgo: 66, body: """
+        Motivo: retorno após cirurgia da mão direita.
+
+        A eletroneuromiografia realizada há cerca de dez semanas confirmou compressão do nervo mediano no punho direito, e a descompressão do túnel do carpo foi realizada há vinte e dois dias. Voltou a manipular peças pequenas, sem dormência noturna, e a incisão está cicatrizada, com força de oposição preservada. Os exames desta consulta mostram HbA1c de 8,1%, creatinina de 0,86 mg/dL e LDL de 88 mg/dL. Relata voltar a atrasar refeições e esquecer algumas tomadas de metformina ao reabrir a oficina.
+
+        Plano: ajustar os horários das tomadas com as refeições e manter a metformina de liberação prolongada, a losartana e a atorvastatina nas doses atuais. Pendência: repetir a HbA1c e atualizar a vacina contra COVID-19.
+        """),
+        SyntheticPatientEncounter(daysAgo: 4, body: """
+        Motivo: diabetes acima da meta após revisão da rotina de trabalho.
+
+        Nélvia relata tomar a metformina nas duas refeições desde o último retorno, mas a HbA1c desta consulta subiu para 8,4%, com creatinina de 0,88 mg/dL e taxa de filtração glomerular estimada de 74 mL/min/1,73 m². Diabetes mellitus não-insulino-dependente - sem complicações (E11.9) permanece sem complicação documentada, e ela segue sem formigamento na mão operada. Ao exame, pressão de 128/76 mmHg, peso de 77,9 kg e pés com pele íntegra.
+
+        Plano: iniciar empagliflozina 10 mg por via oral pela manhã, com orientação sobre hidratação e sintomas geniturinários, e manter os demais medicamentos. Pendência: revisar tolerância, repetir HbA1c em três meses e confirmar a atualização da vacina contra COVID-19.
+        """),
+      ]
+    ),
+    SyntheticPatientScenario(
+      name: "Olvério Cascalume",
+      age: 69,
+      occupation: "restaurador de instrumentos de corda",
+      encounters: [
+        SyntheticPatientEncounter(daysAgo: 718, body: """
+        Motivo: tosse seca e sonolência ao trabalhar na bancada.
+
+        Olvério tem Rinite crônica e refluxo com azia após o jantar, usa omeprazol 20 mg por via oral antes do café da manhã e dexclorfeniramina 2 mg por via oral à noite, que o deixa sonolento na manhã seguinte. Nega alergias medicamentosas, alimentares e a vacinas. Refere usar dois jatos de uma bombinha que chama de fenoterol quando chia, sem saber a concentração, e toma uma xícara de chá de gengibre à noite. Parou de fumar há 12 anos após 18 maços-ano, toma uma cerveja aos sábados e caminha 25 minutos em três dias da semana. À ausculta há sibilos leves após expiração forçada, com saturação de 97% em ar ambiente.
+
+        Plano: suspender a dexclorfeniramina pela sonolência, iniciar budesonida nasal 32 µg por jato, um jato em cada narina pela manhã, e solicitar espirometria com broncodilatador. Pendência: trazer a bombinha e registrar sintomas nos dias em que lixa instrumentos.
+        """),
+        SyntheticPatientEncounter(daysAgo: 548, body: """
+        Motivo: retorno por tosse e chiado durante o lixamento.
+
+        A sonolência desapareceu após a suspensão da dexclorfeniramina, e o nariz está menos obstruído com a budesonida nasal. A filha trouxe a bombinha e confirmou que é salbutamol 100 µg por jato, com dois jatos por via inalatória nas crises, corrigindo o relato anterior de fenoterol. Olvério não fez a espirometria porque precisou terminar uma encomenda, e hoje a ausculta está sem sibilos, com saturação de 97% em ar ambiente. A carteira registra vacina contra influenza aplicada há quatro dias.
+
+        Plano: manter a budesonida nasal e revisar a técnica com o espaçador e a extração de pó na oficina. Pendência: reagendar a espirometria e trazer o registro dos dias com chiado.
+        """),
+        SyntheticPatientEncounter(daysAgo: 355, body: """
+        Motivo: revisão da espirometria e dos episódios de chiado.
+
+        O chiado ocorre em dois a três dias da semana, principalmente ao lixar, e cede com salbutamol. Na espirometria com broncodilatador realizada há cinco dias, o VEF1 passou de 1,82 L para 2,12 L, aumento de 300 mL e 16%, e a relação VEF1/CVF passou de 0,64 para 0,73. Há sibilos expiratórios esparsos, sem esforço respiratório, e saturação de 96% em ar ambiente. A variação dos sintomas e a resposta ao broncodilatador sustentam o diagnóstico de Asma não especificada (J45.9).
+
+        Plano: iniciar budesonida/formoterol 160/4,5 µg por inalação, uma inalação pela manhã e outra à noite, e manter o salbutamol para alívio. Pendência: verificar técnica, adesão e sintomas fora da oficina.
+        """),
+        SyntheticPatientEncounter(daysAgo: 180, body: """
+        Motivo: revisão do controle respiratório e da azia.
+
+        Olvério passou dez dias fora da oficina sem chiado e, desde que voltou, precisou do salbutamol em dois dias de lixamento. Antecipou o jantar e segue com omeprazol, com azia rara, e os sintomas nasais estão controlados. Exame com ausculta limpa e saturação de 97% em ar ambiente. A carteira registra dose de vacina contra COVID-19 aplicada há poucos dias.
+
+        Plano: manter o inalador de manutenção, o salbutamol de resgate e as medidas para reduzir poeira no trabalho. Pendência: atualizar o reforço de dupla adulto e comparar os sintomas entre trabalho e folgas.
+        """),
+        SyntheticPatientEncounter(daysAgo: 49, body: """
+        Motivo: aumento do uso da bombinha de resgate.
+
+        O exaustor da oficina quebrou e Olvério voltou a lixar por períodos prolongados, com salbutamol em quatro dias na última semana e dois despertares por chiado. Conta que esqueceu o inalador de manutenção à noite em vários dias de entrega. O diário registra pico de fluxo expiratório de 320 L/min após o turno no dia da consulta, ante 410 L/min numa folga na véspera. Exame com sibilos expiratórios discretos, fala preservada e saturação de 96% em ar ambiente.
+
+        Plano: interromper o lixamento até reparar a extração de pó, retomar o inalador de manutenção nos dois horários e registrar o uso do resgate. Pendência: revisar os sintomas após regularizar o inalador e providenciar avaliação da relação com o trabalho.
+        """),
+        SyntheticPatientEncounter(daysAgo: 5, body: """
+        Motivo: persistência do chiado apesar da regularização do tratamento.
+
+        A extração de pó foi reparada e Olvério demonstra a técnica correta, com uso diário do inalador de manutenção confirmado pelo registro das tomadas. Ainda precisa de salbutamol em quatro dias por semana e voltou a despertar com chiado mesmo em um dia de folga. Exame com sibilos expiratórios leves e saturação de 96% em ar ambiente, sem esforço respiratório.
+
+        Plano: aumentar a budesonida/formoterol 160/4,5 µg para duas inalações pela manhã e duas à noite e manter salbutamol apenas para resgate. Pendência: reavaliar o controle em duas semanas, concluir a avaliação da exposição no trabalho e atualizar o reforço de dupla adulto.
+        """),
+      ]
+    ),
+    SyntheticPatientScenario(
+      name: "Tavira Nimbel",
+      age: 80,
+      occupation: "artesã de mosaicos",
+      encounters: [
+        SyntheticPatientEncounter(daysAgo: 724, body: """
+        Motivo: revisão da tireoide e dor no joelho esquerdo ao descer escadas.
+
+        Tavira diz tomar levotiroxina 75 µg por via oral em jejum pela “tireoide preguiçosa” e paracetamol por via oral de vez em quando, sem saber a dose. Toma uma xícara de chá de camomila antes de dormir, nunca fumou, bebe vinho só em festas e caminha cerca de 20 minutos em dias alternados. Trabalha sentada com mosaicos e sente mais dor ao se levantar depois de muito tempo com o joelho dobrado. Ao exame há crepitação sem derrame, e os exames da véspera mostram TSH de 5,7 mUI/L e T4 livre de 1,02 ng/dL.
+
+        Plano: programar fisioterapia para a Gonartrose não especificada e rever o uso da levotiroxina antes de mudar a dose. Pendência: trazer as embalagens dos comprimidos e repetir TSH e T4 livre.
+        """),
+        SyntheticPatientEncounter(daysAgo: 553, body: """
+        Motivo: conciliação da levotiroxina e revisão da dor no joelho.
+
+        A filha trouxe a receita e a cartela, ambas de levotiroxina 50 µg, e Tavira confirmou que toma um comprimido por via oral em jejum, 30 minutos antes do café. Ela não fez os exames da tireoide porque precisou faltar à coleta para entregar uma encomenda. Trouxe também paracetamol de 500 mg, do qual toma um comprimido por via oral até duas vezes no dia quando a dor piora. Exame com crepitação sem derrame e marcha preservada, com vacina contra influenza registrada há quatro dias.
+
+        Plano: manter a dose de levotiroxina confirmada na cartela e retomar as caminhadas curtas com orientação da fisioterapia. Pendência: remarcar os exames da tireoide e realizar a densitometria óssea.
+        """),
+        SyntheticPatientEncounter(daysAgo: 366, body: """
+        Motivo: revisão dos exames de tireoide e da densitometria.
+
+        Nos exames da véspera, o TSH foi de 9,2 mUI/L, o T4 livre de 0,74 ng/dL, a creatinina de 0,86 mg/dL e o cálcio total de 9,3 mg/dL. A densitometria realizada há nove dias mostrou escore T de −2,7 na coluna lombar e de −2,2 no colo femoral, compatível com Osteoporose pós-menopáusica (M81.0), sem fratura prévia relatada. Tavira refere constipação e confirma tomada regular da levotiroxina em jejum, com frequência cardíaca de 64 bpm e peso de 56,8 kg no exame.
+
+        Plano: aumentar a levotiroxina para 62,5 µg por via oral em jejum e iniciar alendronato 70 mg por via oral uma vez por semana, em jejum e com água. No dia do alendronato, tomá-lo primeiro, permanecer ereta e aguardar 30 minutos antes da levotiroxina. Acrescentar colecalciferol 1.000 UI por via oral diariamente no almoço e revisar o aporte de cálcio pela alimentação. Pendência: repetir TSH e T4 livre após seis a oito semanas e revisar a tolerância ao alendronato.
+        """),
+        SyntheticPatientEncounter(daysAgo: 195, body: """
+        Motivo: desconforto após o comprimido semanal e piora da visão para trabalhos finos.
+
+        Tavira suspendeu o alendronato após quatro doses, pois sentia queimação no peito ao engolir no dia da tomada, sintoma que cessou após a suspensão. Segue com levotiroxina 62,5 µg e colecalciferol 1.000 UI nas doses combinadas, e os exames feitos há catorze semanas mostram TSH de 3,6 mUI/L e T4 livre de 1,13 ng/dL. A oftalmologia encontrou catarata bilateral, mais densa à direita, e Tavira precisou reduzir os trabalhos com peças pequenas. A carteira registra reforço de dupla adulto aplicado há cinco dias.
+
+        Plano: manter o alendronato suspenso, avaliar outra opção para a osteoporose e seguir com a programação da cirurgia de catarata à direita. Pendência: definir o tratamento da osteoporose e atualizar a vacina contra COVID-19.
+        """),
+        SyntheticPatientEncounter(daysAgo: 57, body: """
+        Motivo: retorno após cirurgia de catarata e revisão da dor no joelho.
+
+        Realizou facoemulsificação com implante de lente intraocular no olho direito há dezesseis dias e voltou a encaixar peças pequenas, com acuidade corrigida de 20/25 nesse olho no retorno de dois dias atrás. Persiste ofuscamento no olho esquerdo por catarata, e a queimação ao engolir não voltou. A dor no joelho esquerdo agora limita a caminhada a um quarteirão, com crepitação ao movimento, flexão de 105 graus e ausência de calor ou derrame ao exame.
+
+        Plano: retomar a fisioterapia com foco em força e equilíbrio e manter o acompanhamento oftalmológico do olho esquerdo. Pendência: rever o tratamento da osteoporose e confirmar a atualização da vacina contra COVID-19.
+        """),
+        SyntheticPatientEncounter(daysAgo: 3, body: """
+        Motivo: revisão da mobilidade e do Hipotireoidismo não especificado.
+
+        Tavira segue com levotiroxina 62,5 µg em jejum e colecalciferol 1.000 UI no almoço, ambos por via oral, e usa paracetamol 500 mg por via oral até duas vezes no dia em dias de dor. Nesta consulta, o TSH foi de 3,4 mUI/L, o T4 livre de 1,10 ng/dL e o peso foi de 56,5 kg. A dor no joelho esquerdo agora aparece também nas pausas do trabalho, com marcha antálgica, flexão de 95 graus e sem derrame. A visão do olho direito continua boa para o trabalho, mas o ofuscamento à esquerda segue incomodando ao sair de casa.
+
+        Plano: manter as doses atuais, solicitar radiografia do joelho com carga e antecipar o retorno para avaliar a perda funcional. Pendência: definir a opção para osteoporose após a suspensão do alendronato, reavaliar a catarata à esquerda e atualizar a vacina contra COVID-19.
+        """),
+      ]
+    ),
   ]
 }

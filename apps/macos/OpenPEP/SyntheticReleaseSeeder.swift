@@ -259,7 +259,7 @@ struct SyntheticReleaseSeeder {
     startOfToday: Date,
     calendar: Calendar
   ) throws -> AppointmentInput {
-    // Ten appointments per day across yesterday, today and tomorrow. Separate
+    // Ten appointments per day from yesterday on. Separate
     // repeat visits and leave a lunch break. Exactly one deliberate pair overlaps.
     let sequence = ordinal * scenarios.count + patientIndex
     let dayOffset = sequence / 10 - 1
