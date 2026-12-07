@@ -59,7 +59,7 @@ oferta do DATASUS. Titulares podem pedir a remoção pelos canais do repositóri
 copiam as listas da organização MS do servidor
 https://terminologia.saude.gov.br (API pública `oclapi2`), uma por arquivo, com
 códigos e descrições sem alteração; no app ficam só as que ele lê (CID-10, CIAP-2,
-OBM CATMAT e VTM, BRMedicamento). `assets/terminologias-br/manifest.json` registra a data da coleta,
+OBM VMP e VTM). `assets/terminologias-br/manifest.json` registra a data da coleta,
 as contagens e o SHA-256 de cada arquivo. O servidor só publica a versão HEAD.
 O conversor é `scripts/fetch-terminologias-br.py`; `--check` confere o
 manifesto sem rede. O guia Terminologias do Brasil 1.1.0 declara CC0-1.0, usado

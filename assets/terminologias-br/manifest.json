@@ -284,7 +284,7 @@
       "sha256": "afa23668003f104c0328ba2ff5c427e7fd8a512f67ff2984e358d0b14b78af48"
     },
     "BRMedicamento": {
-      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRMedicamento.tsv",
+      "path": "assets/terminologias-br/BRMedicamento.tsv",
       "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRMedicamento",
       "concepts": 4253,
       "server_count": 4253,
@@ -376,7 +376,7 @@
       "sha256": "dc9d9e2ae6df1bc97e2ff874dfaf4fab4de871dd818f85e8fbd6fdae8a4ed051"
     },
     "BRObmCATMAT": {
-      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRObmCATMAT.tsv",
+      "path": "assets/terminologias-br/BRObmCATMAT.tsv",
       "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmCATMAT",
       "concepts": 2710,
       "server_count": 2710,
@@ -390,7 +390,7 @@
       "sha256": "d26481c1f002b7b3372e701eccd2019a5840707b60ae67645a5a96e0db5ad66c"
     },
     "BRObmVMP": {
-      "path": "assets/terminologias-br/BRObmVMP.tsv",
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRObmVMP.tsv",
       "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmVMP",
       "concepts": 4397,
       "server_count": 4397,

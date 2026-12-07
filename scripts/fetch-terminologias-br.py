@@ -31,8 +31,9 @@ THIRD_PARTY = {
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path("assets/terminologias-br")
 APP = Path("apps/macos/OpenPEP/Resources/terminologias-br")
-# Lists the app reads: CID-10 and CIAP-2 for problems, OBM CATMAT/VTM and BRMedicamento names for medications.
-APP_LISTS = {"BRCID10", "BRCIAP2", "BRObmCATMAT", "BRObmVtm", "BRMedicamento"}
+# Lists the app reads: CID-10 and CIAP-2 for problems; OBM VMP (one code per product) and VTM
+# (substance) for medications.
+APP_LISTS = {"BRCID10", "BRCIAP2", "BRObmVMP", "BRObmVtm"}
 HEADER = "code\tdisplay\tretired\tother_names\textras\n"
 
 
