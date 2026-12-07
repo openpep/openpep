@@ -79,11 +79,12 @@ enum PatientMedicationCode {
     }
 }
 
-/// The national code an item carries without anyone choosing it: CID-10 for problems, OBM for medications.
+/// The national code an item carries without anyone choosing it: CID-10 (or else CIAP-2) for problems,
+/// OBM for medications.
 enum PatientNationalCode {
     static func automatic(for draft: PatientWikiFactDraft) -> PatientIPSCoding? {
         switch draft.kind {
-        case .problem: PatientCID10.automatic(for: draft)
+        case .problem: PatientCID10.automatic(for: draft) ?? PatientCIAP2.automatic(for: draft)
         case .medication: PatientMedicationCode.automatic(for: draft)
         default: nil
         }
@@ -91,7 +92,7 @@ enum PatientNationalCode {
 
     static func accepts(_ coding: PatientIPSCoding, kind: PatientWikiFactKind) -> Bool {
         switch kind {
-        case .problem: PatientCID10.accepts(coding)
+        case .problem: PatientCID10.accepts(coding) || PatientCIAP2.accepts(coding)
         case .medication: PatientMedicationCode.accepts(coding)
         default: false
         }

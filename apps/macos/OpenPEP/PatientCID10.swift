@@ -78,3 +78,34 @@ enum PatientCID10 {
         Set(normalized.split { !$0.isLetter }.filter { $0.count >= 5 }.map { $0.prefix(5) })
     }
 }
+
+/// CIAP-2 of a problem that has no CID-10, from the Ministry of Health list bundled with the app: only a
+/// label equal to a single CIAP-2 title. CIAP-2 codes look like CID-10 categories ("K86" is hypertension in
+/// CIAP-2 and a pancreas disease in CID-10), so a cited code is never read as CIAP-2. Never on screen.
+enum PatientCIAP2 {
+    static let system = BRTerminology.canonicalBase + "BRCIAP2"
+    static let catalog = "BRCIAP2 " + BRTerminology.retrieved
+
+    private struct Index: Sendable {
+        let byCode: [String: BRTerminology.Concept]
+        let byTitle: [String: [BRTerminology.Concept]]
+    }
+
+    private static let index: Index? = (try? BRTerminology.bundled("BRCIAP2")).map { list in
+        Index(byCode: Dictionary(list.concepts.map { ($0.code, $0) }, uniquingKeysWith: { first, _ in first }),
+              byTitle: Dictionary(grouping: list.concepts, by: { PatientSearch.normalize($0.display) }))
+    }
+
+    static func automatic(for draft: PatientWikiFactDraft) -> PatientIPSCoding? {
+        guard draft.kind == .problem, let matches = index?.byTitle[PatientSearch.normalize(draft.label)],
+              matches.count == 1 else { return nil }
+        return PatientIPSCoding(system: system, version: catalog, code: matches[0].code, display: matches[0].display,
+                                mapping: "exact/title")
+    }
+
+    static func accepts(_ coding: PatientIPSCoding) -> Bool {
+        guard coding.system == system, coding.version == catalog, coding.mapping == "exact/title",
+              let concept = index?.byCode[coding.code] else { return false }
+        return concept.display == coding.display
+    }
+}
