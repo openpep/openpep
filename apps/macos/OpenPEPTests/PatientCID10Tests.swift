@@ -72,5 +72,22 @@ struct PatientCID10Tests {
         #expect(!checked(base, PatientIPSCoding(system: valid.system, version: valid.version, code: "I10",
                                                 display: valid.display, mapping: "decision/openAI/x")))
         #expect(!checked(draft("Amendoim", kind: .allergy), valid))
+        // Chosen against the DATASUS catalog before the Ministry list: kept while the code exists.
+        #expect(checked(base, PatientIPSCoding(system: valid.system, version: PatientCID10.legacyCatalog, code: "I10",
+                                               display: "Hipertensão essencial (primária)", mapping: PatientCID10.professional)))
+        #expect(!checked(base, PatientIPSCoding(system: valid.system, version: PatientCID10.legacyCatalog, code: "Z99.99",
+                                                display: "Inexistente", mapping: PatientCID10.professional)))
+        #expect(!checked(base, PatientIPSCoding(system: valid.system, version: "outro", code: "I10",
+                                                display: valid.display, mapping: valid.mapping)))
+    }
+
+    @Test("the Ministry list adds codes after 2008 and keeps titles whole")
+    func ministryCatalog() throws {
+        let catalog = try BundledDiagnosisCatalog.result.get()
+        #expect(PatientCID10.coding(code: "U07.1", mapping: "exact/title")?.display == "COVID-19, vírus identificado")
+        // Cut at 128 characters by the server, completed from the DATASUS title.
+        let d47 = try #require(catalog.entries.first { $0.code == "D47.7" })
+        #expect(d47.title.hasSuffix("tecidos relacionados"))
+        #expect(catalog.entries.allSatisfy { !$0.title.isEmpty })
     }
 }

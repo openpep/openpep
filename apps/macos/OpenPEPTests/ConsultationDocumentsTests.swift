@@ -280,14 +280,16 @@ struct ConsultationDocumentsTests {
     @Test("bundled Brazilian CID catalog is complete for the recorded edition and works offline")
     func bundledCatalog() throws {
         let catalog = try BundledDiagnosisCatalog.result.get()
-        #expect(catalog.entries.count == 14_233)
+        // Ministry list: every DATASUS V2008 code plus 17 later ones (COVID-19, Zika).
+        #expect(catalog.entries.count == 14_250)
         #expect(catalog.search("I10").contains { $0.code == "I10" && $0.title.contains("Hipertensão") })
         #expect(catalog.search("hipertensao essencial").contains { $0.code == "I10" })
         #expect(catalog.search("E119").contains { $0.code == "E11.9" })
         #expect(catalog.search("e11.9").contains { $0.code == "E11.9" })
+        #expect(catalog.search("U071").contains { $0.code == "U07.1" })
         let source = catalog.entries.map { $0.code + "\t" + $0.title + "\n" }.joined()
         #expect(SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
-            == "a5a8ae4dfd02186e90bebb1387bab5bff9f6209b37c111e8a69a866fa7b924f1")
+            == "fefaf81524ae38d19f6f774cf84cb8af45a4ddf76851c132af98bd9941d31d6d")
     }
 
     @Test("diagnoses are optional, survive editing and removal, and the latest chronic observation wins")
