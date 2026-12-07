@@ -1,0 +1,11 @@
+code	display	retired	other_names	extras
+alta	Alta do caso ou episódio	0		
+atencao-domiciliar	Encaminhamento para a Atenção Domiciliar	0		
+caps	Encaminhamento para CAPS	0	Encaminhamento para Centro de Atenção Psicossocial	
+encaminhamento-especialista	Encaminhamento para consulta presencial com especialista	0		
+encaminhamento-teleconsultoria	Encaminhamento para teleconsultoria em outra especialidade"	0		
+exames-complementares	Encaminhamento para realização de exames complementares	0		
+internacao	Encaminhamento para internação hospitalar	0		
+retorno-servico	Retorno no próprio serviço	0		
+saude-trabalhador	Encaminhamento para serviço de referência em Saúde do Trabalhador	0		
+urgencia	Encaminhamento para serviço de urgência	0		

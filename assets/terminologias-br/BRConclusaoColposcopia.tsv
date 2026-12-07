@@ -1,0 +1,6 @@
+code	display	retired	other_names	extras
+2663873	Achados Colposcópicos de Suspeita de Invasão	0	SE suspeita de invasão com qualquer um dos subitens preenchidos	
+2663875	Achados Colposcópicos Anormais Grau 2	0	SE suspeita de invasão NÃO preenchido, ENTÃO: SE achado colposcópico anormal maior(Grau 2) preenchido	
+2663877	Achados Colposcópicos Anormais Grau 1	0	SE achado colposcópico anormal maior(Grau 2) e suspeita de invasão nao preenchidos , E SE achado colpóscopico anormal menor (Grau 1) preenchid	
+2663879	Achados colposcópicos não específicos	0	Se não preencheu suspeita de invasão, nem grau2, nem grau1 e preecheeu Achados não específicos	
+2663881	Achados Colposcópicos Normais/Benignos	0	Descreve as categorias de conclusão do laudo colposcópico no HSL	

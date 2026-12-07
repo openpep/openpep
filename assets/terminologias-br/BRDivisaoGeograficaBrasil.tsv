@@ -1,0 +1,33 @@
+code	display	retired	other_names	extras
+1	Norte	0		{"initials":"N","nível":"1","type":"region"}
+11	Rondônia	0		{"initials":"RO","nível":"2","type":"state"}
+12	Acre	0		{"initials":"AC","nível":"2","type":"state"}
+13	Amazonas	0		{"initials":"AM","nível":"2","type":"state"}
+14	Roraima	0		{"initials":"RR","nível":"2","type":"state"}
+15	Pará	0		{"initials":"PA","nível":"2","type":"state"}
+16	Amapá	0		{"initials":"AP","nível":"2","type":"state"}
+17	Tocantins	0		{"initials":"TO","nível":"2","type":"state"}
+2	Nordeste	0		{"initials":"NE","nível":"1","type":"region"}
+21	Maranhão	0		{"initials":"MA","nível":"2","type":"state"}
+22	Piauí	0		{"initials":"PI","nível":"2","type":"state"}
+23	Ceará	0		{"initials":"CE","nível":"2","type":"state"}
+24	Rio Grande do Norte	0		{"initials":"RN","nível":"2","type":"state"}
+25	Paraíba	0		{"initials":"PB","nível":"2","type":"state"}
+26	Pernambuco	0		{"initials":"PE","nível":"2","type":"state"}
+27	Alagoas	0		{"initials":"AL","nível":"2","type":"state"}
+28	Sergipe	0		{"initials":"SE","nível":"2","type":"state"}
+29	Bahia	0		{"initials":"BA","nível":"2","type":"state"}
+3	Sudeste	0		{"initials":"SE","nível":"1","type":"region"}
+31	Minas Gerais	0		{"initials":"MG","nível":"2","type":"state"}
+32	Espírito Santo	0		{"initials":"ES","nível":"2","type":"state"}
+33	Rio de Janeiro	0		{"initials":"RJ","nível":"2","type":"state"}
+34	São Paulo	0		{"initials":"SP","nível":"2","type":"state"}
+4	Sul	0		{"initials":"S","nível":"1","type":"region"}
+41	Paraná	0		{"initials":"PR","nível":"2","type":"state"}
+42	Santa Catarina	0		{"initials":"SC","nível":"2","type":"state"}
+43	Rio Grande do Sul	0		{"initials":"RS","nível":"2","type":"state"}
+5	Centro-Oeste	0		{"initials":"CO","nível":"1","type":"region"}
+50	Mato Grosso do Sul	0		{"initials":"MS","nível":"2","type":"state"}
+51	Mato Grosso	0		{"initials":"MT","nível":"2","type":"state"}
+52	Goiás	0		{"initials":"GO","nível":"2","type":"state"}
+53	Distrito Federal	0		{"initials":"DF","nível":"2","type":"state"}

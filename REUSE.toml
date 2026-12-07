@@ -74,6 +74,18 @@ SPDX-FileCopyrightText = "CBCD/FSP-USP, OMS e OPAS — tradução brasileira CID
 SPDX-License-Identifier = "LicenseRef-CID10-DATASUS"
 
 [[annotations]]
+path = ["assets/terminologias-br/**", "apps/macos/OpenPEP/Resources/terminologias-br/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Ministério da Saúde — Terminologias do Brasil, terminologia.saude.gov.br"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["apps/macos/OpenPEP/Resources/terminologias-br/BRCID10.tsv", "apps/macos/OpenPEP/Resources/terminologias-br/BRCIAP2.tsv", "assets/terminologias-br/BRNomeExameLOINC.tsv", "assets/terminologias-br/BRCBHPMTUSS.tsv"]
+precedence = "override"
+SPDX-FileCopyrightText = "OMS e CBCD/FSP-USP (CID-10); WONCA (CIAP-2); Regenstrief Institute (LOINC); AMB e ANS (CBHPM/TUSS) — distribuição Ministério da Saúde"
+SPDX-License-Identifier = "LicenseRef-Terminologias-MS-Terceiros"
+
+[[annotations]]
 path = ["apps/macos/OpenPEP/Resources/snomed-ips-20240701.tsv", "apps/macos/OpenPEP/Resources/snomed-ips-NOTICE.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2002-2024 International Health Terminology Standards Development Organisation"

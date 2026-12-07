@@ -1,0 +1,30 @@
+code	display	retired	other_names	extras
+AUTH	Código de Autorização	0	Identificador da permissão para a realização de um procedimento.	{"use":"procedure"}
+BRACAU	Número de inscrição no Conselho Regional de Arquitetura e Urbanismo (CAU)	0		{"use":"patient"}
+BRACNPJ	Número de inscrição no Cadastro Nacional da Pessoa Jurídica (CNPJ)	0		
+BRACONFRE	Número de inscrição no Conselho Regional de Estatística (CONRE)	0		{"use":"patient"}
+BRACONRERP	Número de inscrição no Conselho Regional de Reçações Públicas (CONRERP)	0		{"use":"patient"}
+BRACORE	Número de inscrição no Conselho Regional de Representantes Comerciais (CORE)	0		{"use":"patient"}
+BRACORECON	Número de inscrição no Conselho Regional de Economia (CORECON)	0		{"use":"patient"}
+BRACRA	Número de inscrição no Conselho Regional de Administração (CRA)	0		{"use":"patient"}
+BRACRB	Número de inscrição no Conselho Regional de Biblioteconomia (CRB)	0		{"use":"patient"}
+BRACRBIO	Número de inscrição no Conselho Regional de Biologia (CRBio)	0		{"use":"patient"}
+BRACRBM	Número da inscrição no Conselho Regional de Biomedicina (CRBM)	0		{"use":"procedure"}
+BRACRC	Número de inscrição no Conselho Regional de Contabilidade (CRC)	0		{"use":"patient"}
+BRACREA	Número de inscrição no Conselho Regional de Engenharia e Agronomia (CREA)	0		{"use":"patient"}
+BRACRECI	Número de inscrição no Conselho Regional de Corretores de Imóveis (CRECI)	0		{"use":"patient"}
+BRACREF	Número de inscrição no Conselho Regional de Educação Física (CREF)	0		{"use":"patient"}
+BRACREFITO	Número de inscrição no Conselho Regional de Fisioterapia e Terapia Ocupacional (CREFITO)	0		{"use":"patient"}
+BRACRESS	Número de inscrição no Conselho Regional de Serviço Social (CRESS)	0		{"use":"patient"}
+BRACRF	Número de inscrição no Conselho Regional de Farmácia (CRF)	0		{"use":"patient"}
+BRACRFA	Número da inscrição no Conselho Regional de Fonoaudiologia (CRFa/CREFONO)	0		{"use":"patient"}
+BRACRMV	Número de inscrição no Conselho Regional de Medicina Veterinária (CRMV)	0		{"use":"patient"}
+BRACRN	Número de inscrição no Conselho Regional de Nutrição (CRN)	0		{"use":"procedure"}
+BRACRP	Número de inscrição no Conselho Regional de Psicologia (CRP)	0		{"use":"patient"}
+BRACRQ	Número de inscrição no Conselho Regional de Química (CRQ)	0		{"use":"patient"}
+BRACRT	Número da inscrição no Conselho Regional dos Técnicos Industriais (CRT)	0		{"use":"patient"}
+BRACRTR	Número da inscrição no Conselho Regional de Técnicos em Radiologia (CRTR)	0		{"use":"patient"}
+BRAIDFUNC	Número da Identidade Funcional	0		{"use":"procedure"}
+BRAIDMIL	Número da Identidade Militar	0		{"use":"patient"}
+BRAOAB	Número de inscrição na Ordem dos Advogados do BRAasil (OAB)	0		{"use":"patient"}
+RNE	Registro Nacional de Estrangeiro	0		

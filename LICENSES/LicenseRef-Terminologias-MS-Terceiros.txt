@@ -1,0 +1,22 @@
+Listas de terceiros distribuídas pelo Ministério da Saúde no servidor
+https://terminologia.saude.gov.br (organização MS), copiadas sem alteração de
+códigos e descrições para assets/terminologias-br/.
+
+- BRCID10: CID-10. Direitos da Organização Mundial da Saúde; tradução em
+  português do Centro Brasileiro de Classificação de Doenças / Faculdade de
+  Saúde Pública da Universidade de São Paulo, com OMS e OPAS.
+- BRCIAP2: CIAP-2 (ICPC-2). Direitos da WONCA (World Organization of Family
+  Doctors).
+- BRNomeExameLOINC: nomes LOINC em português. This material contains content
+  from LOINC (http://loinc.org). LOINC is copyright Regenstrief Institute, Inc.
+  and the Logical Observation Identifiers Names and Codes (LOINC) Committee and
+  is available at no cost under the license at http://loinc.org/license.
+  LOINC® is a registered United States trademark of Regenstrief Institute, Inc.
+- BRCBHPMTUSS: CBHPM, da Associação Médica Brasileira, e TUSS, da Agência
+  Nacional de Saúde Suplementar.
+
+O guia "Terminologias do Brasil" 1.1.0 declara CC0-1.0 para o seu conteúdo;
+essa declaração não transfere direitos dos titulares acima. O OpenPEP usa estas
+listas porque o Ministério as publica para uso nos sistemas de saúde do país.
+A licença AGPL do código OpenPEP não se aplica a elas, e este marcador não
+concede direitos novos nem afirma domínio público. Detalhes: LICENSING.md.

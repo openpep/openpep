@@ -1,0 +1,68 @@
+code	display	retired	other_names	extras
+0101	Ações coletivas/individuais em saúde	0		{"Competência":"202508","Grupo":"01","Subgrupo":"01"}
+0102	Vigilância em saúde	0		{"Competência":"202508","Grupo":"01","Subgrupo":"02"}
+0201	Coleta de material	0		{"Competência":"202508","Grupo":"02","Subgrupo":"01"}
+0202	Diagnóstico em laboratório clínico	0		{"Competência":"202508","Grupo":"02","Subgrupo":"02"}
+0203	Diagnóstico por anatomia patológica e citopatologia	0		{"Competência":"202508","Grupo":"02","Subgrupo":"03"}
+0204	Diagnóstico por radiologia	0		{"Competência":"202508","Grupo":"02","Subgrupo":"04"}
+0205	Diagnóstico por ultrasonografia	0		{"Competência":"202508","Grupo":"02","Subgrupo":"05"}
+0206	Diagnóstico por tomografia	0		{"Competência":"202508","Grupo":"02","Subgrupo":"06"}
+0207	Diagnóstico por ressonância magnética	0		{"Competência":"202508","Grupo":"02","Subgrupo":"07"}
+0208	Diagnóstico por medicina nuclear in vivo	0		{"Competência":"202508","Grupo":"02","Subgrupo":"08"}
+0209	Diagnóstico por endoscopia	0		{"Competência":"202508","Grupo":"02","Subgrupo":"09"}
+0210	Diagnóstico por radiologia intervencionista	0		{"Competência":"202508","Grupo":"02","Subgrupo":"10"}
+0211	Métodos diagnósticos em especialidades	0		{"Competência":"202508","Grupo":"02","Subgrupo":"11"}
+0212	Diagnóstico e procedimentos especiais em hemoterapia	0		{"Competência":"202508","Grupo":"02","Subgrupo":"12"}
+0213	Diagnóstico em vigilância epidemiológica e ambiental	0		{"Competência":"202508","Grupo":"02","Subgrupo":"13"}
+0214	Diagnóstico por teste rápido	0		{"Competência":"202508","Grupo":"02","Subgrupo":"14"}
+0301	Consultas / Atendimentos / Acompanhamentos	0		{"Competência":"202508","Grupo":"03","Subgrupo":"01"}
+0302	Fisioterapia	0		{"Competência":"202508","Grupo":"03","Subgrupo":"02"}
+0303	Tratamentos clínicos (outras especialidades)	0		{"Competência":"202508","Grupo":"03","Subgrupo":"03"}
+0304	Tratamento em oncologia	0		{"Competência":"202508","Grupo":"03","Subgrupo":"04"}
+0305	Tratamento em nefrologia	0		{"Competência":"202508","Grupo":"03","Subgrupo":"05"}
+0306	Hemoterapia	0		{"Competência":"202508","Grupo":"03","Subgrupo":"06"}
+0307	Tratamentos odontológicos	0		{"Competência":"202508","Grupo":"03","Subgrupo":"07"}
+0308	Tratamento de lesões, envenenamentos e outros, decorrentes de causas externas	0		{"Competência":"202508","Grupo":"03","Subgrupo":"08"}
+0309	Terapias especializadas	0		{"Competência":"202508","Grupo":"03","Subgrupo":"09"}
+0310	Parto e nascimento	0		{"Competência":"202508","Grupo":"03","Subgrupo":"10"}
+0311	Cuidados Paliativos	0		{"Competência":"202508","Grupo":"03","Subgrupo":"11"}
+0401	Pequenas cirurgias e cirurgias de pele, tecido subcutâneo e mucosa	0		{"Competência":"202508","Grupo":"04","Subgrupo":"01"}
+0402	Cirurgia de glândulas endócrinas	0		{"Competência":"202508","Grupo":"04","Subgrupo":"02"}
+0403	Cirurgia do sistema nervoso central e periférico	0		{"Competência":"202508","Grupo":"04","Subgrupo":"03"}
+0404	Cirurgia das vias aéreas superiores, da face, da cabeça e do pescoço	0		{"Competência":"202508","Grupo":"04","Subgrupo":"04"}
+0405	Cirurgia do aparelho da visão	0		{"Competência":"202508","Grupo":"04","Subgrupo":"05"}
+0406	Cirurgia do aparelho circulatório	0		{"Competência":"202508","Grupo":"04","Subgrupo":"06"}
+0407	Cirurgia do aparelho digestivo, orgãos anexos e parede abdominal	0		{"Competência":"202508","Grupo":"04","Subgrupo":"07"}
+0408	Cirurgia do sistema osteomuscular	0		{"Competência":"202508","Grupo":"04","Subgrupo":"08"}
+0409	Cirurgia do aparelho geniturinário	0		{"Competência":"202508","Grupo":"04","Subgrupo":"09"}
+0410	Cirurgia de mama	0		{"Competência":"202508","Grupo":"04","Subgrupo":"10"}
+0411	Cirurgia obstétrica	0		{"Competência":"202508","Grupo":"04","Subgrupo":"11"}
+0412	Cirurgia torácica	0		{"Competência":"202508","Grupo":"04","Subgrupo":"12"}
+0413	Cirurgia reparadora	0		{"Competência":"202508","Grupo":"04","Subgrupo":"13"}
+0414	Bucomaxilofacial	0		{"Competência":"202508","Grupo":"04","Subgrupo":"14"}
+0415	Outras cirurgias	0		{"Competência":"202508","Grupo":"04","Subgrupo":"15"}
+0416	Cirurgia em oncologia	0		{"Competência":"202508","Grupo":"04","Subgrupo":"16"}
+0417	Anestesiologia	0		{"Competência":"202508","Grupo":"04","Subgrupo":"17"}
+0418	Cirurgia em nefrologia	0		{"Competência":"202508","Grupo":"04","Subgrupo":"18"}
+0501	Coleta e exames para fins de doação de orgãos, tecidos e células e de transplante	0		{"Competência":"202508","Grupo":"05","Subgrupo":"01"}
+0502	Avaliação de morte encefálica	0		{"Competência":"202508","Grupo":"05","Subgrupo":"02"}
+0503	Ações relacionadas à doação de orgãos e tecidos para transplante	0		{"Competência":"202508","Grupo":"05","Subgrupo":"03"}
+0504	Processamento de tecidos para transplante	0		{"Competência":"202508","Grupo":"05","Subgrupo":"04"}
+0505	Transplante de orgãos, tecidos e células	0		{"Competência":"202508","Grupo":"05","Subgrupo":"05"}
+0506	Acompanhamento e intercorrências no pré e pós-transplante	0		{"Competência":"202508","Grupo":"05","Subgrupo":"06"}
+0601	Medicamentos de dispensação excepcional	0		{"Competência":"202601","Grupo":"06","Subgrupo":"01"}
+0602	Medicamentos estratégicos	0		{"Competência":"202601","Grupo":"06","Subgrupo":"02"}
+0603	Medicamentos de âmbito hospitalar e urgência	0		{"Competência":"202508","Grupo":"06","Subgrupo":"03"}
+0604	Componente Especializado da Assitencia Farmaceutica	0		{"Competência":"202508","Grupo":"06","Subgrupo":"04"}
+0701	Órteses, próteses e materiais especiais não relacionados ao ato cirúrgico	0		{"Competência":"202508","Grupo":"07","Subgrupo":"01"}
+0702	Órteses, próteses e materiais especiais relacionados ao ato cirúrgico	0		{"Competência":"202508","Grupo":"07","Subgrupo":"02"}
+0801	Ações relacionadas ao estabelecimento	0		{"Competência":"202508","Grupo":"08","Subgrupo":"01"}
+0802	Ações relacionadas ao atendimento	0		{"Competência":"202508","Grupo":"08","Subgrupo":"02"}
+0803	Autorização / Regulação	0		{"Competência":"202508","Grupo":"08","Subgrupo":"03"}
+0804	Telessaúde	0		{"Competência":"202508","Grupo":"08","Subgrupo":"04"}
+0901	Atenção em Oncologia e a Forma de Organização	0		{"Competência":"202508","Grupo":"09","Subgrupo":"01"}
+0902	Atenção em Cardiologia	0		{"Competência":"202508","Grupo":"09","Subgrupo":"02"}
+0903	Atenção em Ortopedia	0		{"Competência":"202508","Grupo":"09","Subgrupo":"03"}
+0904	Atenção em Otorrinolaringologia	0		{"Competência":"202508","Grupo":"09","Subgrupo":"04"}
+0905	Atenção em Oftalmologia	0		{"Competência":"202508","Grupo":"09","Subgrupo":"05"}
+0906	Atenção em Saúde Mulher	0		{"Competência":"202508","Grupo":"09","Subgrupo":"06"}

@@ -1,0 +1,48 @@
+code	display	retired	other_names	extras
+CHIKBM	CHIKUNGUNYA, BIOLOGIA MOLECULAR	0		
+CHIKG	CHIKUNGUNYA, IGG	0		
+CHIKM	CHIKUNGUNYA, IGM	0		
+CHIKTR	CHIKUNGUNYA, TESTE RAPIDO IGM	0		
+COVID	COVID-19, Biologia Molecular	0		{"ds_metodo_exame":"RT-PCR em tempo real","tp_amostra_exame":"WB"}
+CVIDGG	COVID-19, IgG	0		{"ds_amostra_exame":"Sangue","ds_metodo_exame":"Imunocromatográfico","tp_amostra_exame":"SGHEM"}
+CVIDGM	COVID-19, IgM	0		{"ds_amostra_exame":"Sangue","ds_metodo_exame":"Imunoensaio Quimioluminescente _ CMIA","tp_amostra_exame":"SGHEM"}
+DENAN	DENGUE, DETECCAO DE ANTIGENO NS1	0		
+DENGB	DENGUE BIOLOGIA MOLECULAR	0		
+DENGG	DENGUE IGG	0		
+DENGM	DENGUE IGM	0		
+DENGMS	DENGUE IGM SOROLOGIA	0		
+DENGTR	DENGUE TESTE RAPIDO	0		
+FAEAPV	FEBRE AMARELA, EVENTO ADVERSO POS VACINAL/EAPV	0		
+FAIMIG	FEBRE AMARELA, TESTE RAPIDO IGM/IGG	0		
+FEAMB	FEBRE AMARELA BIOLOGIA MOLECULAR	0		
+FEAMG	FEBRE AMARELA, IGG	0		
+FEAMM	FEBRE AMARELA IGM	0		
+FENLB	Febre do Nilo Ocidental, Biologia Molecular	0		
+FENLG	Febre do Nilo Ocidental, IgG	0		
+FENLM	Febre do Nilo Ocidental, IgM	0		
+INFSAZ	Influenza	0		
+MAYBIO	Mayaro, Biologia Molecular	0		
+MAYIGG	Mayaro, IgG	0		
+MAYIGM	Mayaro, IgM	0		
+OROBIO	Oropouche, Biologia Molecular	0		
+OROIGG	Oropouche, IgG	0		
+OROIGM	Oropouche, IgM	0		
+PEQARB	PESQUISA DE ARBOVIRUS	0		
+PEQZDC	PESQUSA DE ARBOVIRUS (ZDC)	0		
+RUBBM	Rubéola, Biologia Molecular	0		
+RUBG	Rubéola, IgG	0		
+RUBM	Rubéola, IgM	0		
+SARBM	Sarampo, Biologia Molecular	0		
+SARG	Sarampo, IgG	0		
+SARM	Sarampo, IgM	0		
+VARBIO	Varicela, Biologia Molecular	0		
+VARIG	Varicela, IgG	0		
+VARIM	Varicela, IgM	0		
+VARIOL	Varíola	0		
+VARZOS	Varicela Zoster, Biologia Molecular	0		
+VRSRT	Vírus Respiratórios	0		
+ZIKABM	ZIKA BIOLOGIA MOLECULAR	0		
+ZIKAGG	ZIKA IGG	0		
+ZIKAGM	ZIKA IGM	0		
+ZIKATR	ZIKA TESTE RAPIDO IGG E IGM	0		
+coronavirusnCoV	Novo coronavírus (2019-nCoV)	0		{"ds_metodo_exame":"RT-PCR em tempo real","tp_amostra_exame":"WB"}

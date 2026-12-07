@@ -1,0 +1,10 @@
+code	display	retired	other_names	extras
+A	Altura	0	Altura em cm	
+CA	Circunferência Abdominal	0	Medida da circunferência abdominal na regiaão umbilical	
+DF	Dados do Desfecho	0	Dados do desfecho do paciente	
+DSIA	Declaração Subjetiva do Indivíudo para o Atendimento	0		
+IAC	Informações Adicionais/Complementares	0	Outras observações adicionais, complementares	
+P	Peso	0	Peso do paciente	
+PA	Pressão Arterial	0	Medida da pressão arterial intravascular	
+PC	Perímetro Cefálico	0	Perímerto cefálico em cm	
+RECIDI	Resumo da evolução clínica do indivíduo durante a internação	0		

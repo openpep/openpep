@@ -1,0 +1,153 @@
+code	display	retired	other_names	extras
+abelha	Abelha	0	Apsinina | Veneno de abelha	{"categoria":"environment"}
+acaro	Ácaros	0	Pó doméstico	{"categoria":"environment"}
+acido-azelaico	Ácido azelaico	0		{"categoria":"environment"}
+adesivo	Adesivos	0	Cola | Emplastro	{"categoria":"environment"}
+aditivo-alimentar	Aditivos alimentares	0		{"categoria":"food"}
+agente-fisico	Agentes físicos	0		{"categoria":"environment"}
+aipo	Aipo	0		{"categoria":"food"}
+alcool-polivinilico	Álcool polivinílico	0	PVA	{"categoria":"environment"}
+alho	Alho	0		{"categoria":"food"}
+aluminio	Alumínio	0		{"categoria":"environment"}
+ambrosia	Ambrósia	0	Pólen de ambrósia	{"categoria":"environment"}
+amendoim	Amendoim	0	Amendoins	{"categoria":"food"}
+antralina	Antralina	0		{"categoria":"environment"}
+aranha	Aranha	0	Veneno de aranha	{"categoria":"environment"}
+areia	Areia	0		{"categoria":"environment"}
+arroz	Arroz	0		{"categoria":"food"}
+arvore	Árvores	0	Pólen de árvores | Pólen de árvores e arbustos	{"categoria":"environment"}
+aspartame	Aspartame	0	Aspartamo	{"categoria":"food"}
+atum	Atum	0		{"categoria":"food"}
+aveia	Aveia	0		{"categoria":"food"}
+avela	Avelã	0		{"categoria":"food"}
+bacalhau	Bacalhau	0		{"categoria":"food"}
+banana	Banana	0		{"categoria":"food"}
+barata	Barata	0		{"categoria":"environment"}
+batata	Batata	0	Batatas	{"categoria":"food"}
+baunilha	Baunilha	0		{"categoria":"food"}
+borracha	Borracha	0		{"categoria":"environment"}
+camarao	Camarão	0	Derivados do camarão	{"categoria":"food"}
+canela	Canela	0		{"categoria":"food"}
+caracol	Caracol	0	Caramujo | Escargot	{"categoria":"food"}
+caranguejo	Caranguejo	0		{"categoria":"food"}
+carbaril	Carbaril	0	Éster de ácido methilcarbamic 1-naphthil	{"categoria":"environment"}
+carne	Carne	0	Carnes	{"categoria":"food"}
+carne-ave	Carne de aves	0		{"categoria":"food"}
+carne-vermelha	Carne vermelha	0		{"categoria":"food"}
+castanha	Castanhas	0	Frutos de casca dura	{"categoria":"food"}
+castanha-caju	Castanha de caju	0	Caju	{"categoria":"food"}
+cebola	Cebola	0		{"categoria":"food"}
+cenoura	Cenoura	0		{"categoria":"food"}
+centeio	Centeio	0		{"categoria":"food"}
+cereal	Cereal	0	Flocos de cereais	{"categoria":"food"}
+cereja	Cereja	0	Cerejas	{"categoria":"food"}
+chocolate	Chocolate	0		{"categoria":"food"}
+citrato	Citrato	0	Ácido cítrico e derivados	{"categoria":"environment"}
+clara-ovo	Clara do ovo	0	Ovomucina	{"categoria":"food"}
+cloreto-metilbenzetonio	Cloreto de Metilbenzetônio	0		{"categoria":"environment"}
+cobre	Cobre	0		{"categoria":"environment"}
+coco	Coco	0		{"categoria":"food"}
+coelho	Coelho	0	Carne de Coelho	{"categoria":"food"}
+cogumelo	Cogumelos	0		{"categoria":"food"}
+cola	Cola	0		{"categoria":"environment"}
+contato-metal	Contato com metal	0		{"categoria":"environment"}
+cosmetico	Cosméticos	0		{"categoria":"environment"}
+cravo-india	Cravo-da- Índia	0		{"categoria":"food"}
+crustaceo	Crustáceos	0		{"categoria":"food"}
+curry	Curry	0		{"categoria":"food"}
+enxofre	Enxofre	0		{"categoria":"environment"}
+erva-aromatica-especiaria	Ervas aromáticas e especiarias	0		{"categoria":"food"}
+erva-daninha	Ervas daninhas	0	Pólen de ervas daninhas	{"categoria":"environment"}
+etanolamina	Etanolamina	0		{"categoria":"environment"}
+farinha	Farinha	0		{"categoria":"food"}
+feijao	Feijão	0	Feijões	{"categoria":"food"}
+ferro	Ferro	0	Ferro e seus derivados	{"categoria":"environment"}
+figo	Figos	0		{"categoria":"food"}
+framboesa	Framboesa	0		{"categoria":"food"}
+fruta-citrica	Frutas cítricas	0		{"categoria":"food"}
+gengibre	Gengibre	0		{"categoria":"food"}
+glutamato	Glutamato	0	Monoglutamato de Sódio	{"categoria":"food"}
+grama	Grama	0	Capim | Gramíneas	{"categoria":"environment"}
+grao	Grão	0		{"categoria":"food"}
+grao-soja	Grãos de soja	0	Soja	{"categoria":"food"}
+kiwi	Kiwi	0		{"categoria":"food"}
+la	Lã	0		{"categoria":"environment"}
+lagosta	Lagosta	0		{"categoria":"food"}
+lambreta	Lambreta	0	Vôngole	{"categoria":"food"}
+lanolina	Lanolina	0		{"categoria":"environment"}
+laranja	Laranja	0		{"categoria":"food"}
+latao	Latão	0		{"categoria":"environment"}
+latex	Látex	0		{"categoria":"environment"}
+laticinio	Laticínios	0	Leite e seus derivados	{"categoria":"food"}
+leguminosa	Leguminosas	0	Ervilhas, lentilhas e feijão | Legumes	{"categoria":"food"}
+lima	Lima	0	limão tahiti	{"categoria":"food"}
+limao	Limão	0		{"categoria":"food"}
+lula	Lula	0		{"categoria":"food"}
+maca	Maçã	0		{"categoria":"food"}
+madeira	Madeira	0		{"categoria":"environment"}
+manga	Manga	0		{"categoria":"food"}
+manteiga-cacau	Manteiga de cacau	0		{"categoria":"food"}
+marisco	Marisco	0	Moluscos	{"categoria":"food"}
+material-dentario-policarboneto	Material dentário em policarboneto	0		{"categoria":"environment"}
+material-sutura	Material de sutura	0		{"categoria":"environment"}
+melancia	Melancia	0		{"categoria":"food"}
+melao	Melão	0		{"categoria":"food"}
+mexilhao	Mexilhão	0		{"categoria":"food"}
+milho	Milho	0		{"categoria":"food"}
+mirtilo	Mirtilos	0	Blueberries	{"categoria":"food"}
+morango	Morango	0	Morangos	{"categoria":"food"}
+mostarda	Mostarda	0		{"categoria":"food"}
+niquel	Níquel	0		{"categoria":"environment"}
+noz	Nozes	0	Noz	{"categoria":"food"}
+noz-moscada	Noz moscada	0		{"categoria":"food"}
+oleo-eucalipto	Óleo de eucalipto	0		{"categoria":"environment"}
+oleo-peixe	Óleo de Peixe	0		{"categoria":"food"}
+organofosfato	Organofosfatos	0	Pesticidas organofosfatos	{"categoria":"environment"}
+ostra	Ostra	0	Ostras	{"categoria":"food"}
+ouro	Ouro	0		{"categoria":"environment"}
+outro-agente-substancia	Outros agentes ou substâncias	0		{"categoria":"environment"}
+outro-alimento	Outro alimento	0	Outro alérgeno alimentar	{"categoria":"food"}
+paprica	Páprica	0		{"categoria":"food"}
+parafina	Parafina	0		{"categoria":"environment"}
+peixe	Peixe	0		{"categoria":"food"}
+peixe-aranha	Peixe-Aranha	0		{"categoria":"environment"}
+pelo-animal	Pelo de animais	0	Epitélio de animais	{"categoria":"environment"}
+pelo-cao	Pelo de cão	0	Epitélio do cão | Pelo de Cachorro	{"categoria":"environment"}
+pelo-cavalo	Pelo de cavalo	0	Epitélio de Cavalo	{"categoria":"environment"}
+pelo-coelho	Pelo de coelho	0	Epitélio de coelho	{"categoria":"environment"}
+pelo-gato	Pelo de gato	0		{"categoria":"environment"}
+pelo-vaca	Pelo de vaca	0	Gado (epitélio)	{"categoria":"environment"}
+pena	Penas	0	Penugem | Plumas	{"categoria":"environment"}
+perfluorinato	Perfluorinato	0		{"categoria":"environment"}
+perfume	Perfume	0	Perfumaria	{"categoria":"environment"}
+peroxido-benzoila	Peróxido de Benzoíla	0	Peróxido de benzoílo	{"categoria":"environment"}
+pessego	Pêssego	0	Pêssegos	{"categoria":"food"}
+pesticida	Pesticidas	0		{"categoria":"environment"}
+pesticida-organoclorado	Pesticida organoclorado	0		{"categoria":"environment"}
+pimenta	Pimenta	0		{"categoria":"food"}
+pinhao	Pinhão	0		{"categoria":"food"}
+pistache	Pistache	0		{"categoria":"food"}
+podofilina	Podofilina	0		{"categoria":"environment"}
+polen	Pólen	0	Pólens	{"categoria":"environment"}
+polen-grama	Pólen de grama	0	Pólen de Capim | Pólen de Gramíneas	{"categoria":"environment"}
+polvo	Polvo	0		{"categoria":"food"}
+porco	Porco	0	Carne de Porco	{"categoria":"food"}
+prata	Prata	0		{"categoria":"environment"}
+proteina-leite-vaca	Proteína do leite de vaca	0	Leite de vaca (proteína)	{"categoria":"food"}
+proteina-ovo	Proteína do ovo	0		{"categoria":"food"}
+queijo	Queijo	0		{"categoria":"food"}
+resina-arvore	Resina de árvore	0	Ambar | Resina	{"categoria":"environment"}
+samambaia	Samambaia	0	Avenca	{"categoria":"environment"}
+seda	Seda	0		{"categoria":"environment"}
+semente	Semente	0	Caroço	{"categoria":"food"}
+sepia	Sépia	0	Chocos	{"categoria":"food"}
+silicone-derivado	Silicone e seus derivados	0	Silicone	{"categoria":"environment"}
+sulfito	Sulfitos	0	Sulfitos e seus derivados	{"categoria":"food"}
+terpeno	Terpeno	0		{"categoria":"environment"}
+tinta-cabelo	Tinta para o cabelo	0	Tintura de cabelo	{"categoria":"environment"}
+tinta-textil	Tintas para têxteis	0	Corantes para tecido	{"categoria":"environment"}
+tomate	Tomate	0	Tomates	{"categoria":"food"}
+toxina-botulinica	Toxina botulínica	0	Botox | Toxina de Clostridium botulinum	{"categoria":"environment"}
+trigo	Trigo	0	Gérmen de trigo	{"categoria":"food"}
+veneno-escorpiao	Veneno de escorpião	0	Escorpião | Lacrau	{"categoria":"environment"}
+veneno-vespa	Veneno de vespa	0	veneno de vespa	{"categoria":"environment"}

@@ -1,0 +1,750 @@
+{
+  "origin": "https://terminologia.saude.gov.br/oclapi2/orgs/MS/",
+  "retrieved": "2026-12-06",
+  "version": "HEAD (o servidor não publica versões liberadas)",
+  "license": "CC0-1.0 (ImplementationGuide br.gov.saude.terminologia.fhir 1.1.0), exceto as listas de terceiros",
+  "columns": [
+    "code",
+    "display",
+    "retired",
+    "other_names",
+    "extras"
+  ],
+  "excluded": {
+    "BRMedDRA": "MedDRA exige assinatura da ICH/MSSO; não é redistribuído."
+  },
+  "lists": {
+    "BRAlergenosCBARA": {
+      "path": "assets/terminologias-br/BRAlergenosCBARA.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRAlergenosCBARA",
+      "concepts": 152,
+      "server_count": 152,
+      "sha256": "ebf652d5afacbf3895c7ec12141063188b778abf3fb8551ae27d03172b851ec1"
+    },
+    "BRAtendimentoPrestado": {
+      "path": "assets/terminologias-br/BRAtendimentoPrestado.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRAtendimentoPrestado",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "6241ffee1858a3727bc81e85f60d1f1633b72fcdc0e43268721da1f978fdf200"
+    },
+    "BRBaseLegalLGPD": {
+      "path": "assets/terminologias-br/BRBaseLegalLGPD.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRBaseLegalLGPD",
+      "concepts": 10,
+      "server_count": 10,
+      "sha256": "7ebe7100895c7ebde65e4a33a78dda94d629211a870e64a81c1ab36ddd5a8cf6"
+    },
+    "BRCBHPMTUSS": {
+      "path": "assets/terminologias-br/BRCBHPMTUSS.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCBHPMTUSS",
+      "concepts": 330,
+      "server_count": 330,
+      "sha256": "c0d0965076a6835f68b519bd31785f65530f76b1ae00bb1a9852e438dd5664b3",
+      "rights": "CBHPM: AMB; TUSS: ANS"
+    },
+    "BRCBO": {
+      "path": "assets/terminologias-br/BRCBO.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCBO",
+      "concepts": 2714,
+      "server_count": 2714,
+      "sha256": "09098b90952a5a9628ccbc08056ba57471f5a003a16ce02ee5e08064f6d43e9a"
+    },
+    "BRCIAP2": {
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRCIAP2.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCIAP2",
+      "concepts": 686,
+      "server_count": 686,
+      "sha256": "d254ddef68cd5f3e4f815e4b349c971f86e2e7d7f21362859db581956543d737",
+      "rights": "CIAP-2: WONCA"
+    },
+    "BRCID10": {
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRCID10.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCID10",
+      "concepts": 14250,
+      "server_count": 14250,
+      "sha256": "ea65bc0e2bca768c771d284e0e447a1913ade0db803e886737ef16deb32ae664",
+      "rights": "CID-10: OMS; tradução CBCD/FSP-USP"
+    },
+    "BRCaraterAtendimento": {
+      "path": "assets/terminologias-br/BRCaraterAtendimento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCaraterAtendimento",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "2beab01e76bc1442e9f6fb13f045f330d3be590654e92dc1809c03ed7ec46655"
+    },
+    "BRCategoriaDiagnostico": {
+      "path": "assets/terminologias-br/BRCategoriaDiagnostico.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCategoriaDiagnostico",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "7f6c84c2e16020309e8a70789fdabd7aeefcf3bcc4e424395bdff9c2b07e2491"
+    },
+    "BRConclusaoColposcopia": {
+      "path": "assets/terminologias-br/BRConclusaoColposcopia.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRConclusaoColposcopia",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "eee2aa6b85726ae034784a94c456108e278b0b81933cb178f98a50a7147e71df"
+    },
+    "BRCondicaoMaternal": {
+      "path": "assets/terminologias-br/BRCondicaoMaternal.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCondicaoMaternal",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "3c186e1a8c5bbbbd63cda013df497d32715c40309bc1b5d2b84a2648d0e80618"
+    },
+    "BRCondutaColposcopia": {
+      "path": "assets/terminologias-br/BRCondutaColposcopia.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCondutaColposcopia",
+      "concepts": 6,
+      "server_count": 6,
+      "sha256": "805764756ae73ba3dc5c027db7d1fb58cfda8369a767a324bde52d08e38e7c7a"
+    },
+    "BRCondutaTeleconsultoria": {
+      "path": "assets/terminologias-br/BRCondutaTeleconsultoria.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCondutaTeleconsultoria",
+      "concepts": 10,
+      "server_count": 10,
+      "sha256": "70cd0491ce5ffb51d2ce710320ddfc1dec9bc499c712d407ac5008d8c77ed0ca"
+    },
+    "BRDadoAusenteOuDesconhecido": {
+      "path": "assets/terminologias-br/BRDadoAusenteOuDesconhecido.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRDadoAusenteOuDesconhecido",
+      "concepts": 15,
+      "server_count": 15,
+      "sha256": "d5af2980aef045e3cee1693aecf7a3d9162fd23ea9867e4986943f8be233c1d2"
+    },
+    "BRDesfechoProcedimento": {
+      "path": "assets/terminologias-br/BRDesfechoProcedimento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRDesfechoProcedimento",
+      "concepts": 4,
+      "server_count": 4,
+      "sha256": "cc8c10aaa65a2e7dbd3ff94aa398f3d0427ee66b6f8b0c91aa61ace618253a65"
+    },
+    "BRDireitoTitularDados": {
+      "path": "assets/terminologias-br/BRDireitoTitularDados.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRDireitoTitularDados",
+      "concepts": 9,
+      "server_count": 9,
+      "sha256": "dee340fdf814465908e735ecd70834a4437dc6fbff37a843c233a5cd216bff60"
+    },
+    "BRDivisaoGeograficaBrasil": {
+      "path": "assets/terminologias-br/BRDivisaoGeograficaBrasil.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRDivisaoGeograficaBrasil",
+      "concepts": 32,
+      "server_count": 32,
+      "sha256": "89f8566f31902177c5ca49970571d290440ab0bfe80d8a6dbd636da45299bd06"
+    },
+    "BRDose": {
+      "path": "assets/terminologias-br/BRDose.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRDose",
+      "concepts": 82,
+      "server_count": 82,
+      "sha256": "5555bd43c71d3585d38b76bde5703003448dc716348a24d744d8bcee68270500"
+    },
+    "BRElegibilidadeImunobiologico": {
+      "path": "assets/terminologias-br/BRElegibilidadeImunobiologico.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRElegibilidadeImunobiologico",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "db5a06f31e0bf9b3f7c84a308b1ea0ad38dac51bd8634f315754ffd08d56929c"
+    },
+    "BREstadoCivil": {
+      "path": "assets/terminologias-br/BREstadoCivil.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BREstadoCivil",
+      "concepts": 6,
+      "server_count": 6,
+      "sha256": "ec624aabf64fa57cccc714ee7f8d55d2a3b0a27a3fd1a4b04b617db8e6592e9c"
+    },
+    "BREstrategiaVacinacao": {
+      "path": "assets/terminologias-br/BREstrategiaVacinacao.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BREstrategiaVacinacao",
+      "concepts": 13,
+      "server_count": 13,
+      "sha256": "57fef67161046a4eb6ee1c86e8eb3afc053a8b50d4db19e7a4303e46eda11820"
+    },
+    "BREtniaIndigena": {
+      "path": "assets/terminologias-br/BREtniaIndigena.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BREtniaIndigena",
+      "concepts": 398,
+      "server_count": 398,
+      "sha256": "8e979844ed1cae22872d081e6db6e97dec3e39cccfdcc7b2423f3d2a8069a9c8"
+    },
+    "BRExameHPVCEPHEID": {
+      "path": "assets/terminologias-br/BRExameHPVCEPHEID.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRExameHPVCEPHEID",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "b1dd93d93a5f50d3f177df83ee93e07ba5a0e3a6465bd98a6e5cc15080f28ad5"
+    },
+    "BRFabricantePNI": {
+      "path": "assets/terminologias-br/BRFabricantePNI.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRFabricantePNI",
+      "concepts": 96,
+      "server_count": 96,
+      "sha256": "e92c84b22c320570807d224221b987eed0b92924a11b9ff059f682e977e8c3f0"
+    },
+    "BRFinalidadeTratamentoDados": {
+      "path": "assets/terminologias-br/BRFinalidadeTratamentoDados.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRFinalidadeTratamentoDados",
+      "concepts": 6,
+      "server_count": 6,
+      "sha256": "959f229238d69f4df821d23057469abc735232aa44f76c94fdd0e88005b59408"
+    },
+    "BRFinanciamento": {
+      "path": "assets/terminologias-br/BRFinanciamento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRFinanciamento",
+      "concepts": 8,
+      "server_count": 8,
+      "sha256": "104206b4dc9232ec3800f9b3d4572dd44899eef64d6829c6728d9b000cbca761"
+    },
+    "BRFormaOrganizacaoTabelaSUS": {
+      "path": "assets/terminologias-br/BRFormaOrganizacaoTabelaSUS.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRFormaOrganizacaoTabelaSUS",
+      "concepts": 413,
+      "server_count": 413,
+      "sha256": "589258d5d8d94ffcc3f3532723a3da561e4f77f68b179b365ea2b42ea179ebff"
+    },
+    "BRFrequenciaUsoSubstancia": {
+      "path": "assets/terminologias-br/BRFrequenciaUsoSubstancia.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRFrequenciaUsoSubstancia",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "be322ffe6a82697fecb94f01f53e94c0b48f33b67c522a62048f411cffc14b08"
+    },
+    "BRGrupoAtendimento": {
+      "path": "assets/terminologias-br/BRGrupoAtendimento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRGrupoAtendimento",
+      "concepts": 109,
+      "server_count": 109,
+      "sha256": "266d6d4a4aee65eb2858c5143df2fe2bd897189ae5348414b5ee3fb6e0ff0ae2"
+    },
+    "BRHPVInterpretacao": {
+      "path": "assets/terminologias-br/BRHPVInterpretacao.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRHPVInterpretacao",
+      "concepts": 8,
+      "server_count": 8,
+      "sha256": "a550e22ed9eadfa0c9927f6484fdca14cb1e08fd7c0ec919c8f20636fc7bccbf"
+    },
+    "BRIBGE": {
+      "path": "assets/terminologias-br/BRIBGE.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRIBGE",
+      "concepts": 5567,
+      "server_count": 5567,
+      "sha256": "086af015468a4c0694e6dde93fd82f27addb94f4ba5062308f067615d5d80f98"
+    },
+    "BRIdentidadeGenero": {
+      "path": "assets/terminologias-br/BRIdentidadeGenero.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRIdentidadeGenero",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "fb329e0a29f01b94207852fc2508c69df96065632e7620231a3b257e14aa718b"
+    },
+    "BRImunobiologico": {
+      "path": "assets/terminologias-br/BRImunobiologico.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRImunobiologico",
+      "concepts": 118,
+      "server_count": 118,
+      "sha256": "8425ffa60fc0f5fa9e22f90d818885f1a2c95f4d0e1f6603c82e9272fbf63ed9"
+    },
+    "BRInstalacoesFisicas": {
+      "path": "assets/terminologias-br/BRInstalacoesFisicas.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRInstalacoesFisicas",
+      "concepts": 43,
+      "server_count": 43,
+      "sha256": "fce0a983a1a844de08adf5160147a37960b823f3ece3f466d37f895f07883418"
+    },
+    "BRJustificativaIndividuoNaoIdentificado": {
+      "path": "assets/terminologias-br/BRJustificativaIndividuoNaoIdentificado.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRJustificativaIndividuoNaoIdentificado",
+      "concepts": 6,
+      "server_count": 6,
+      "sha256": "4006cc21f6cb4d37f99f4cb79c9a60262c24eae8224a5c7a707dc0be31c230d9"
+    },
+    "BRLocalAfericao": {
+      "path": "assets/terminologias-br/BRLocalAfericao.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRLocalAfericao",
+      "concepts": 10,
+      "server_count": 10,
+      "sha256": "886b0a56633bca211c1948f2bc5d3b4d37defc99b291c95a15fae6753b63f7f0"
+    },
+    "BRLocalAplicacao": {
+      "path": "assets/terminologias-br/BRLocalAplicacao.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRLocalAplicacao",
+      "concepts": 24,
+      "server_count": 24,
+      "sha256": "414e781c42fa083721498fab7d411c0d859642d4e267ef9e853a2ff735f02958"
+    },
+    "BRLocalAtendimento": {
+      "path": "assets/terminologias-br/BRLocalAtendimento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRLocalAtendimento",
+      "concepts": 10,
+      "server_count": 10,
+      "sha256": "afa23668003f104c0328ba2ff5c427e7fd8a512f67ff2984e358d0b14b78af48"
+    },
+    "BRMedicamento": {
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRMedicamento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRMedicamento",
+      "concepts": 4253,
+      "server_count": 4253,
+      "sha256": "82c9fbf61dec39e99057b5457fab932912532cc36ed3826b7b87ae3957c6193b"
+    },
+    "BRModalidadeAssistencial": {
+      "path": "assets/terminologias-br/BRModalidadeAssistencial.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRModalidadeAssistencial",
+      "concepts": 9,
+      "server_count": 9,
+      "sha256": "9e7d216d7928efafbc90e2320264de6a4a1baeb3b4e60533ae43da7b154bd412"
+    },
+    "BRModalidadeFinanceira": {
+      "path": "assets/terminologias-br/BRModalidadeFinanceira.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRModalidadeFinanceira",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "9d8ec067e8f88aa73643da8525fb8eeb3fd29cc059144bc2ead538b877b5fe3c"
+    },
+    "BRModalidadeTelessaude": {
+      "path": "assets/terminologias-br/BRModalidadeTelessaude.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRModalidadeTelessaude",
+      "concepts": 8,
+      "server_count": 8,
+      "sha256": "97abcb4ef1fa7790ea5818cfd058998ad85d9891dc0e587a22682eb046926b5d"
+    },
+    "BRMotivoDesfecho": {
+      "path": "assets/terminologias-br/BRMotivoDesfecho.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRMotivoDesfecho",
+      "concepts": 10,
+      "server_count": 10,
+      "sha256": "c1569021c3c491dadad50d7444082dfea7f77430c59559b4fed87c7b86ade5cf"
+    },
+    "BRMotivoProcedimentoNaoRealizado": {
+      "path": "assets/terminologias-br/BRMotivoProcedimentoNaoRealizado.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRMotivoProcedimentoNaoRealizado",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "1d85ff591fc76ef6b50fcaa8665929f170709607d9c58110ecfde2e979036eb8"
+    },
+    "BRMotivoRealizacaoExame": {
+      "path": "assets/terminologias-br/BRMotivoRealizacaoExame.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRMotivoRealizacaoExame",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "7e9fc6f785888be45268cbfa5d917952f3cf55368495aed39861bbf900353a46"
+    },
+    "BRMotivoTeleconsultoria": {
+      "path": "assets/terminologias-br/BRMotivoTeleconsultoria.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRMotivoTeleconsultoria",
+      "concepts": 4,
+      "server_count": 4,
+      "sha256": "148265870ed5b1653f83b0c957015adf632ed2e713049c6bc8314b6572ece2d9"
+    },
+    "BRNacionalidade": {
+      "path": "assets/terminologias-br/BRNacionalidade.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRNacionalidade",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "9882521ca2af79325dfb100a46f0376ac15674be7cbbd4d9f0cd6580fc53a438"
+    },
+    "BRNomeExameGAL": {
+      "path": "assets/terminologias-br/BRNomeExameGAL.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRNomeExameGAL",
+      "concepts": 47,
+      "server_count": 47,
+      "sha256": "bca3cac0f050b4d07842e0da87a747e488a35785700e0d605808e63c2ddc53a1"
+    },
+    "BRNomeExameLOINC": {
+      "path": "assets/terminologias-br/BRNomeExameLOINC.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRNomeExameLOINC",
+      "concepts": 449,
+      "server_count": 449,
+      "sha256": "2c7ff1b258522d3648cba7506b9fb0980e40875b341cbbee8b4fbe51e19c45a2",
+      "rights": "LOINC: Regenstrief Institute"
+    },
+    "BRObmAMPP": {
+      "path": "assets/terminologias-br/BRObmAMPP.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmAMPP",
+      "concepts": 12179,
+      "server_count": 12179,
+      "sha256": "2ab8e7ffd36ccd3aa04566572bcf0d0f6f4688a18124d9179747aadb3994814c"
+    },
+    "BRObmANVISA": {
+      "path": "assets/terminologias-br/BRObmANVISA.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmANVISA",
+      "concepts": 11507,
+      "server_count": 11507,
+      "sha256": "dc9d9e2ae6df1bc97e2ff874dfaf4fab4de871dd818f85e8fbd6fdae8a4ed051"
+    },
+    "BRObmCATMAT": {
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRObmCATMAT.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmCATMAT",
+      "concepts": 2710,
+      "server_count": 2710,
+      "sha256": "57db9650c53998d24bde5dcfaaa76ebe41cf14ac1947dfa1b43b47e92bcf2201"
+    },
+    "BRObmEAN": {
+      "path": "assets/terminologias-br/BRObmEAN.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmEAN",
+      "concepts": 1284,
+      "server_count": 1284,
+      "sha256": "d26481c1f002b7b3372e701eccd2019a5840707b60ae67645a5a96e0db5ad66c"
+    },
+    "BRObmVMP": {
+      "path": "assets/terminologias-br/BRObmVMP.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmVMP",
+      "concepts": 4397,
+      "server_count": 4397,
+      "sha256": "36ba1f095afb40e05bbc8c4b3fa40cacf194eb9f65fa28e9971b6e7bc9779ab4"
+    },
+    "BRObmVtm": {
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRObmVtm.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmVTM",
+      "concepts": 1803,
+      "server_count": 1803,
+      "sha256": "8e1a049c83371962cc287c972205dd107213c2a11ef722ad404f55ceb27502dd"
+    },
+    "BROrgaoExpedidor": {
+      "path": "assets/terminologias-br/BROrgaoExpedidor.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BROrgaoExpedidor",
+      "concepts": 42,
+      "server_count": 42,
+      "sha256": "f8b4ed1a4863f68c5ceb769df531eb15b5d410cfba073f2c9781a563c7f06945"
+    },
+    "BROrtesesProtesesImplantaveis": {
+      "path": "assets/terminologias-br/BROrtesesProtesesImplantaveis.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BROrtesesProtesesImplantaveis",
+      "concepts": 285,
+      "server_count": 285,
+      "sha256": "0db5374e910fd0b7ac234c18e3fa5874bb6b3dcac6370c9338533d5cac76f2f8"
+    },
+    "BRPais": {
+      "path": "assets/terminologias-br/BRPais.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRPais",
+      "concepts": 345,
+      "server_count": 345,
+      "sha256": "9c6dc644675a0ac0c3a9f8d7fbc22b998247a70c4aa05a2123bbd5a54115d2c6"
+    },
+    "BRPapelProblemaDiagnostico": {
+      "path": "assets/terminologias-br/BRPapelProblemaDiagnostico.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRPapelProblemaDiagnostico",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "d4e31a3c0b287ab8f197c44a870e49d4a70c4aa31b5c589c27da378f646f440c"
+    },
+    "BRParentesco": {
+      "path": "assets/terminologias-br/BRParentesco.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRParentesco",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "da13d8895365965303cda883abb9045f6cc7f3c8b9b6db146ef749cb36eb2c88"
+    },
+    "BRPopulacaoTradicional": {
+      "path": "assets/terminologias-br/BRPopulacaoTradicional.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRPopulacaoTradicional",
+      "concepts": 28,
+      "server_count": 28,
+      "sha256": "a6b9a4ce3f035577e84f9c04f157f0b75b3dfdbcb9e942f53a14c0233a53df86"
+    },
+    "BRPosicaoIndividuo": {
+      "path": "assets/terminologias-br/BRPosicaoIndividuo.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRPosicaoIndividuo",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "e55e909cad9680e844e3dfd67381838c4836d66e35a55d7935868b6bf428e12a"
+    },
+    "BRPovoItinerante": {
+      "path": "assets/terminologias-br/BRPovoItinerante.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRPovoItinerante",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "a41edc3ce8ba75cab4053e2d3e9d1aeb352320656721a7f4b05a7df89d660747"
+    },
+    "BRPresenteAusente": {
+      "path": "assets/terminologias-br/BRPresenteAusente.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRPresenteAusente",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "04ae1ac1b822e2a45c31e698409673e28a783d06cb05ca3c94b402a6d08f27b4"
+    },
+    "BRProcedencia": {
+      "path": "assets/terminologias-br/BRProcedencia.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRProcedencia",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "643df73e1e23473d8289f4ed3f47e6bdfeb866385bbdc9f6fb1e85558a8510d5"
+    },
+    "BRProgramaSaude": {
+      "path": "assets/terminologias-br/BRProgramaSaude.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRProgramaSaude",
+      "concepts": 76,
+      "server_count": 76,
+      "sha256": "99890d50b07e3377d4229a9c14961e44c9c2329e6bd88a5d37dea98e36bd54bb"
+    },
+    "BRRacaCor": {
+      "path": "assets/terminologias-br/BRRacaCor.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRRacaCor",
+      "concepts": 6,
+      "server_count": 6,
+      "sha256": "2597c356a5fa43c038da6323c6937dbd1abf9881a85d1738112b0153310d10bb"
+    },
+    "BRRegistroOrigem": {
+      "path": "assets/terminologias-br/BRRegistroOrigem.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRRegistroOrigem",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "5682ebd95519b21cce789eb01f4d5bb8eaf844343c6795aecc4b9c4dca88a3a7"
+    },
+    "BRResponsabilidadeParticipante": {
+      "path": "assets/terminologias-br/BRResponsabilidadeParticipante.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRResponsabilidadeParticipante",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "9ed1cbe545fc6f5d530f75f8039f8ea84def39a1ec839c7634ac99300a6948da"
+    },
+    "BRResultadoQualitativoExame": {
+      "path": "assets/terminologias-br/BRResultadoQualitativoExame.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRResultadoQualitativoExame",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "8e90324afb98d44688005e410905b1a14be9f0322de1b875b57ae04985961232"
+    },
+    "BRServicoEspecializado": {
+      "path": "assets/terminologias-br/BRServicoEspecializado.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRServicoEspecializado",
+      "concepts": 71,
+      "server_count": 71,
+      "sha256": "b1e42c08afdba7180df1fbecb670afa051114ae64ac69136b29c3c662dc424f4"
+    },
+    "BRStatusAgendamentoRegulacaoAssistencial": {
+      "path": "assets/terminologias-br/BRStatusAgendamentoRegulacaoAssistencial.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRStatusAgendamentoRegulacaoAssistencial",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "e068dd52bd6bda449d8882a062a4a811f20a21f5586425e40e0d92eaac27f61d"
+    },
+    "BRStatusRegulacaoAssistencial": {
+      "path": "assets/terminologias-br/BRStatusRegulacaoAssistencial.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRStatusRegulacaoAssistencial",
+      "concepts": 7,
+      "server_count": 7,
+      "sha256": "6055bc3329d24a1e6f1dce218bd9b6bb6c39e2d17baaeef6327bef122725fb9c"
+    },
+    "BRSubGrupoTabelaSUS": {
+      "path": "assets/terminologias-br/BRSubGrupoTabelaSUS.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRSubGrupoTabelaSUS",
+      "concepts": 67,
+      "server_count": 67,
+      "sha256": "987d8e55c447456b5bdbbf7229c411654a78eef958709b7403f303988648e231"
+    },
+    "BRTabelaSUS": {
+      "path": "assets/terminologias-br/BRTabelaSUS.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTabelaSUS",
+      "concepts": 5074,
+      "server_count": 5074,
+      "sha256": "cf014755b51e90dace0dd2ff88c50073e369fcc9ae8cf66abf679f2f9cac0756"
+    },
+    "BRTerminologiaPatogeno": {
+      "path": "assets/terminologias-br/BRTerminologiaPatogeno.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTerminologiaPatogeno",
+      "concepts": 15,
+      "server_count": 15,
+      "sha256": "bb74a367402fb66c2fba7d18913b801888fce67024c8f9f5f2f23b6a641be358"
+    },
+    "BRTerminologiaSuspeitaDiagnostica": {
+      "path": "assets/terminologias-br/BRTerminologiaSuspeitaDiagnostica.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTerminologiaSuspeitaDiagnostica",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "da2be90eebbbae602c70547e54e5bf97a68bd0920fa5f32c8d50be3a7903000d"
+    },
+    "BRTipoAleitamentoMaterno": {
+      "path": "assets/terminologias-br/BRTipoAleitamentoMaterno.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoAleitamentoMaterno",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "4dab4dd5d2d926f3d2ea64797649fcd7d58ed8440c137c2f5e260be28a6997e7"
+    },
+    "BRTipoAmostraGAL": {
+      "path": "assets/terminologias-br/BRTipoAmostraGAL.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoAmostraGAL",
+      "concepts": 51,
+      "server_count": 51,
+      "sha256": "d7e0201396be1f627f8bf643d84906eaac8314d856eb8b891b37b1aada69c2cf"
+    },
+    "BRTipoDadoPessoalLGPD": {
+      "path": "assets/terminologias-br/BRTipoDadoPessoalLGPD.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoDadoPessoalLGPD",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "b69198ae17ec4d181f9c1984200ec8f434c910ea0713cc2054482e47ee7a970c"
+    },
+    "BRTipoDeficiencia": {
+      "path": "assets/terminologias-br/BRTipoDeficiencia.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoDeficiencia",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "f2412606889d8c87883e5a1a923804a3a88b3406ed1e34609e05d46d5941b38d"
+    },
+    "BRTipoDispensacaoRealizada": {
+      "path": "assets/terminologias-br/BRTipoDispensacaoRealizada.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoDispensacaoRealizada",
+      "concepts": 4,
+      "server_count": 4,
+      "sha256": "51afec9dd23c8a75a8c24f199928a0aa7692b19f1a0c087cf4250d5c0c2d4a68"
+    },
+    "BRTipoDocumento": {
+      "path": "assets/terminologias-br/BRTipoDocumento.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoDocumento",
+      "concepts": 12,
+      "server_count": 12,
+      "sha256": "aeb740abf5b78ac475b28182f65c126d8b0ef0c741da3bf1346c013e617a0d60"
+    },
+    "BRTipoEstabelecimentoSaude": {
+      "path": "assets/terminologias-br/BRTipoEstabelecimentoSaude.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoEstabelecimentoSaude",
+      "concepts": 39,
+      "server_count": 39,
+      "sha256": "7830ded422361fc17c346a202c02436a3c707ed99af2b6b17dad7e66399d3cf1"
+    },
+    "BRTipoIdentificador": {
+      "path": "assets/terminologias-br/BRTipoIdentificador.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoIdentificador",
+      "concepts": 29,
+      "server_count": 29,
+      "sha256": "11e4528ee831204e5101fbb47cefcf71b30ff3850caee2fb879b3fe8077af270"
+    },
+    "BRTipoLogradouro": {
+      "path": "assets/terminologias-br/BRTipoLogradouro.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoLogradouro",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "445ac90333b5a1ec2d8573797ad6922531cefaae5f5a4ad1c77d553c57d2d9aa"
+    },
+    "BRTipoObservacao": {
+      "path": "assets/terminologias-br/BRTipoObservacao.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoObservacao",
+      "concepts": 9,
+      "server_count": 9,
+      "sha256": "011b509d73847d0095bf0b7a62cc303f2de266db70bd9e7aec2748fec445473a"
+    },
+    "BRTipoParticipante": {
+      "path": "assets/terminologias-br/BRTipoParticipante.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoParticipante",
+      "concepts": 4,
+      "server_count": 4,
+      "sha256": "377b31e4964b249f6e92555a74e2064213033b68bf316c5e7060fbbf4852834c"
+    },
+    "BRTipoResultadoAVIDEZ": {
+      "path": "assets/terminologias-br/BRTipoResultadoAVIDEZ.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoAVIDEZ",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "60eaed3c162fe60d33165bd5a545bd8effff916c977f52ff752506448719eb70"
+    },
+    "BRTipoResultadoDTNT": {
+      "path": "assets/terminologias-br/BRTipoResultadoDTNT.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoDTNT",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "c1f459be5f66ea7ae53b8455d235ae3f8a4ada8cf6cd704ad9b2634f7b6b2728"
+    },
+    "BRTipoResultadoHISPT": {
+      "path": "assets/terminologias-br/BRTipoResultadoHISPT.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoHISPT",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "f83f73de4165dfc97a83340d2dfa965c26fb7dc638059fb207d0afcc5a96c7f7"
+    },
+    "BRTipoResultadoPRAU": {
+      "path": "assets/terminologias-br/BRTipoResultadoPRAU.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoPRAU",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "1c258b1abb5630ad81ad45b599476231081ae43e29e3b33e0258bfaaab834eb9"
+    },
+    "BRTipoResultadoPSNG": {
+      "path": "assets/terminologias-br/BRTipoResultadoPSNG.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoPSNG",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "9cfa54a896e97fdb23c2b3da0c25b529939d02854177e184b63e554897d6462a"
+    },
+    "BRTipoResultadoRGNR": {
+      "path": "assets/terminologias-br/BRTipoResultadoRGNR.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoRGNR",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "db3fa2c06f4b4a134f82df2912c36eae3439a5f311ef4907096d4bfe651eb3c5"
+    },
+    "BRTipoResultadoRSBAC": {
+      "path": "assets/terminologias-br/BRTipoResultadoRSBAC.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoRSBAC",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "f523f90d94497d4e4543f887f67b28a84c3c28a456f46cc55fd0397805986978"
+    },
+    "BRTipoResultadoRSCUL": {
+      "path": "assets/terminologias-br/BRTipoResultadoRSCUL.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoResultadoRSCUL",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "d0fa7c080a56759aa010672a75ac785578566cffe743ee8ce13dd4265abb8bde"
+    },
+    "BRTipoSubstanciaUso": {
+      "path": "assets/terminologias-br/BRTipoSubstanciaUso.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoSubstanciaUso",
+      "concepts": 10,
+      "server_count": 10,
+      "sha256": "e1180bce14912b13c247b89ecd38dbecb88a130c226ddc9469b137dc26266084"
+    },
+    "BRTipoTeleconsultoria": {
+      "path": "assets/terminologias-br/BRTipoTeleconsultoria.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTipoTeleconsultoria",
+      "concepts": 2,
+      "server_count": 2,
+      "sha256": "74877b709b4ceb08d71d52cb721c07a71a11b73d3b0623509242ff83e4d08b37"
+    },
+    "BRTurno": {
+      "path": "assets/terminologias-br/BRTurno.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRTurno",
+      "concepts": 3,
+      "server_count": 3,
+      "sha256": "086bf8eefb75a81bddd2877aedec6c78355d0d8161a721481ca81668de31a6ef"
+    },
+    "BRUnidadeMedida": {
+      "path": "assets/terminologias-br/BRUnidadeMedida.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRUnidadeMedida",
+      "concepts": 76,
+      "server_count": 76,
+      "sha256": "3d391ff378a44ff006436848de8a3633e641f9b0548422ababda7e04d62e4fd3"
+    },
+    "BRUnidadeTempo": {
+      "path": "assets/terminologias-br/BRUnidadeTempo.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRUnidadeTempo",
+      "concepts": 6,
+      "server_count": 6,
+      "sha256": "d9b69d52e766d6c098e78ea58339343938cb394aa0e7dbbea54d0642d9c2b517"
+    },
+    "BRViaAdministracao": {
+      "path": "assets/terminologias-br/BRViaAdministracao.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRViaAdministracao",
+      "concepts": 70,
+      "server_count": 70,
+      "sha256": "d3a00e6347fc6fd8836a92121b102a5a40ced4115b511468117c8a2971fc0912"
+    },
+    "BRcondicao_amostra": {
+      "path": "assets/terminologias-br/BRcondicao_amostra.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRcondicao-amostra",
+      "concepts": 13,
+      "server_count": 13,
+      "sha256": "ece0fbcc839a4af31dcad91a1134276080c04c844cd79c6cedc135d83592a09a"
+    },
+    "TipoConvenio": {
+      "path": "assets/terminologias-br/TipoConvenio.tsv",
+      "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/TipoConvenio",
+      "concepts": 5,
+      "server_count": 5,
+      "sha256": "6d5d88700df698e35f0267986d73f8d5f981b35edac4ee92dc843384ffc09f96"
+    }
+  }
+}

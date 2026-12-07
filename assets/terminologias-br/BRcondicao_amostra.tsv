@@ -1,0 +1,14 @@
+code	display	retired	other_names	extras
+CIN	Coleta inadequada da amostra	0		
+FPC	Amostra fora do prazo de coleta	0		
+ILE	Amostra com identificação ilegível	0		
+IMP	Amostra imprópria para análise solicitada.	0		
+INA	Amostra com identificação inadequada	0		
+INC	Cadastro incorreto da amostra	0		
+INS	Amostra insuficiente	0		
+LIP	Amostra lipêmica	0		
+NCI	Amostra não correpondente à identificada	0		
+QUE	Recipiente quebrado	0		
+SID	Amostra sem identificação	0		
+TEC	Incidente técnico	0		
+VAZ	Amostra vazada	0		

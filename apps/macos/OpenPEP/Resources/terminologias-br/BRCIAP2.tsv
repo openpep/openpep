@@ -1,0 +1,687 @@
+code	display	retired	other_names	extras
+A01	Dor generalizada /múltipla	0		
+A02	Arrepios/ calafrios	0		
+A03	Febre	0		
+A04	Debilidade/cansaço geral/fadiga	0		
+A05	Sentir-se doente	0		
+A06	Desmaio/síncope	0		
+A07	Coma	0		
+A08	Inchaço	0		
+A09	Problemas de sudorese	0		
+A10	Sangramento/Hemorragia NE	0		
+A11	Dores torácicas NE	0		
+A13	Receio/Medo do tratamento	0		
+A16	Criança irritável	0		
+A18	Preocupação com aparência	0		
+A20	Pedido/discussão eutanásia	0		
+A21	Fator de risco de malignidade	0		
+A23	Fator de risco NE	0		
+A25	Medo de morrer/medo da morte	0		
+A26	Medo de câncer NE	0		
+A27	Medo de outra doença NE	0		
+A28	Limitação funcional/incapacidade NE	0		
+A29	Outros sinais/sintomas gerais	0		
+A70	Tuberculose	0		
+A71	Sarampo	0		
+A72	Varicela	0		
+A73	Malária	0		
+A74	Rubéola	0		
+A75	Mononucleose infecciosa	0		
+A76	Outro exantema viral	0		
+A77	Dengue e outras doenças virais NE	0		
+A78	Hanseníase e outras doenças infecciosas NE	0		
+A79	Carcinomatose (localização primária desconhecida)	0		
+A80	Lesão traumática/acidente NE	0		
+A81	Politraumatismos/ferimentos múltiplos	0		
+A82	Efeito secundário de lesão traumática	0		
+A84	Intoxicação por medicamento	0		
+A85	Efeito adverso de fármaco dose correta	0		
+A86	Efeito tóxico de substância não medicinal	0		
+A87	Complicações de tratamento médico	0		
+A88	Efeito adverso de fator físico	0		
+A89	Efeito da prótese	0		
+A90	Malformação congênita NE/múltiplas	0		
+A91	Investigação com resultado anormal NE	0		
+A92	Alergia/reação alérgica NE	0		
+A93	Recém nascido prematuro	0	Premature newborn	
+A94	Morbidade perinatal, outra	0		
+A95	Mortalidade perinatal	0		
+A96	Morte	0		
+A97	Sem doença	0		
+A98	Medicina preventiva/manutenção da saúde	0	Health maint/preventive medicine	
+A99	Outras doenças gerais NE	0	Disease/condition unspec nature	
+B02	Gânglio linfático aumentado/doloroso	0		
+B04	Sinais/sintomas sangue	0		
+B25	Medo de VIH/ HIV/SIDA/ AIDS	0		
+B26	Medo de câncer no sangue/linfático	0		
+B27	Medo de outras doenças do sangue /vasos linfáticos	0		
+B28	Limitação funcional/incapacidade	0		
+B29	Outros sinais/ sintomas do sangue/ sistema linfático/ baço NE	0		
+B70	Linfadenite aguda	0		
+B71	Linfadenite crónica NE	0		
+B72	Doença de Hodgkin/linfomas	0		
+B73	Leucemia	0		
+B74	Outra neoplasia maligna no sangue	0		
+B75	Neoplasia benigna NE	0		
+B76	Rotura traumática do baço	0		
+B77	Outras lesões traumáticas do sangue/linfa/baço	0		
+B78	Anemia hemolítica hereditária	0		
+B79	Outra malformação congênita do sangue/linfática	0		
+B80	Anemia por deficiência de ferro	0		
+B81	Anemia perniciosa/deficiência de folatos	0		
+B82	Outras anemias NE	0		
+B83	Púrpura/defeitos de coagulação	0		
+B84	Glóbulos brancos anormais	0		
+B87	Esplenomegalia	0		
+B90	Infecção por VIH/ HIV/SIDA/ AIDS	0		
+B99	Outra doença do sangue/linfáticos/baço	0		
+D01	Dor abdominal generalizada/cólicas	0		
+D02	Dores abdominais, epigástricas	0		
+D03	Azia/ Queimação	0		
+D04	Dor anal/retal	0		
+D05	Irritação perianal	0		
+D06	Outras dores abdominais localizadas	0		
+D07	Dispepsia/indigestão	0		
+D08	Flatulência /gases/eructações	0		
+D09	Náusea	0		
+D10	Vomito	0		
+D11	Diarreia	0		
+D12	Obstipação	0		
+D13	Icterícia	0		
+D14	Hematêmese/vómito sangue	0		
+D15	Melena	0		
+D16	Hemorragia retal	0		
+D17	Incontinência fecal	0		
+D18	Alterações nas fezes/mov. intestinais	0		
+D19	Sinais/sintomas dos dentes/gengivas	0		
+D20	Sinais/sintomas da boca/língua/lábios	0		
+D21	Problemas de deglutição	0		
+D23	Hepatomegalia	0		
+D24	Massa abdominal NE	0		
+D25	Distensão abdominal	0		
+D26	Medo de câncer no aparelho digestivo	0		
+D27	Medo de outras doenças aparelho digestivo	0		
+D28	Limitação funcional/incapacidade	0		
+D29	Outros sinais/sintomas digestivos	0		
+D70	Infecção gastrointestinal	0		
+D71	Caxumba/parotidite epidêmica	0		
+D72	Hepatite viral	0		
+D73	Gastroenterite, presumível infecção	0		
+D74	Neoplasia maligna do estômago	0		
+D75	Neoplasia maligna do cólon/reto	0		
+D76	Neoplasia maligna do pâncreas	0		
+D77	Neoplasia maligna do aparelho digestivo NE	0		
+D78	Neoplasia benigna do aparelho digestivo/incerta	0		
+D79	Corpo estranho no aparelho digestivo	0		
+D80	Outras lesões traumáticas	0		
+D81	Malformações congênitas do aparelho digestivo	0		
+D82	Doença dos dentes/gengivas	0		
+D83	Doença da boca/língua/lábios	0		
+D84	Doença do esôfago	0		
+D85	Úlcera do duodeno	0		
+D86	Úlcera péptica, outra	0		
+D87	Alterações funcionais estômago	0		
+D88	Apendicite	0		
+D89	Hérnia inguinal	0		
+D90	Hérnia de hiato /diafragmática	0		
+D91	Hérnia abdominal, outras	0		
+D92	Doença diverticular intestinal	0		
+D93	Síndrome do cólon irritável	0		
+D94	Enterite crónica/colite ulcerosa	0		
+D95	Fissura anal / abcesso perianal	0		
+D96	Lombrigas /outros parasitas	0		
+D97	Doenças do fígado /NE	0		
+D98	Colecistite, colelitiase	0		
+D99	Outra doença do aparelho digestivo	0		
+F01	Dor no olho	0		
+F02	Olho vermelho	0		
+F03	Secreção ocular	0		
+F04	Moscas volantes/pontos luminosos/escotomas/ manchas	0		
+F05	Outras perturbações visuais	0		
+F13	Sensações oculares anormais	0		
+F14	Movimentos oculares anormais	0		
+F15	Aparência anormal nos olhos	0		
+F16	Sinais/sintomas das pálpebras	0		
+F17	Sinais/sintomas relacionados a óculos	0		
+F18	Sinais/sintomas relacionados a lentes de contato	0		
+F27	Medo de doença ocular	0		
+F28	Limitação funcional/incapacidade	0		
+F29	Outros sinais/sintomas oculares	0		
+F70	Conjuntivite infecciosa	0		
+F71	Conjuntivite alérgica	0		
+F72	Blefarite/hordéolo/calázio	0		
+F73	Outras infecções/inflamações oculares	0		
+F74	Neoplasia do olho/anexos	0		
+F75	Contusão/hemorragia ocular	0		
+F76	Corpo estranho ocular	0		
+F79	Outras lesões traumáticas oculares	0		
+F80	Obstrução canal lacrimal da criança	0		
+F81	Outras malformações congênitas do olho	0		
+F82	Descolamento da retina	0		
+F83	Retinopatia	0		
+F84	Degeneração macular	0		
+F85	Ulcera da córnea	0		
+F86	Tracoma	0		
+F91	Erro de refração	0		
+F92	Catarata	0		
+F93	Glaucoma	0		
+F94	Cegueira	0		
+F95	Estrabismo	0		
+F99	Outra doenças oculares/anexos	0		
+H01	Dor de ouvidos	0		
+H02	Problemas de audição	0		
+H03	Acufeno, zumbidos, ruído, assobios	0		
+H04	Secreção no ouvido	0		
+H05	Hemorragia no ouvido	0		
+H13	Sensação de ouvido tapado	0		
+H15	Preocupação com a aparência das orelhas	0		
+H27	Medo de doença do ouvido	0		
+H28	Limitação funcional/incapacidade	0		
+H29	Outros sinais/sintomas ouvido	0		
+H70	Otite externa	0		
+H71	Otite media aguda/miringite	0		
+H72	Otite média serosa	0		
+H73	Infecção da Trompa de Eustáquio	0		
+H74	Otite media crónica	0		
+H75	Neoplasia do ouvido	0		
+H76	Corpo estranho do ouvido	0		
+H77	Perfuração do tímpano	0		
+H78	Traumatismo superficial do ouvido	0		
+H79	Outros traumatismos do ouvido	0		
+H80	Malformações congênitas do ouvido	0		
+H81	Cerúmen no ouvido em excesso	0		
+H82	Síndrome vertiginosa	0		
+H83	Otoesclerose	0		
+H84	Presbiacusia	0		
+H85	Lesão acústica	0		
+H86	Surdez	0		
+H99	Outra doença do ouvido/mastóide	0		
+K01	Dor atribuída ao coração	0		
+K02	Sensação de pressão/aperto atribuída ao coração	0		
+K03	Dores atribuídas ao aparelho circulatório NE	0		
+K04	Palpitações/percepção dos batimentos cardíacos	0		
+K05	Outras irregularidades dos batimentos cardíacos	0		
+K06	Veias proeminentes	0		
+K07	Tornozelos inchados/edema	0		
+K22	Fator de risco para doença cardiovascular	0		
+K24	Medo de doença cardíaca	0		
+K25	Medo de hipertensão	0		
+K27	Medo de outra doença cardiovascular	0		
+K28	Limitação funcional/incapacidade	0		
+K29	Outros sinais/sintomas cardiovasculares	0		
+K70	Doença infecciosa do aparelho circulatório	0		
+K71	Febre reumática/cardiopatia	0		
+K72	Neoplasia do aparelho circulatório	0		
+K73	Malformações congênitas do aparelho circulatório	0		
+K74	Doença cardíaca isquémica com angina	0		
+K75	Infarto ou Enfarte agudo miocárdio	0		
+K76	Doença cardíaca isquémica sem angina	0		
+K77	Insuficiência cardíaca	0		
+K78	Fibrilação/flutter auricular/ atrial	0		
+K79	Taquicardia Paroxística	0		
+K80	Arritmia cardíaca NE	0		
+K81	Sopro cardíaco/arterial NE	0		
+K82	Doença cardiopulmonar	0		
+K83	Doença valvular cardíaca NE	0		
+K84	Outras doenças cardíacas	0		
+K85	Pressão arterial elevada	0		
+K86	Hipertensão sem complicações	0	Hypertension uncomplicated	
+K87	Hipertensão com complicações	0		
+K88	Hipotensão postural	0		
+K89	Isquêmia/ acidente cerebral transitória(o)	0		
+K90	Trombose/acidente vascular cerebral	0		
+K91	Doença vascular cerebral	0		
+K92	Aterosclerose/doença vascular periférica	0		
+K93	Embolia pulmonar	0		
+K94	Flebite/tromboflebite	0		
+K95	Veias varicosas da perna	0		
+K96	Hemorróidas	0		
+K99	Outras doenças do aparelho circulatório	0		
+L01	Sinais/sintomas do pescoço	0		
+L02	Sinais/sintomas da região dorsal	0		
+L03	Sinais/sintomas da região lombar	0		
+L04	Sinais/sintomas do tórax	0		
+L05	Sinais/sintomas da axila	0		
+L07	Sinais/sintomas da mandíbula	0		
+L08	Sinais/sintomas dos ombros	0		
+L09	Sinais/sintomas dos braços	0		
+L10	Sinais/sintomas dos cotovelos	0		
+L11	Sinais/sintomas dos punhos	0		
+L12	Sinais/sintomas das mãos e dedos	0		
+L13	Sinais/sintomas do quadril	0		
+L14	Sinais/sintomas da coxa/perna	0		
+L15	Sinais/sintomas do joelho	0		
+L16	Sinais/sintomas do tornozelo	0		
+L17	Sinais/sintomas do pé/dedos pé	0		
+L18	Dores musculares	0		
+L19	Sinais/sintomas musculares NE	0		
+L20	Sinais/sintomas das articulações NE	0		
+L26	Medo de câncer no aparelho músculo-esquelético	0		
+L27	Medo de doença no aparelho músculo-esquelético, outro	0		
+L28	Limitação funcional/incapacidade	0		
+L29	Outros sinais/sintomas do aparelho músculo-esquelético	0		
+L70	Infecções do aparelho músculo-esquelético	0		
+L71	Neoplasia maligna do aparelho músculo-esquelético	0		
+L72	Fratura: rádio/cúbito	0		
+L73	Fratura: tíbia/perônio/ fíbula	0		
+L74	Fratura: osso da mão/pé	0		
+L75	Fratura: fémur	0		
+L76	Outras fraturas	0		
+L77	Entorses e distensões do tornozelo	0		
+L78	Entorses e distensões do joelho	0		
+L79	Entorses e distensões das articulações NE	0		
+L80	Luxação/subluxação	0		
+L81	Traumatismos do aparelho musculoesquelético NE	0		
+L82	Malformações congênitas do aparelho músculo-esquelético	0		
+L83	Doenças ou síndromes da coluna cervical	0		
+L84	Doenças ou síndromes da coluna sem irradiação de dor	0		
+L85	Deformação adquirida da coluna	0		
+L86	Síndrome vertebral com irradiação dor	0		
+L87	Bursite/tendinite/sinovite NE	0		
+L88	Artrite reumatóide/seropositiva	0		
+L89	Osteoartrose do quadril	0		
+L90	Osteoartrose do joelho	0		
+L91	Outras osteoartroses	0		
+L92	Síndrome do ombro doloroso	0		
+L93	Cotovelo de tenista	0		
+L94	Osteocondrose	0		
+L95	Osteoporose	0		
+L96	Lesão interna aguda do joelho	0		
+L97	Neoplasia benigna/incertas	0		
+L98	Malformação adquirida de um membro	0		
+L99	Outra doença do aparelho músculo-esquelético	0		
+N01	Cefaléia	0		
+N03	Dores da face	0		
+N04	Síndrome das pernas inquietas	0		
+N05	Formigamento/ parestesia nos dedos das mãos/pés	0		
+N06	Outras alterações da sensibilidade	0		
+N07	Convulsões/ataques	0		
+N08	Movimentos involuntários anormais	0		
+N16	Alterações do olfato/gosto	0		
+N17	Vertigens/tonturas	0		
+N18	Paralisia/fraqueza	0		
+N19	Perturbações da fala	0		
+N26	Medo de câncer do sistema neurológico	0		
+N27	Medo de outras doenças neurológicas	0		
+N28	Limitação funcional/incapacidade	0		
+N29	Sinais/sintomas do sistema neurológico, outros	0		
+N70	Poliomielite	0		
+N71	Meningite/encefalite	0		
+N72	Tétano	0		
+N73	Outra infecção neurológica	0		
+N74	Neoplasia maligna do sistema neurológico	0		
+N75	Neoplasia benigna do sistema neurológico	0		
+N76	Neoplasia do sistema neurológico de natureza incerta	0		
+N79	Concussão	0		
+N80	Outras lesões cranianas	0		
+N81	Outra lesão do sistema neurológico	0		
+N85	Malformações congênitas	0		
+N86	Esclerose múltipla	0		
+N87	Parkinsonismo	0		
+N88	Epilepsia	0		
+N89	Enxaqueca	0		
+N90	Cefaléia de cluster	0		
+N91	Paralisia facial/paralisia de Bell	0		
+N92	Nevralgia do trigémio	0		
+N93	Síndrome do túnel do carpo/ Síndrome do canal cárpico	0		
+N94	Neurite/ Nevrite/neuropatia periférica	0		
+N95	Cefaléia tensional	0		
+N99	Outras doenças do sistema neurológico	0		
+P01	Sensação de ansiedade/nervosismo/tensão	0		
+P02	Reação aguda ao estresse	0		
+P03	Tristeza/ Sensação de depressão	0		
+P04	Sentir/comportar-se de forma irritável/zangada	0		
+P05	Sensação/comportamento senil	0		
+P06	Perturbação do sono	0		
+P07	Diminuição do desejo sexual	0		
+P08	Diminuição da satisfação sexual	0		
+P09	Preocupação com a preferência sexual	0		
+P10	Gaguejar/balbuciar/tiques	0		
+P11	Problemas de alimentação da criança	0		
+P12	Molhar a cama/enurese	0		
+P13	Encoprese/outros problemas de incontinência fecal	0		
+P15	Abuso crônico de álcool	0		
+P16	Abuso agudo de álcool	0		
+P17	Abuso do tabaco	0		
+P18	Abuso de medicação	0		
+P19	Abuso de drogas	0		
+P20	Alterações da memória	0		
+P22	Sinais/sintomas relacionados ao comportamento da criança	0		
+P23	Sinais/sintomas relacionados ao comportamento do adolescente	0		
+P24	Dificuldades especificas de aprendizagem	0		
+P25	Problemas da fase de vida de adulto	0		
+P27	Medo de perturbações mentais	0		
+P28	Limitação funcional/incapacidade	0		
+P29	Sinais/sintomas psicológicos, outros	0		
+P70	Demência	0		
+P71	Outras psicoses orgânicas NE	0		
+P72	Esquizofrenia	0		
+P73	Psicose afetiva	0		
+P74	Distúrbio ansioso/estado de ansiedade	0		
+P75	Somatização	0		
+P76	Perturbações depressivas	0		
+P77	Suicídio/tentativa de suicídio	0		
+P78	Neurastenia	0		
+P79	Fobia/perturbação compulsiva	0		
+P80	Perturbações de personalidade	0		
+P81	Perturbação hipercinética	0		
+P82	Estresse pós traumático	0		
+P85	Retardo/ Atraso mental	0		
+P86	Anorexia nervosa, bulimia	0		
+P98	Outras psicoses NE	0		
+P99	Outras perturbações psicológicas	0		
+R01	Dor atribuída ao aparelho respiratório	0		
+R02	Dificuldade respiratória, dispneia	0		
+R03	Respiração ruidosa	0		
+R04	Outros problemas respiratórios	0		
+R05	Tosse	0		
+R06	Hemorragia nasal/epistaxe	0		
+R07	Espirro/congestão nasal	0		
+R08	Outros sinais/sintomas nasais	0		
+R09	Sinais/sintomas dos seios paranasais	0		
+R21	Sinais/sintomas da garganta	0		
+R23	Sinais/sintomas da voz	0		
+R24	Hemoptise	0		
+R25	Expectoração/mucosidade anormal	0		
+R26	Medo de câncer do aparelho respiratório	0		
+R27	Medo de outras doenças respiratórias	0		
+R28	Limitação funcional/incapacidade	0		
+R29	Sinais/sintomas do aparelho respiratório, outros	0		
+R71	Tosse convulsa/ pertussis	0		
+R72	Infecção estreptocócica da orofaringe	0		
+R73	Abcesso/furúnculo no nariz	0		
+R74	Infecção aguda do aparelho respiratório superior (IVAS)	0		
+R75	Sinusite crónica/aguda	0		
+R76	Amigdalite aguda	0		
+R77	Laringite/traqueíte aguda	0		
+R78	Bronquite/bronquiolite aguda	0		
+R79	Bronquite crônica	0		
+R80	Gripe	0		
+R81	Pneumonia	0		
+R82	Pleurite/derrame pleural	0		
+R83	Outra infecção respiratória	0		
+R84	Neoplasia maligna dos brônquios/pulmão	0		
+R85	Outra neoplasia respiratória maligna	0		
+R86	Neoplasia benigna respiratória	0		
+R87	Corpo estranho nariz/laringe/brônquios	0		
+R88	Outra lesão respiratória	0		
+R89	Malformação congénita do aparelho respiratório	0		
+R90	Hipertrofia das amígdalas/adenóides	0		
+R92	Neoplasia respiratória NE	0		
+R95	Doença pulmonar obstrutiva crónica	0		
+R96	Asma	0		
+R97	Rinite alérgica	0		
+R98	Síndrome de hiperventilação	0		
+R99	Outras doenças respiratórias	0		
+S01	Dor/sensibilidade dolorosa da pele	0		
+S02	Prurido	0		
+S03	Verrugas	0		
+S04	Tumor/inchaço localizado	0		
+S05	Tumores/inchaços generalizados	0		
+S06	Erupção cutânea localizada	0		
+S07	Erupção cutânea generalizada	0		
+S08	Alterações da cor da pele	0		
+S09	Infecção dos dedos das mãos/pés	0		
+S10	Furúnculo/carbúnculo	0		
+S11	Infecção pós-traumática da pele	0		
+S12	Picada ou mordedura de inseto	0		
+S13	Mordedura animal/humana	0		
+S14	Queimadura/escaldão	0		
+S15	Corpo estranho na pele	0		
+S16	Traumatismo/contusão	0		
+S17	Abrasão/arranhão/bolhas	0		
+S18	Laceração/corte	0		
+S19	Outra lesão cutânea	0		
+S20	Calos/calosidades	0		
+S21	Sinais/sintomas da textura da pele	0		
+S22	Sinais/sintomas das unhas	0		
+S23	Queda de cabelo/calvície	0		
+S24	Sinais/sintomas do cabelo/couro cabeludo	0		
+S26	Medo de câncer de pele	0		
+S27	Medo de outra doença da pele	0		
+S28	Limitação funcional/incapacidade	0		
+S29	Sinais/sintomas da pele, outros	0		
+S70	Herpes zoster	0		
+S71	Herpes simples	0		
+S72	Escabiose/outras acaríases	0		
+S73	Pediculose/outras infecções da pele	0		
+S74	Dermatofitose	0		
+S75	Monilíase oral/candidíase na pele	0		
+S76	Outras infecções da pele	0		
+S77	Neoplasias malignas da pele	0		
+S78	Lipoma	0		
+S79	Neoplasia cutânea benigna/incerta	0		
+S80	Ceratose/ Queratose solar/queimadura solar	0		
+S81	Hemangioma/linfangioma	0		
+S82	Nevos/sinais da pele	0		
+S83	Lesões da pele congênitas, outras	0		
+S84	Impetigo	0		
+S85	Cisto pilonidal/fistula	0		
+S86	Dermatite seborreica	0		
+S87	Dermatite/eczema atópico	0		
+S88	Dermatite de contato/alérgica	0		
+S89	Dermatite das fraldas	0		
+S90	Pitiríase rosada	0		
+S91	Psoríase	0		
+S92	Doença das glândulas sudoríparas	0		
+S93	Cisto sebáceo	0		
+S94	Unha encravada	0		
+S95	Molusco contagioso	0		
+S96	Acne	0		
+S97	Úlcera crónica da pele	0		
+S98	Urticária	0		
+S99	Outras doenças da pele	0		
+T01	Sede excessiva	0		
+T02	Apetite excessivo	0		
+T03	Perda de apetite	0		
+T04	Problemas alimentares de lactente/criança	0		
+T05	Problemas alimentares do adulto	0		
+T07	Aumento de peso	0		
+T08	Perda de peso	0		
+T10	Atraso do crescimento	0		
+T11	Desidratação	0		
+T26	Medo de câncer do sistema endócrino	0		
+T27	Medo de outra doença endócrina/metabólica	0		
+T28	Limitação funcional/incapacidade	0		
+T29	Sinais/sintomas endocrinológicos/metabolicos/nutricionais, outros	0		
+T70	Infecção endócrina	0		
+T71	Neoplasia maligna da tiróide	0		
+T72	Neoplasia benigna da tiróide	0		
+T73	Outra neoplasia endócrina NE	0		
+T78	Cisto do canal tiroglosso	0		
+T80	Malformação congénita endócrina/metabólica	0		
+T81	Bócio	0		
+T82	Obesidade	0		
+T83	Excesso de peso	0		
+T85	Hipertiroidismo/tireotoxicose	0		
+T86	Hipotiroidismo/mixedema	0		
+T87	Hipoglicemia	0		
+T89	Diabetes insulino-dependente	0		
+T90	Diabetes não insulino-dependente	0		
+T91	Deficiência vitamínica/nutricional	0		
+T92	Gota	0		
+T93	Alteração no metabolismo dos lípidos	0		
+T99	Outras doenças endocrinológica/metabólica/nutricionais	0		
+U01	Disúria/micção dolorosa	0		
+U02	Micção frequente/urgência urinária/ polaciúria	0		
+U04	Incontinência urinária	0		
+U05	Outros problemas com a micção	0		
+U06	Hematúria	0		
+U07	Outros sinais/sintomas urinários	0		
+U08	Retenção urinária	0		
+U13	Sinais/sintomas da bexiga, outros	0		
+U14	Sinais/sintomas dos rins	0		
+U26	Medo de câncer no aparelho urinário	0		
+U27	Medo de outra doença urinária	0		
+U28	Limitação funcional/incapacidade	0		
+U29	Sinais/sintomas aparelho urinário, outros	0		
+U70	Pielonefrite	0		
+U71	Cistite/outra infecção urinária	0		
+U72	Uretrite	0		
+U75	Neoplasia maligna do rim	0		
+U76	Neoplasia benigna do rim	0		
+U77	Neoplasia maligna do aparelho urinário, outra	0		
+U78	Neoplasia benigna do aparelho urinário	0		
+U79	Neoplasia do aparelho urinário NE	0		
+U80	Lesões traumáticas do aparelho urinário	0		
+U85	Malformação congénita do aparelho urinário	0		
+U88	Glomerulonefrite/ sindrome nefrótica	0		
+U90	Albuminúria/proteinúria ortostática	0		
+U95	Cálculo urinário	0		
+U98	Análise de urina anormal NE	0		
+U99	Outras doenças urinárias	0		
+W01	Questão sobre gravidez	0		
+W02	Medo de estar grávida	0		
+W03	Hemorragia antes do parto	0		
+W05	Vómitos/náuseas durante a gravidez	0		
+W10	Contracepção pós-coital	0		
+W11	Contracepção oral	0		
+W12	Contracepção intra-uterina/ Dispositivo Intrauterino/ DIU	0		
+W13	Esterilização	0		
+W14	Contracepção/outros	0		
+W15	Infertilidade/subfertildade	0		
+W17	Hemorragia pós-parto	0		
+W18	Sinais/sintomas pós-parto	0		
+W19	Sinais/sintomas da mama/lactação	0		
+W21	Preocupação com a imagem corporal na gravidez	0		
+W27	Medo de complicações na gravidez	0		
+W28	Limitação funcional/incapacidade	0		
+W29	Sinais/sintomas da gravidez, outros	0		
+W70	Sepsis/infecção puerperal	0		
+W71	Infecções que complicam a gravidez	0		
+W72	Neoplasia maligna relacionada com gravidez	0		
+W73	Neoplasia benigna/incerta relacionada com a gravidez	0		
+W75	Lesões traumáticas que complicam a gravidez	0		
+W76	Malformação congénita que complica a gravidez	0		
+W78	Gravidez	0		
+W79	Gravidez não desejada	0		
+W80	Gravidez ectópica	0		
+W81	Toxemia gravídica/ DHEG	0		
+W82	Aborto espontâneo	0		
+W83	Aborto provocado	0		
+W84	Gravidez de alto risco	0		
+W85	Diabetes gestacional	0		
+W90	Parto sem complicações de nascido vivo	0		
+W91	Parto sem complicações de natimorto	0		
+W92	Parto com complicações de nascido vivo	0		
+W93	Parto com complicações de natimorto	0		
+W94	Mastite puerperal	0		
+W95	Outros problemas da mama durante gravidez/puerpério	0		
+W96	Outras complicações do puerpério	0		
+W99	Outros problemas da gravidez/parto	0		
+X01	Dor genital	0		
+X02	Dores menstruais	0		
+X03	Dores intermenstruais	0		
+X04	Relação sexual dolorosa na mulher	0		
+X05	Menstruação escassa/ausente	0		
+X06	Menstruação excessiva	0		
+X07	Menstruação irregular/frequente	0		
+X08	Hemorragia intermenstrual	0		
+X09	Sinais/sintomas pré-menstruais	0		
+X10	Desejo de alterar a data menstruação	0		
+X11	Sinais/sintomas da menopausa/ climatério	0		
+X12	Hemorragia pós-menopausa	0		
+X13	Hemorragia pós-coital	0		
+X14	Secreção vaginal	0		
+X15	Sinais/sintomas da vagina	0		
+X16	Sinais/sintomas da vulva	0		
+X17	Sinais/sintomas da pélvis feminina	0		
+X18	Dor na mama feminina	0		
+X19	Tumor ou nódulo na mama feminina	0		
+X20	Sinais/sintomas do mamilo da mulher	0		
+X21	Sinais/sintomas da mama feminina, outros	0		
+X22	Preocupação com a aparência da mama feminina	0		
+X23	Medo de doença de transmissão sexual	0		
+X24	Medo de disfunção sexual	0		
+X25	Medo de câncer genital	0		
+X26	Medo de câncer na mama	0		
+X27	Medo de outra doença genital/mama	0		
+X28	Limitação funcional/incapacidade	0		
+X29	Sinais/sintomas do aparelho genital feminino, outra	0		
+X70	Sífilis feminina	0		
+X71	Gonorréia feminina	0		
+X72	Candidíase genital feminina	0		
+X73	Tricomoníase genital feminina	0		
+X74	Doença inflamatória pélvica	0		
+X75	Neoplasia maligna do colo	0		
+X76	Neoplasia maligna da mama feminina	0		
+X77	Neoplasia maligna genital feminina, outra	0		
+X78	Fibromioma uterino	0		
+X79	Neoplasia benigna da mama feminina/ fibroadenoma	0		
+X80	Neoplasia benigna genital	0		
+X81	Neoplasia genital feminina, outra/NE	0		
+X82	Lesão traumática genital feminina	0		
+X83	Malformações congênitas genitais	0		
+X84	Vaginite/vulvite NE	0		
+X85	Doença do colo NE	0		
+X86	Esfregaço de Papanicolau/colpocitologia oncótica anormal	0		
+X87	Prolapso utero-vaginal	0		
+X88	Doença fibrocística da mama	0		
+X89	Síndrome da tensão pré-menstrual	0		
+X90	Herpes genital feminino	0		
+X91	Condiloma acuminado feminino	0		
+X92	Infecção por clamídia	0		
+X99	Doença genital feminina, outra	0		
+Y01	Dor no pênis	0		
+Y02	Dor no escroto/testículos	0		
+Y03	Secreção uretral	0		
+Y04	Sinais/sintomas do pênis, outros	0		
+Y05	Sinais/sintomas do escroto/testículos, outros	0		
+Y06	Sinais/sintomas da próstata	0		
+Y07	Impotência NE	0		
+Y08	Sinais/sintomas da função sexual masculina, outros	0		
+Y10	Infertilidade/subfertildade masculina	0		
+Y13	Esterilização masculina	0		
+Y14	Planejamento familiar, outros	0		
+Y16	Sinais/sintomas da mama masculina	0		
+Y24	Medo de disfunção sexual masculina	0		
+Y25	Medo de doença sexualmente transmissível	0		
+Y26	Medo de câncer genital masculino	0		
+Y27	Medo de doença genital masculina, outra	0		
+Y28	Limitação funcional/incapacidade	0		
+Y29	Sinais/sintomas, outros	0		
+Y70	Sífilis masculina	0		
+Y71	Gonorréia masculina	0		
+Y72	Herpes genital	0		
+Y73	Prostatite/vesiculite seminal	0		
+Y74	Orquite/epididimite	0		
+Y75	Balanite/ Balanopostite	0		
+Y76	Condiloma acuminado	0		
+Y77	Neoplasia maligna da próstata	0		
+Y78	Neoplasia maligna genital masculina, outra	0		
+Y79	Neoplasia benigna genital masculina NE	0		
+Y80	Traumatismo genital masculino, outro	0		
+Y81	Fimose/prepúcio redundante	0		
+Y82	Hipospádias	0		
+Y83	Testículo não descido/ Criptorquidia/ Testículo ectópico	0		
+Y84	Malformação genital congénita masculina, outra	0		
+Y85	Hipertrofia benigna da próstata/ hiperplasia prostática benigna	0		
+Y86	Hidrocele	0		
+Y99	Doença genital masculina, outra	0		
+Z01	Pobreza/problemas econômicos	0		
+Z02	Problemas relacionados a água/alimentação	0		
+Z03	Problemas de habitação/vizinhança	0		
+Z04	Problema socio-cultural	0		
+Z05	Problemas com condições de trabalho	0		
+Z06	Problemas de desemprego	0		
+Z07	Problemas relacionados com educação	0		
+Z08	Problema relacionado com sistema de segurança social	0		
+Z09	Problema de ordem legal	0		
+Z10	Problema relacionado com sistema de saúde	0		
+Z11	Problema relacionado com estar doente	0		
+Z12	Problema de relacionamento com parceiro/ conjugal	0		
+Z13	Problema comportamental do parceiro/ companheiro	0		
+Z14	Problema por doença do parceiro/ companheiro	0		
+Z15	Perda ou falecimento do parceiro/ companheiro	0		
+Z16	Problema de relacionamento com criança	0		
+Z18	Problema com criança doente	0		
+Z19	Perda ou falecimento de criança	0		
+Z20	Problema de relacionamento com familiares	0		
+Z21	Problema comportamental de familiar	0		
+Z22	Problema por doença familiar	0		
+Z23	Perda/falecimento de familiar	0		
+Z24	Problema de relacionamento com amigos	0		
+Z25	Ato ou acontecimento violento	0		
+Z27	Medo de problema social	0		
+Z28	Limitação funcional/incapacidade	0		
+Z29	Problema social NE	0		
