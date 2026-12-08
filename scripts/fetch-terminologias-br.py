@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path("assets/terminologias-br")
 APP = Path("apps/macos/OpenPEP/Resources/terminologias-br")
 # Lists the app reads: CID-10 and CIAP-2 for problems; OBM VMP (one code per product) and VTM
-# (substance) for medications.
-APP_LISTS = {"BRCID10", "BRCIAP2", "BRObmVMP", "BRObmVtm"}
+# (substance) for medications; CBARA (food and environmental agents) for allergies.
+APP_LISTS = {"BRCID10", "BRCIAP2", "BRObmVMP", "BRObmVtm", "BRAlergenosCBARA"}
 HEADER = "code\tdisplay\tretired\tother_names\textras\n"
 
 

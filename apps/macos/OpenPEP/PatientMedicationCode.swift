@@ -55,10 +55,13 @@ enum PatientMedicationCode {
             }
             if candidates.count == 1 { return coding(system: product, code: candidates[0].code, mapping: "exact/product") }
         }
-        if let codes = index.substanceNames[label], codes.count == 1, let code = codes.first {
-            return coding(system: substance, code: code, mapping: "exact/substance")
-        }
-        return nil
+        return substance(named: draft.label)
+    }
+
+    /// The single substance (VTM) with exactly this name, if any.
+    static func substance(named name: String) -> PatientIPSCoding? {
+        guard let codes = index?.substanceNames[key(name)], codes.count == 1, let code = codes.first else { return nil }
+        return coding(system: substance, code: code, mapping: "exact/substance")
     }
 
     static func coding(system: String, code: String, mapping: String) -> PatientIPSCoding? {
@@ -80,12 +83,13 @@ enum PatientMedicationCode {
 }
 
 /// The national code an item carries without anyone choosing it: CID-10 (or else CIAP-2) for problems,
-/// OBM for medications.
+/// OBM for medications, CBARA or OBM substance for allergies.
 enum PatientNationalCode {
     static func automatic(for draft: PatientWikiFactDraft) -> PatientIPSCoding? {
         switch draft.kind {
         case .problem: PatientCID10.automatic(for: draft) ?? PatientCIAP2.automatic(for: draft)
         case .medication: PatientMedicationCode.automatic(for: draft)
+        case .allergy: PatientAllergyCode.automatic(for: draft)
         default: nil
         }
     }
@@ -94,6 +98,7 @@ enum PatientNationalCode {
         switch kind {
         case .problem: PatientCID10.accepts(coding) || PatientCIAP2.accepts(coding)
         case .medication: PatientMedicationCode.accepts(coding)
+        case .allergy: PatientAllergyCode.accepts(coding)
         default: false
         }
     }

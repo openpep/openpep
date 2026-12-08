@@ -15,7 +15,7 @@
   },
   "lists": {
     "BRAlergenosCBARA": {
-      "path": "assets/terminologias-br/BRAlergenosCBARA.tsv",
+      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRAlergenosCBARA.tsv",
       "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRAlergenosCBARA",
       "concepts": 152,
       "server_count": 152,
