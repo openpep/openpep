@@ -323,6 +323,13 @@
         "id" : "674c498b-b425-8860-ab1b-b37f2123a03f",
         "language" : "pt-BR",
         "medicationCodeableConcept" : {
+          "coding" : [
+            {
+              "code" : "@brasil13905196350",
+              "display" : "Varfarina 5 mg comprimido",
+              "system" : "https://terminologia.saude.gov.br/fhir/CodeSystem/BRObmVMP"
+            }
+          ],
           "text" : "Varfarina"
         },
         "meta" : {

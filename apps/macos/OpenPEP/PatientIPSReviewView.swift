@@ -300,7 +300,7 @@ struct PatientWikiReviewView: View {
     private func lineDetail(_ line: PatientIPSBoard.Line) -> some View {
         let members = line.members.sorted { $0.draft.date > $1.draft.date }
         return VStack(alignment: .leading, spacing: 8) {
-            if let cid = line.primary.classification {
+            if let cid = line.primary.classification, cid.system == PatientCID10.system {
                 Text("CID-10 \(cid.code) · \(cid.display)").font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             ForEach(members) { fact in
