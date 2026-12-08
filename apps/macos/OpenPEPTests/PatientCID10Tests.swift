@@ -81,6 +81,32 @@ struct PatientCID10Tests {
                                                 display: valid.display, mapping: valid.mapping)))
     }
 
+    @Test("CIAP-2 only when there is no CID-10, only by a single exact title, never by a cited code")
+    func ciap2() throws {
+        let elevated = try #require(PatientNationalCode.automatic(for: draft("Pressão arterial elevada")))
+        #expect(elevated.system == PatientCIAP2.system && elevated.code == "K85" && elevated.mapping == "exact/title")
+        #expect(PatientCID10.automatic(for: draft("Pressão arterial elevada")) == nil)
+        // A CID-10 wins; a cited "K86" is CID-10 (pancreas), never read as CIAP-2 hypertension.
+        #expect(PatientNationalCode.automatic(for: draft("Cefaleia"))?.system == PatientCID10.system)
+        #expect(PatientNationalCode.automatic(for: draft("Hipertensão", quote: "Hipertensão (K86).")) == nil)
+        // A title the list repeats under several codes gives none; nor does another kind.
+        #expect(PatientCIAP2.automatic(for: draft("Limitação funcional/incapacidade")) == nil)
+        #expect(PatientNationalCode.automatic(for: draft("Pressão arterial elevada", kind: .allergy)) == nil)
+
+        let source = PatientWikiSource(id: "enc_0198f5d1-0000-7000-8000-000000000001",
+                                       path: "content/notes/final/x.md", sha256: String(repeating: "a", count: 64))
+        func checked(_ kind: PatientWikiFactKind, _ coding: PatientIPSCoding) -> Bool {
+            var stored = draft("Pressão arterial elevada", kind: kind); stored.source = source.id
+            return (try? PatientWikiFact(patientID: "pt_0198f700-0000-7000-8000-000000000091", draft: stored,
+                                         source: source, classification: coding).validate()) != nil
+        }
+        #expect(checked(.problem, elevated))
+        #expect(!checked(.medication, elevated))
+        #expect(!checked(.problem, PatientIPSCoding(system: elevated.system, version: elevated.version, code: "K85",
+                                                    display: "Outro", mapping: elevated.mapping)))
+        #expect(fact(draft("Pressão arterial elevada")).id == fact(draft("Pressão arterial elevada"), classification: elevated).id)
+    }
+
     @Test("the Ministry list adds codes after 2008 and keeps titles whole")
     func ministryCatalog() throws {
         let catalog = try BundledDiagnosisCatalog.result.get()

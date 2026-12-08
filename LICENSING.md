@@ -72,7 +72,9 @@ pertencem a terceiros e usam `LicenseRef-Terminologias-MS-Terceiros`. A lista
 BRMedDRA fica de fora: MedDRA exige assinatura da ICH/MSSO.
 O IPS exportado leva nos medicamentos o código OBM VMP (produto) ou VTM
 (substância) quando nome e dose correspondem a uma única entrada, sem declarar
-versão nem conformidade com o ValueSet BRTerminologiaMedicamento.
+versão nem conformidade com o ValueSet BRTerminologiaMedicamento. Nos problemas
+sem CID-10, leva a CIAP-2 quando o nome é igual a um único título dela; a CIAP-2
+não aparece na tela. A CIAP-3 (WONCA, CC BY-ND) não tem download público.
 
 ## Terminologia e dependências
 

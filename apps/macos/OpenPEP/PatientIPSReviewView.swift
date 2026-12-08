@@ -505,7 +505,8 @@ struct PatientIPSFactEditor: View {
         let value = target.fact?.draft ?? .init(kind: kinds[target.section]!, label: "", text: "", source: "F1", quote: "")
         _draft = State(initialValue: value); _details = State(initialValue: value.ips ?? .init())
         _note = State(initialValue: initialNote)
-        _cidQuery = State(initialValue: target.fact?.classification?.code ?? "")
+        // Only a CID-10 fills the field: a CIAP-2 code would read as a different CID-10.
+        _cidQuery = State(initialValue: target.fact?.classification.flatMap { $0.system == PatientCID10.system ? $0.code : nil } ?? "")
         if target.section == .socialHistory && value.ips == nil {
             _details = State(initialValue: .init(socialDomain: "tobacco"))
         }
@@ -635,7 +636,8 @@ struct PatientIPSFactEditor: View {
     /// The professional's CID-10, or nil when the field is empty or keeps the code already attached.
     private var professionalCID: PatientIPSCoding? {
         guard draft.kind == .problem, let chosen = chosenCID else { return nil }
-        if chosen.code == target.fact?.classification?.code, target.fact?.classification?.mapping != PatientCID10.professional {
+        if let current = target.fact?.classification, current.system == PatientCID10.system,
+           chosen.code == current.code, current.mapping != PatientCID10.professional {
             return nil
         }
         return chosen
