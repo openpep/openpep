@@ -120,7 +120,7 @@ struct AIBenchmarkTests {
                 if terms.match(label: label, kind: kind) != nil { coded += 1 }
             }
         }
-        #expect(codable == 27 && coded == 0 && other == 53, "problemas e procedimentos \(codable), codificados \(coded), outros \(other)")
+        #expect(codable == 52 && coded == 4 && other == 145, "problemas e procedimentos \(codable), codificados \(coded), outros \(other)")
     }
 
     /// Tempo de uma geração da wiki atual para um cenário da demonstração. Não roda nos gates;
