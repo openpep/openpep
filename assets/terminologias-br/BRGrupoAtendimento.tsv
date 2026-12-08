@@ -1,0 +1,110 @@
+code	display	retired	other_names	extras
+00	Sem registro no modelo de informação de origem	0		
+000101	Hemoglobinopatia grave	0		
+000102	Neoplasias	0		
+000103	Diabetes Mellitus	0		
+000104	Pneumopatias Crônicas Graves	0		
+000105	Doença Renal Crônica	0		
+000106	Doenças Cardiovasculares e Cerebrovasculares	0		
+000107	Hipertensão de difícil controle ou com complicações/lesão de órgão alvo	0		
+000108	Indivíduos Transplantados de Órgão Sólido	0		
+000109	Obesidade Grave (Imc≥40)	0		
+000110	Síndrome de Down	0		
+000111	Outros Imunocomprometidos	0		
+000112	Indivíduos Transplantados de Medula Óssea	0		
+000114	Cirrose hepática	0		
+000115	Doença neurológica crônica	0		
+000116	Doença cardiovascular	0		
+000117	Imunocomprometidos	0		
+000118	Trissomias	0		
+000119	Doença Hepática Crônica	0		
+000120	Prematuridade	0		
+000121	Anomalias de vias aéreas	0		
+000122	Obesidade (score-Z acima de +2)	0		
+000123	Erros Inatos da Imunidade (EII)	0		
+000201	Pessoas de 18 a 64 anos	0		
+000202	Pessoas de 65 a 69 anos	0		
+000203	Pessoas de 70 a 74 anos	0		
+000204	Pessoas de 75 a 79 anos	0		
+000205	Pessoas de 80 anos ou mais	0		
+000206	Pessoas de 12 a 17 anos	0		
+000207	Pessoas de 5 a 11 anos	0		
+000208	Pessoas de 3 a 4 anos	0		
+000209	Pessoas de 6 meses a 2 anos	0		
+000210	Faixa Etária	0		
+000301	Pessoas de 60 nos ou mais Institucionalizadas	0		
+000302	Pessoas Institucionalizadas	0		
+000401	Marinha do Brasil - MB	0		
+000402	Exército Brasileiro - EB	0		
+000403	Força Aérea Brasileira - FAB	0		
+000501	Bombeiro Civil	0		
+000502	Bombeiro Militar	0		
+000503	Guarda Municipal	0		
+000504	Policial Rodoviário Federal	0		
+000505	Policial Civil	0		
+000506	Policial Federal	0		
+000507	Policial Militar	0		
+000601	Quilombola	0		
+000602	Ribeirinha	0		
+000603	Crianças Quilombolas	0		
+000604	Crianças Ribeirinhas	0		
+000701	Povos indígenas em terras indígenas	0		
+000702	Crianças Indígenas	0		
+000703	Povos indígenas vivendo em terras indígenas	0		
+000704	Povos indígenas vivendo fora das terras indígenas	0		
+000801	Ensino Básico	0		
+000802	Ensino Superior	0		
+000901	Auxiliar de Veterinário	0		
+000902	Biólogo	0		
+000903	Biomédico	0		
+000904	Cozinheiro e Auxiliares	0		
+000905	Cuidador de Idosos	0		
+000906	Doula/Parteira	0		
+000907	Enfermeiro(a)	0		
+000908	Farmacêutico	0		
+000909	Fisioterapeutas	0		
+000910	Fonoaudiólogo	0		
+000911	Funcionário do Sistema Funerário que tenham contato com cadáveres potencialmente contaminados	0		
+000912	Médico	0		
+000913	Médico Veterinário	0		
+000914	Motorista de Ambulância	0		
+000915	Nutricionista	0		
+000916	Odontologista	0		
+000917	Profissionais e Auxiliares de limpeza	0		
+000918	Profissionais de Educação Física	0		
+000919	Psicólogo	0		
+000920	Recepcionista	0		
+000921	Segurança	0		
+000922	Assistente Social	0		
+000923	Técnico de Enfermagem	0		
+000924	Técnico de Veterinário	0		
+000925	Terapeuta Ocupacional	0		
+000926	Outros Trabalhadores da Saúde	0		
+000927	Auxiliar de Enfermagem	0		
+000928	Técnico de Odontologia	0		
+000929	Acadêmicos/estudantes em estágio em estabelecimentos de saúde	0		
+000930	Agente de Combate a Endemias - ACE	0		
+000931	Agente Comunitário de Saúde - ACS	0		
+000932	Auxiliar em Saúde Bucal - ASB	0		
+000933	Técnico em Saúde Bucal - TSB	0		
+001001	Aéreo	0		
+001002	Caminhoneiro	0		
+001003	Coletivo Rodoviário Passageiros Urbano e de Longo Curso	0		
+001004	Ferroviário	0		
+001005	Metroviário	0		
+001006	Aquaviário	0		
+001101	Pessoas com Deficiência Institucionalizadas	0		
+001102	Pessoas com Deficiência Permanente	0		
+001201	Pessoas em Situação de Rua	0		
+001301	Trabalhadores Portuários	0		
+001401	Funcionário do Sistema de Privação de Liberdade	0		
+001501	População Privada de Liberdade	0		
+001502	Adolescentes cumprindo medidas Socioeducativas	0		
+001601	Trabalhadores Industriais	0		
+001701	Trabalhadores de limpeza urbana e manejo de resíduos sólidos	0		
+001801	Gestante	0		
+001901	Puérpera	0		
+002001	População Rural	0		
+002101	Profissionais dos Correios	0		
+002201	Pessoas com Transtorno do Espectro Autista (TEA)	0		
+999999	Outros Grupos	0		

@@ -1,0 +1,119 @@
+code	display	retired	other_names	extras
+1	IGHT	0	Imunoglobulina humana antitétano	
+10	SAD	0	Diphtheria antitoxin | Soro antidiftérico	
+100	VVBN	0	Vacina Varíola Bavarian Nordic | Variola Vaccine	
+101	VZR	0	RZV | Recombinant Varicella-zoster vaccine | Vacina Herpes-Zoster, recombinante	
+102	COVID-19 PFIZER - COMIRNATY PEDIÁTRICA MENOR DE 5 ANOS	0	Vacina COVID-19 PFIZER - COMIRNATY PEDIÁTRICA MENOR DE 5 ANOS, RNAm	
+103	COVID-19 PFIZER - COMIRNATY BIVALENTE	0	Vacina COVID-19 PFIZER - COMIRNATY BIVALENTE, RNAm	
+104	DNG	0	Vacina dengue atenuada	
+105	COVID-19 MODERNA - SPIKEVAX BIVALENTE	0	COVID-19 Moderna - Spikevax Bivalent | Vacina Covid-19-RNAm, Moderna (Spikevax) bivalente	{"inactive":"True"}
+106	VPC15	0	Vacina adsorvida pneumocócica 15-valente (conjugada, polissacarídica)	
+107	VPC20	0	PCV20 | Pneumococcal 20-valent conjugate vaccine | Vacina pneumocócica 20-valente conjugada	
+108	VVSR-Rec	0	Bivalent Recombinant Respiratory Syncytial Virus Vaccine | RSV- Rec | Vacina contra o vírus sincicial respiratório (bivalente, recombinante)	
+109	VVSR-RecAdj	0	RSV-Adj | Respiratory Syncytial Virus Vaccine (recombinant, adjuvanted) | Vacina contra o Vírus Sincicial Respiratório (RSV) recombinante, adjuvante	
+11	SABOCR	0	Soro antibotrópico (pentavalente) e anticrotálico | olyvalent Bothrops and Crotalus antivenom	
+110	Vacina Influenza Tetravalente - Alta Dosagem	0	High-Dose Quadrivalent Influenza Vaccine | IgG4, H chain	
+111	dTpa/VIP	0	Tetra Acellular Vaccine dTpa/IPV | Vacina Tetra Acelular dTpa/VIP	
+112	COVID-19 SERUM/ZALIKA	0	Vacina Covid-19 -recombinante, Serum/Zalika	
+113	CHIKUNGUNYA	0	"chikungunya vaccine (recombinant and attenuated)" | vacina chikungunya (recombinante e atenuada)	
+114	COVID-19 SINOPHARM	0	Vacina Covid-19-inativada, Sinopharm	
+115	NIRSEVIMABE 0,5ml	0	Anticorpo Monoclonal NIRSEVIMABE 0,5ml	
+116	NIRSEVIMABE 1,0ml	0	Anti-corpo monoclonal NIRSEVIMABE 1,0ml | Nirsevimab monoclonal antibody 1.0ml)	
+117	INF3-alta dosagem	0	vacina influenza trivalente - alta dosagem	
+118	DILMenACWY	0	diluente para vacina meningocócica ACWY (conjugada)	
+12	SABOLA	0	Soro antibotrópico (pentavalente) e antilaquético	
+13	Meningo AC	0	Meningococcal serogroups A and C vaccine | Vacina meningocócica AC	
+14	VFA	0	Vacina febre amarela | Yellow fever vaccine	
+15	BCG	0	BCG (Bacillus Calmette-Guerin) vaccine | Vacina BCG	
+16	SACROT	0	Crotalidae antivenom | Soro anticrotálico	
+17	Hib	0	Haemophilus influenzae type b vaccine | Vacina Hib	
+18	VR	0	Chicken embryo rabies vaccine | RV | Vacina raiva embrião de galinha	{"inactive":"True"}
+19	IGHV	0	Imunoglobulina humana antivaricela | VZIG | Varicella-Zoster Immune Globulin	
+2	SAT	0	Soro antitetânico | Tetanus antitoxin	
+20	IGHHB	0	Hepatitis B immune globulin | Imunoglobulina humana anti-hepatite B	
+21	VPP23	0	Vacina pneumo 23	
+22	VIP	0	Vacina polio injetável	
+23	IGHR	0	Imunoglobulina humana antirrábica | Rabies immune globulin	
+24	SCR	0	MMR | Measles, Mumps, and Rubella vaccine | Vacina sarampo, caxumba, rubéola	
+25	dT	0	Vacina difteria e tétano adulto	
+26	VPC10	0	PCV10 | Pneumococcal 10-valent conjugate vaccine | Vacina pneumo 10	
+27	SLATRO	0	Latrodectus antivenom | Soro latrodectus	
+28	VOP	0	OPV | Oral polio vaccine | Vacina polio oral	
+29	PENTA acelular	0	Acellular pentavalent vaccine | DTaP/IPV/Hib | Vacina penta acelular (DTPa/VIP/Hib)	
+3	SARC	0	Antiarachnid serum | Soro antiaracnídico	
+30	FTp	0	Typhoid fever vaccine | Vacina febre tifóide	
+31	SALOXO	0	Soro antiloxoscélico (trivalente) | Trivalent anti-Loxosceles antivenom	
+32	SALONO	0	Antilonomic serum | Soro antilonômico	
+33	INF3	0	Vacina influenza trivalente	
+34	VAR	0	Vacina varicela | Varicella vaccine	
+35	HA	0	Hepatitis A vaccine | Vacina hepatite A	
+36	SR	0	Measles and rubella vaccine | Vacina sarampo, rubéola	
+37	Vero	0	Vacina raiva em cultivo celular vero | Vero cell culture rabies vaccine	
+38	SBOTULTRI	0	Soro antibotulínico (trivalente) | Trivalent botulinum antitoxin	
+39	Tetra	0	DTP-Hib | Tetravalent vaccine | Vacina DTP/Hib	
+4	SAESCOR	0	Soro antiescorpiônico	
+40	Pncc7V	0	7-valent pneumococcal conjugate vaccine | PCV7 | Vacina pneumocócica 7V	
+41	MenC	0	Meningococcal C vaccine | Vacina meningo C	
+42	PENTA	0	Diphtheria, Tetanus, Pertussis, Hepatitis B, and Haemophilus influenzae type b vaccine | Vacina penta (DTP/HepB/Hib)	
+43	HEXA	0	Hexavalent vaccine (DTaP/HepB/IPV/Hib) | Vacina hexa (DTPa/HepB/VIP/Hib)	
+44	H1N1	0	Influenza A (H1N1) vaccine | Vacina Influenza H1N1	
+45	ROTA	0	Rotavirus vaccine | Vacina rotavírus	
+46	DTP	0	Vacina DTP	
+47	DTPa	0	Pediatric DTaP vaccine | Vacina DTPa infantil	
+48	DILSRC	0	Diluente para vacina sarampo, caxumba, rubéola	
+49	DILVFA	0	Diluente para vacina febre amarela	
+5	DT	0	Vacina difteria e tétano infantil	
+50	DILHib	0	Diluente para vacina haemophilus influenzae B	
+51	Fta	0	Vacina febre tifóide (atenuada)	
+52	DilMengAC	0	Diluente meningo AC	
+53	DILSR	0	Diluente para vacina sarampo, rubéola	
+54	DILVAR	0	Diluente para vacina varicela	
+55	HepAinf	0	Vacina hepatite A infantil	
+56	SCRV	0	MMRV | Measles, Mumps, Rubella, and Varicella vaccine | Vacina sarampo, caxumba, rubéola e varicela	
+57	dTpa	0	Vacina dTpa adulto	
+58	TETRA acelular	0	Diphtheria, Tetanus, acellular Pertussis, and Inactivated Polio Vaccine | Vacina DTPa/VIP	
+59	VPC13	0	PCV13 | Pneumococcal 13-valent conjugate vaccine | Vacina pneumo 13	
+6	SAELAP	0	Antielapid Serum | Soro antielapídico	
+60	HPV2	0	Vacina HPV bivalente	
+61	TT	0	Tetanus toxoid vaccine | Vacina toxóide tetânico	
+62	HAeHBped	0	Hepatite AeB (pediátrica)	
+63	HAeHB	0	Vacina hepatite AeB (uso adulto)	
+64	FLU ID	0	Vacina influenza ID	
+65	ROTA5	0	Vacina rotavírus pentavalente	
+66	MEN BC	0	Vacina meningocócica B/C	
+67	HPV4	0	Quadrivalent HPV vaccine | Vacina HPV quadrivalente	
+68	HPV Bi	0	Vacina HPV bivalente	
+69	SABOT	0	Soro antibotulínico AB (bivalente)	
+7	SAR	0	Soro antirrábico	
+70	Sarampo	0	Measles vaccine | Vacina sarampo	
+71	Rubeola	0	Rubella virus antigen-containing vaccine | Vacina rubéola	
+72	Gripe Sazonal	0	Influenza vaccine | Vacina gripe	
+73	Quadrupla Viral	0	MMRV | Quadrivalent viral vaccine | Vacina quádrupla viral	
+74	MenACWY	0	Meningococcal ACWY vaccine | Vacina meningo ACWY	
+75	COLERA	0	Vacina cólera | Vibrio Cholerae vaccine	
+76	VHZ	0	Herpes zoster vaccine | Vacina herpes-zóster	
+77	INF4	0	Vacina influenza tetravalente	
+78	MenB	0	Neisseria meningitidis serogroup B vaccine | Vacina meningo B	
+79	DILBCG	0	Diluente para vacina BCG	
+8	SABOTR	0	Bothrops antivenom | Soro antibotrópico (pentavalente)	
+80	DILVRvero	0	Diluente para vacina raiva cultivo celulas vero	
+81	DILMenC	0	Diluente para vacina meningo C	
+82	Dengue	0	Dengue vaccine | Vacina dengue	
+83	HEPAad	0	Vacina hepatite A adulto	
+84	VFA-F	0	Vacina febre amarela fracionada	
+85	COVID-19 ASTRAZENECA/FIOCRUZ - COVISHIELD	0	Vacina Covid-19 ASTRAZENECA/FIOCRUZ - COVISHIELD, recombinante	
+86	COVID-19 SINOVAC/BUTANTAN - CORONAVAC	0	Vacina COVID-19 SINOVAC/BUTANTAN - CORONAVAC, inativada	
+87	COVID-19 PFIZER - COMIRNATY	0	Vacina COVID-19 PFIZER - COMIRNATY, RNAm	
+88	COVID-19 JANSSEN - Ad26.COV2.S	0	Vacina COVID-19 JANSSEN - Ad26.COV2.S, recombinante	
+89	COVID-19 ASTRAZENECA - ChAdOx1-S	0	Vacina COVID-19 ASTRAZENECA - ChAdOx1-S, recombinante	
+9	HepB	0	Hepatitis B vaccine | Vacina hepatite B	
+90	DILSCRV	0	Diluente para vacina sarampo, caxumba, rubéola e varicela	
+91	DILVR	0	Diluente para vacina raiva cultivo embrião de galinha	
+92	VRvero	0	Vacina raiva cultivo celulas vero	
+93	HPV9	0	Vacina HPV nonavalente	
+94	DILCOV	0	Diluente Covid-19	
+95	COVID-19 GAMALEYA - SPUTNIK V	0	Vacina COVID-19 GAMALEYA - SPUTNIK V recombinante	{"inactive":"True"}
+96	COVID-19 BHARAT - COVAXIN	0	Vacina Covid-19 COVID-19 BHARAT - COVAXIN inativada	{"inactive":"True"}
+97	COVID-19 MODERNA	0	Vacina COVID-19 MODERNA RNAm	
+98	COVID-19 SINOVAC - CORONAVAC	0	Vacina COVID-19 SINOVAC - CORONAVAC inativada	
+99	COVID-19 PFIZER - COMIRNATY PEDIÁTRICA	0	Vacina COVID-19 PFIZER - COMIRNATY PEDIÁTRICA, RNAm	

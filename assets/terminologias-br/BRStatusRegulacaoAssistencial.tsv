@@ -1,0 +1,8 @@
+code	display	retired	other_names	extras
+absence	Absence	0	Falta	
+attended	Attended/Hospitalized	0	Atendido/Internado	
+booked	Booked	0	Agendado	
+cancelled	Cancelled	0	Negado/Cancelado	
+excluded	Excluded	0	Excluído	
+pending	Pending	0	Pendente	
+returned-to-requester	Returned to requester.	0	Devolvido para o solicitante.	
