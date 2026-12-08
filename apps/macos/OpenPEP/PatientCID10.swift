@@ -3,15 +3,17 @@
 
 import Foundation
 
-/// CID-10 of a problem, from the DATASUS catalog bundled with the app. Never guessed: a code the
+/// CID-10 of a problem, from the Ministry of Health list bundled with the app. Never guessed: a code the
 /// source cites for the same problem, a label equal to a CID-10 title, or the professional's choice.
 /// The only code the app may show, and only in details and documents, never on the IPS lines.
 enum PatientCID10 {
-    /// Canonical URL of the BRCID10 CodeSystem in the guide "Terminologias do Brasil" 1.1.0. The server
-    /// publishes no concepts ("content: not-present"); the codes come from the bundled DATASUS catalog.
-    static let system = "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCID10"
-    /// The bundled catalog the code was looked up in, not a version of the CodeSystem.
-    static let catalog = "cid10-br-2008"
+    /// Canonical URL of the BRCID10 CodeSystem in the guide "Terminologias do Brasil" 1.1.0.
+    static let system = BRTerminology.canonicalBase + "BRCID10"
+    /// The bundled list the code was looked up in (server HEAD on the copy date), not a CodeSystem version.
+    static let catalog = "BRCID10 " + BRTerminology.retrieved
+    /// Codes chosen against the DATASUS V2008 catalog before the Ministry list; still valid while the
+    /// code exists, since the Ministry list keeps every DATASUS code.
+    static let legacyCatalog = "cid10-br-2008"
     static let professional = "professional"
 
     private struct Index: Sendable {
@@ -26,6 +28,16 @@ enum PatientCID10 {
               byTitle: Dictionary(catalog.entries.map { (PatientSearch.normalize($0.title), $0) },
                                   uniquingKeysWith: { first, _ in first }),
               entries: catalog.entries)
+    }
+
+    /// Whether a stored CID-10 is one this catalog would give, or an older one whose code still exists.
+    static func accepts(_ coding: PatientIPSCoding) -> Bool {
+        guard coding.system == system, [professional, "exact/title", "exact/cited"].contains(coding.mapping) else { return false }
+        switch coding.version {
+        case catalog: return self.coding(code: coding.code, mapping: coding.mapping) == coding
+        case legacyCatalog: return self.coding(code: coding.code, mapping: coding.mapping) != nil
+        default: return false
+        }
     }
 
     static func coding(code: String, mapping: String) -> PatientIPSCoding? {

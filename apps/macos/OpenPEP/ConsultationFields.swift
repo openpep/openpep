@@ -199,6 +199,21 @@ struct LocalDiagnosisCatalog: Sendable {
         guard !entries.isEmpty else { throw ConsultationFieldsError.invalidCatalog }
         self.entries = entries
     }
+    /// The Ministry list with each cut title replaced by the full DATASUS title it begins.
+    init(ministry: BRTerminology, completingTitlesFrom datasus: LocalDiagnosisCatalog) throws {
+        let full = Dictionary(datasus.entries.map { ($0.code, $0.title) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        entries = try ministry.concepts.map { concept in
+            let code = concept.code.uppercased()
+            guard code.range(of: "^[A-Z][0-9]{2}(\\.[0-9])?$", options: .regularExpression) != nil,
+                  seen.insert(code.replacingOccurrences(of: ".", with: "")).inserted else {
+                throw ConsultationFieldsError.invalidCatalog
+            }
+            let title = full[code].flatMap { $0.hasPrefix(concept.display) ? $0 : nil } ?? concept.display
+            return Entry(code: code, title: title)
+        }
+        guard !entries.isEmpty else { throw ConsultationFieldsError.invalidCatalog }
+    }
     func search(_ query: String) -> [Entry] {
         let terms = PatientSearch.normalize(query.replacingOccurrences(of: ".", with: "")).split(separator: " ")
         guard !terms.isEmpty else { return [] }

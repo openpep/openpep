@@ -4,13 +4,17 @@
 import Foundation
 import SwiftUI
 
+/// CID-10 from the Ministry of Health list (BRCID10), which adds the COVID-19 and Zika codes to the
+/// DATASUS V2008 edition. The server cuts titles at 128 characters; those titles are completed from the
+/// DATASUS catalog when it holds the same title in full.
 enum BundledDiagnosisCatalog {
     static let result: Result<LocalDiagnosisCatalog, Error> = Result {
         guard let url = Bundle.main.url(forResource: "cid10-br-2008", withExtension: "tsv")
             ?? Bundle.main.url(forResource: "cid10-br-2008", withExtension: "tsv", subdirectory: "Resources") else {
             throw ConsultationFieldsError.invalidCatalog
         }
-        return try LocalDiagnosisCatalog(tsv: String(contentsOf: url, encoding: .utf8))
+        let datasus = try LocalDiagnosisCatalog(tsv: String(contentsOf: url, encoding: .utf8))
+        return try LocalDiagnosisCatalog(ministry: BRTerminology.bundled("BRCID10"), completingTitlesFrom: datasus)
     }
     static func normalizedCode(_ code: String) -> String {
         code.uppercased().replacingOccurrences(of: ".", with: "").trimmingCharacters(in: .whitespaces)

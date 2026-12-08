@@ -325,12 +325,7 @@ struct PatientWikiFact: Codable, Equatable, Identifiable, Sendable {
         if let terminology { try PatientIPSTerminology.validate(terminology, label: draft.label, kind: draft.kind) }
         // A CID-10 is a problem's, from the bundled catalog, exactly as listed there.
         if let classification {
-            guard draft.kind == .problem, classification.system == PatientCID10.system,
-                  classification.version == PatientCID10.catalog,
-                  PatientCID10.coding(code: classification.code, mapping: classification.mapping) == classification,
-                  [PatientCID10.professional, "exact/title", "exact/cited"].contains(classification.mapping) else {
-                throw OpenAITextIssue.invalidResponse
-            }
+            guard draft.kind == .problem, PatientCID10.accepts(classification) else { throw OpenAITextIssue.invalidResponse }
         }
         let fields = [draft.label, draft.text, draft.quote, draft.date, draft.dosage, draft.method]
         let registration = source.id == patientID && source.path == "patient.yaml"

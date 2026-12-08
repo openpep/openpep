@@ -385,7 +385,7 @@ struct PatientWikiExport {
         if let coding = fact.terminology {
             codings.append(["system": coding.system, "version": coding.version, "code": coding.code, "display": coding.display])
         }
-        // CID-10 as listed in the bundled DATASUS catalog; no CodeSystem version is claimed.
+        // CID-10 as listed in the bundled Ministry list; no CodeSystem version is claimed (the server has only HEAD).
         if let cid = fact.classification {
             codings.append(["system": cid.system, "code": cid.code, "display": cid.display])
         }
