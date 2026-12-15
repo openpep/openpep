@@ -182,9 +182,9 @@ $('sign').onclick = async () => {
 try {
   const session = await (await api('session')).json(); token = session.token;
   await history().catch(()=>{});
-  $('workspace').hidden = !(session.ready || session.a1); $('setup').hidden = session.ready;
-  $('certificates').hidden = !session.ready; $('a1-panel').hidden = !session.a1;
-  status(session.ready || session.a1 ? 'Serviço local pronto. Escolha um PDF para começar.' : 'Prepare o auxiliar local para assinar com VIDaaS.');
+  $('workspace').hidden = !(session.ready || session.a1); $('setup').hidden = session.ready || session.a1;
+  $('certificates').hidden = !session.ready; $('a1-panel').hidden = !session.a1; $('a1-panel').open = !session.ready;
+  status(session.ready ? 'Serviço local pronto. Escolha um PDF para começar.' : session.a1 ? 'Serviço local pronto para certificado A1. O VIDaaS requer macOS com o assinador compilado.' : 'Prepare o auxiliar local para assinar com VIDaaS.');
 } catch (error) {
   $('setup').hidden = false;
   // A refused session explains how to open it; a network failure means the helper is not running.

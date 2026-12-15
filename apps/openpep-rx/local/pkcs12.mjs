@@ -13,7 +13,7 @@ const PRFS = {'1.2.840.113549.2.7': 'sha1', '1.2.840.113549.2.9': 'sha256', '1.2
 const CIPHERS = {'2.16.840.1.101.3.4.1.2': ['aes-128-cbc', 16], '2.16.840.1.101.3.4.1.22': ['aes-192-cbc', 24],
   '2.16.840.1.101.3.4.1.42': ['aes-256-cbc', 32], '1.2.840.113549.3.7': ['des-ede3-cbc', 24]};
 // PKCS#12 PBE: [cipher, key bytes, effective RC2 bits]
-const PKCS12_PBE = {'1.2.840.113549.1.12.1.3': ['des-ede3-cbc', 24], '1.2.840.113549.1.12.1.5': ['rc2', 16, 128], '1.2.840.113549.1.12.1.6': ['rc2', 5, 40]};
+const PKCS12_PBE = {'1.2.840.113549.1.12.1.3': ['des-ede3-cbc', 24], '1.2.840.113549.1.12.1.6': ['rc2', 5, 40]};
 const MAX_ITERATIONS = 10_000_000;
 const fail = () => { throw Error('Não foi possível abrir o certificado A1. Confira o arquivo e a senha.'); };
 

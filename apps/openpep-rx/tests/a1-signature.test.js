@@ -24,7 +24,7 @@ function openssl(...args) {
 const ok = (...args) => { const r = openssl(...args); assert.equal(r.status, 0, r.stderr); return r; };
 ok('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'cert.pem', '-days', '2', '-subj', '/CN=TITULAR SINTETICO:00000000000');
 ok('req', '-x509', '-newkey', 'rsa:1024', '-nodes', '-keyout', 'weak.pem', '-out', 'weak-cert.pem', '-days', '2', '-subj', '/CN=CHAVE CURTA');
-const PASSWORD = 'senha sintética 1';
+const PASSWORD = 'senha-sintetica-1';
 const pfx = (name, ...extra) => { ok('pkcs12', '-export', '-inkey', 'key.pem', '-in', 'cert.pem', '-out', name, '-passout', 'pass:' + PASSWORD, ...extra); return readFileSync(join(dir, name)); };
 const modern = pfx('modern.p12', '-keypbe', 'AES-256-CBC', '-certpbe', 'AES-256-CBC', '-macalg', 'sha256');
 const tripleDES = pfx('3des.p12', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1');
@@ -131,6 +131,28 @@ test('local helper signs with an A1 opened for one attempt, without native code'
   const again = await review(s, {'X-OpenPEP-Signer': 'a1'});
   assert.equal((await s.request('sign', {ticket: again.ticket, hash: again.hash, identity: certificate.id, confirm: true})).status, 409);
   assert.deepEqual(s.calls, []);
+});
+
+test('an opened A1 expires after 10 minutes and is not reachable from a paired web origin', async t => {
+  let time = Date.now();
+  const web = 'https://rx.example.br', s = await local(t, {webOrigins: web, now: () => time}), challenge = 'b'.repeat(64);
+  const {certificate} = await (await s.request('a1', {pfx: modern.toString('base64'), password: PASSWORD})).json();
+  const paired = await (await s.request('pair', {origin: web, challenge})).json();
+  const foreign = (route, body, headers = {}) => fetch(s.origin + '/api/local/' + route, {method: 'POST', headers: {Origin: web, 'Sec-Fetch-Site': 'cross-site', 'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token, 'Content-Type': Buffer.isBuffer(body) ? 'application/pdf' : 'application/json', ...headers}, body: Buffer.isBuffer(body) ? body : JSON.stringify(body)});
+  const prepared = await foreign('prepare', await blankPDF(), {'X-OpenPEP-Signer': 'a1'});
+  assert.equal(prepared.status, 200);
+  assert.doesNotMatch(Buffer.from(await prepared.arrayBuffer()).toString('latin1'), /ETSI\.CAdES/);
+  const ticket = prepared.headers.get('X-Document-Ticket'), hash = prepared.headers.get('X-Document-SHA256');
+  assert.equal((await foreign('appearance', {ticket, hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 612, height: 72 / 792})).status, 422);
+  // The web origin cannot reach the A1 key; the request falls to VIDaaS and fails without consuming the A1.
+  const again = await foreign('prepare', await blankPDF());
+  assert.notEqual((await foreign('sign', {ticket: again.headers.get('X-Document-Ticket'), hash: again.headers.get('X-Document-SHA256'), identity: certificate.id, confirm: true})).status, 200);
+  const local1 = await review(s, {'X-OpenPEP-Signer': 'a1'});
+  const marked = await s.request('appearance', {ticket: local1.ticket, hash: local1.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 420, height: 72 / 595});
+  assert.equal(marked.status, 200, 'the A1 is still open locally after the web attempts');
+  local1.ticket = marked.headers.get('X-Document-Ticket'); local1.hash = marked.headers.get('X-Document-SHA256');
+  time += 600_001;
+  assert.equal((await s.request('sign', {ticket: local1.ticket, hash: local1.hash, identity: certificate.id, confirm: true})).status, 409);
 });
 
 test('expired A1 certificates and paired web origins are refused', async t => {

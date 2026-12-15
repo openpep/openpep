@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CMS (CAdES) detached signature for a PDF prepared with SubFilter ETSI.CAdES.detached.
 // Signed attributes follow the ICP-Brasil PAdES AD-RB policy, which mandates contentType,
-// messageDigest, signing-certificate-v2 and signature-policy-identifier. A synthetic or
-// non ICP-Brasil certificate still produces this structure; it does not make the
-// signature an ICP-Brasil one, and revocation or chain validation are not performed here.
+// messageDigest, signing-certificate-v2 and signature-policy-identifier. The PDF dictionary
+// still uses Adobe.PPKLite/ETSI.CAdES.detached, while DOC-ICP-15.03 table A.18 lists
+// PBAD_PAdES/PBAD.PAdES: conformity is not claimed until the ITI validator accepts it.
+// Chain, revocation and ICP-Brasil trust are not checked here.
 import {createHash, sign as rsaSign, verify as rsaVerify} from 'node:crypto';
 import {parse, raw, seq, set, octet, nul, ia5, int, oid, tlv} from './der.mjs';
 
-// Source: http://politicas.icpbrasil.gov.br/LPA_PAdES.der (LPA retrieved 2026-12-15,
-// next update 2027-01-01). AD-RB v1.3 signing period 2025-07-23 to 2037-10-22.
-// The digest is SHA-256 of PA_PAdES_AD_RB_v1_3.der, checked against the LPA entry.
+// Source: http://politicas.icpbrasil.gov.br/LPA_PAdES.der (retrieved 2026-12-15, next
+// update 2027-01-01): AD-RB v1.3, signing period 2025-07-23 to 2037-10-22. The PA file
+// (SHA-256 23da544a…54dd, as listed in the LPA) carries its own signPolicyHash. DOC-ICP-15.03
+// v9.0, annex A, nota 2: sigPolicyId uses that internal hash, not the LPA file hash.
 export const ICP_BRASIL_AD_RB = Object.freeze({
   oid: '2.16.76.1.7.1.11.1.3',
   uri: 'http://politicas.icpbrasil.gov.br/PA_PAdES_AD_RB_v1_3.der',
-  sha256: '23da544aef71f7a75dc85fa6e17a83875741e4baef41ec178258a5c86ace54dd',
+  sha256: '23e4be4b9b362172e4ebb0e72b86a133ece5aad843d8651c6e38a0ba3f08fc60',
 });
 const OID = {data: '1.2.840.113549.1.7.1', signedData: '1.2.840.113549.1.7.2', contentType: '1.2.840.113549.1.9.3',
   messageDigest: '1.2.840.113549.1.9.4', signingCertificateV2: '1.2.840.113549.1.9.16.2.47', sigPolicyId: '1.2.840.113549.1.9.16.2.15',

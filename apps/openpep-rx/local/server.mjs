@@ -49,7 +49,10 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
   let review = null, busy = false;
   // A1 key decrypted in memory for one signing at most, never stored or listed to paired web origins.
   let a1 = null;
-  const a1For = (id, paired) => !paired && a1 && a1.expires > now() && id === a1.id ? a1 : null;
+  const a1For = (id, paired) => {
+    if (a1 && a1.expires <= now()) a1 = null;
+    return !paired && a1 && id === a1.id ? a1 : null;
+  };
   const A1_BRAND = 'Certificado A1 · OpenPEP-Rx';
   const signedFile=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)?db.get('SELECT * FROM rx_signed_files WHERE id=?',id):null;
   const server = createServer(async (req, res) => {
@@ -291,7 +294,7 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
         return json(res, 404, {error: 'Operação indisponível.'});
       } catch (error) {
         if (url.pathname==='/api/local/document-share'||url.pathname==='/api/local/settings'||url.pathname.startsWith('/api/local/sncr/')) return json(res, 422, {error:error.message || 'Confira os dados.'});
-        return json(res, 422, {error: 'A operação não foi concluída. Confira o PDF e o VIDaaS Connect. Para tentar novamente, revise o arquivo outra vez.'});
+        return json(res, 422, {error: 'A operação não foi concluída. Confira o PDF e o certificado. Para tentar novamente, revise o arquivo outra vez.'});
       }
     }
     if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, {error: 'Método não permitido.'});
