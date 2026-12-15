@@ -4,12 +4,15 @@ import {PDFDocument, PDFName, PDFHexString, PDFString} from 'pdf-lib';
 import {drawAppearance} from './appearance.mjs';
 // PDF library owns the object tree, xref and AcroForm. Only fixed-size placeholders
 // are patched after serialization. Never rewrite the PDF after signing.
-export async function prepareSignature(bytes, {appearance} = {}) {
+// format 'cades': PAdES baseline dictionary (ETSI.CAdES.detached, signing time in /M).
+export async function prepareSignature(bytes, {appearance, format = 'pkcs7', date = new Date()} = {}) {
+  if (!['pkcs7', 'cades'].includes(format)) throw Error('Formato de assinatura inválido.');
   if (bytes.length > 20 * 1024 * 1024 || !Buffer.from(bytes).subarray(0, 5).equals(Buffer.from('%PDF-')) || /\/ByteRange\b/.test(Buffer.from(bytes).toString('latin1'))) throw Error('PDF não aceito para assinatura.');
   const doc = await PDFDocument.load(bytes, {updateMetadata: false});
   if (doc.isEncrypted || doc.getPageCount() === 0 || doc.catalog.has(PDFName.of('AcroForm'))) throw Error('PDF não aceito para assinatura.');
   const ctx = doc.context, page = appearance ? await drawAppearance(doc,appearance) : doc.getPage(0), capacity = 32768;
-  const sig = ctx.register(ctx.obj({Type: 'Sig', Filter: 'Adobe.PPKLite', SubFilter: 'adbe.pkcs7.detached',
+  const sig = ctx.register(ctx.obj({Type: 'Sig', Filter: 'Adobe.PPKLite', SubFilter: format === 'cades' ? 'ETSI.CAdES.detached' : 'adbe.pkcs7.detached',
+    ...(format === 'cades' ? {M: PDFString.fromDate(date)} : {}),
     ByteRange: [0, 9999999999, 9999999999, 9999999999], Contents: PDFHexString.of('0'.repeat(capacity * 2))}));
   const widget = ctx.register(ctx.obj({Type: 'Annot', Subtype: 'Widget', FT: 'Sig', Rect: [0, 0, 0, 0],
     T: PDFString.of('OpenPEPLocalSignature'), V: sig, F: 132, P: page.ref}));
