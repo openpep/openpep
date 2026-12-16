@@ -139,3 +139,13 @@ test('a click on the page places the stamp under the pointer', {skip}, async () 
     for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(got[key] - wanted[key]) < 1e-3, `${label}: ${key} ${got[key]} != ${wanted[key]}`);
   });
 });
+
+test('swapping in the preview keeps the reader where they were', {skip}, async () => {
+  const pdf = join(dir, 'keep.pdf');
+  writeFileSync(pdf, await samplePDF());
+  const run = spawnSync(app, ['--check-keep-position', pdf], {encoding: 'utf8', timeout: 60_000});
+  assert.equal(run.status, 0, run.stderr);
+  const [bx, by, ax, ay] = run.stdout.trim().split(' ').map(Number);
+  assert.ok(by > 100, `the check must start away from the top (offset ${by})`);
+  assert.ok(Math.abs(ax - bx) < 0.5 && Math.abs(ay - by) < 0.5, `moved from ${bx},${by} to ${ax},${ay}`);
+});

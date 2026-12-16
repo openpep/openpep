@@ -95,6 +95,25 @@ final class PlacementView: PDFView {
         marker.needsDisplay = true
     }
 
+    /// Swaps in another version of the same PDF (the preview, the signed file, the original again) without
+    /// moving the reader: same scale and same scroll offset, so the stamp is seen where it was clicked.
+    func replaceKeepingPosition(_ replacement: PDFDocument?) {
+        let clip = documentView?.enclosingScrollView?.contentView
+        let origin = clip?.bounds.origin, scale = scaleFactor, auto = autoScales
+        autoScales = false
+        document = replacement
+        scaleFactor = scale
+        layoutDocumentView()
+        if let clip, let origin {
+            clip.scroll(to: origin)
+            documentView?.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+        autoScales = auto
+    }
+
+    /// Scroll offset of the visible area, for SelfCheck --check-keep-position.
+    var scrollOrigin: NSPoint? { documentView?.enclosingScrollView?.contentView.bounds.origin }
+
     /// Headless check (SelfCheck --check-placement): the placement a click at this window point would give.
     func placement(at windowPoint: NSPoint, size: CGFloat) -> Placement? {
         self.size = size

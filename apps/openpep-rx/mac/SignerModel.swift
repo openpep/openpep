@@ -107,7 +107,6 @@ import UniformTypeIdentifiers
         if placing { pdfView.stopPlacing(); placing = false; status = "Posicionamento cancelado."; return }
         guard canPlace, let selected, let original else { return }
         resetReview()
-        pdfView.document = PDFDocument(data: original)
         let logo = NSImage(contentsOf: resources.appendingPathComponent(selected.icp ? "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png" : "assets/openpep-mark.png"))
         placing = true
         status = "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
@@ -125,10 +124,10 @@ import UniformTypeIdentifiers
         placing = false
         guard let selected else { return }
         review(PDFPreparer.Appearance(page: placement.page, x: placement.x, y: placement.y, width: placement.width, height: placement.height,
-                                      name: selected.identity.name, icp: selected.icp, brand: selected.brand), page: placement.page)
+                                      name: selected.identity.name, icp: selected.icp, brand: selected.brand))
     }
 
-    private func review(_ appearance: PDFPreparer.Appearance?, page: Int = 1) {
+    private func review(_ appearance: PDFPreparer.Appearance?) {
         guard let original else { return }
         busy = true
         status = "Preparando a prévia…"
@@ -137,8 +136,8 @@ import UniformTypeIdentifiers
             do {
                 let result = try await preparer.prepare(original, appearance: appearance)
                 prepared = result
-                pdfView.document = PDFDocument(data: result.pdf)
-                if let target = pdfView.document?.page(at: page - 1) { pdfView.go(to: target) }
+                pdfView.replaceKeepingPosition(PDFDocument(data: result.pdf))
+                previewShown = true
                 authorized = false
                 status = (appearance == nil ? "Assinatura sem marca visual. " : "Assinatura posicionada. ")
                     + "Confira a prévia, marque a autorização e clique em Assinar."
@@ -146,11 +145,15 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// The prepared preview, not the original, is on screen.
+    private var previewShown = false
+
     private func resetReview() {
         if placing { pdfView.stopPlacing(); placing = false }
         prepared = nil
         authorized = false
-        if signed == nil, let original { pdfView.document = PDFDocument(data: original) }
+        if signed == nil, previewShown, let original { pdfView.replaceKeepingPosition(PDFDocument(data: original)) }
+        previewShown = false
     }
 
     // MARK: Signing
@@ -179,12 +182,13 @@ import UniformTypeIdentifiers
                     throw LocalSignerError.message("O documento assinado não corresponde à prévia.")
                 }
                 signed = result
-                pdfView.document = PDFDocument(data: result)
+                pdfView.replaceKeepingPosition(PDFDocument(data: result))
                 status = "PDF assinado. Integridade e certificado signatário conferidos neste computador."
                 save()
             } catch {
                 status = message(error) + " Para tentar de novo, posicione a assinatura outra vez."
-                if let original { pdfView.document = PDFDocument(data: original) }
+                if let original { pdfView.replaceKeepingPosition(PDFDocument(data: original)) }
+                previewShown = false
             }
         }
     }

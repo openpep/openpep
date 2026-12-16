@@ -9,6 +9,7 @@ import Security
 ///   --check-prepare <in.pdf> <out.pdf> <options.json>   prepares the PDF as the app does
 ///   --check-icp <cases.json>                            one line, true or false, per chain
 ///   --check-placement <cases.json>                      one JSON line per simulated click
+///   --check-keep-position <in.pdf>                       scroll offsets before and after swapping the document
 /// Only synthetic files and the public embedded CAs are passed; no keychain, token or network is used.
 enum SelfCheck {
     static func run(_ arguments: [String]) -> Never {
@@ -59,6 +60,28 @@ enum SelfCheck {
                         print("{\"page\":\(p.page),\"x\":\(p.x),\"y\":\(p.y),\"width\":\(p.width),\"height\":\(p.height)}")
                     } else { print("null") }
                 }
+            }
+            exit(0)
+        case ("--check-keep-position", 3):
+            // Scrolls a continuous view into page 2, swaps in another copy of the PDF and prints both offsets.
+            MainActor.assumeIsolated {
+                _ = NSApplication.shared
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+                let view = PlacementView(frame: window.contentLayoutRect)
+                window.contentView = view
+                view.displayMode = .singlePageContinuous
+                view.autoScales = true
+                view.document = PDFDocument(url: URL(fileURLWithPath: arguments[2]))
+                view.layoutSubtreeIfNeeded()
+                view.layoutDocumentView()
+                guard let page = view.document?.page(at: 1), let clip = view.documentView?.enclosingScrollView?.contentView else { exit(1) }
+                view.go(to: PDFDestination(page: page, at: NSPoint(x: 0, y: page.bounds(for: .cropBox).midY)))
+                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y + 37))
+                let before = view.scrollOrigin
+                view.replaceKeepingPosition(PDFDocument(url: URL(fileURLWithPath: arguments[2])))
+                let after = view.scrollOrigin
+                guard let before, let after else { exit(1) }
+                print("\(before.x) \(before.y) \(after.x) \(after.y)")
             }
             exit(0)
         default:
