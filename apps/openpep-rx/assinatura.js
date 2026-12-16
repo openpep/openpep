@@ -6,6 +6,8 @@ const documentShare=createDocumentShare();
 let signedBytes=null,signedID=null;
 const $ = id => document.getElementById(id);
 let token, review, previewURL, signedURL, busy = false, markedIdentity = null, withoutMark = false, placement = null, marker = null, currentFile = null;
+// While floating, the stamp follows the pointer over any page until a click sets it.
+let floating = false, pointer = null;
 const isA1 = () => $('identity').selectedOptions[0]?.dataset.kind === 'a1';
 // Set by the helper only when the certificate chain verified to an ICP-Brasil root on this computer.
 const isICP = () => $('identity').selectedOptions[0]?.dataset.icp === 'true';
@@ -23,11 +25,11 @@ const refresh = () => {
   const ready=!busy && Boolean(review) && Boolean($('identity').value);
   $('position').disabled=$('without-mark').disabled=!ready;
   // A positioned box is enough: Assinar draws the mark and signs in one step.
-  const placed=Boolean(placement) || markedIdentity === $('identity').value || withoutMark;
+  const placed=(Boolean(placement) && !floating) || markedIdentity === $('identity').value || withoutMark;
   $('sign').disabled=!ready || !placed || !$('confirm').checked;
   $('confirm').disabled=!ready || !placed;
 };
-function closePlacement() {marker?.remove();marker=null;placement=null;$('placement').hidden=true;refresh();}
+function closePlacement() {marker?.remove();marker=null;placement=null;floating=false;pointer=null;$('preview').classList.remove('placing');$('placement').hidden=true;refresh();}
 function resetReview() {
   closePlacement(); markedIdentity=null; withoutMark=false;
   review = null; signedBytes=null;signedID=null; $('share-document').hidden=true; $('confirm').checked = false; $('confirm').disabled = true;
@@ -137,8 +139,10 @@ function positionMarker() {
 function attachMarker() {
   marker?.remove();
   const figure=$('preview').querySelector(`[data-page="${$('stamp-page').value}"]`), width=Number(figure.dataset.width),height=Number(figure.dataset.height);
-  const size=Math.min(Number($('stamp-size').value),width*.85,height*200/52*.85);
-  placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*52/200/height};
+  const size=Math.min(Number($('stamp-size').value),width*.85,height*200/52*.85), page=Number(figure.dataset.page);
+  // A new size on the same page keeps the stamp where it was.
+  const previous=placement?.page===page ? placement : null, w=size/width, h=size*52/200/height;
+  placement={page,x:Math.min(previous?.x??.06,1-w),y:Math.min(previous?.y??.06,1-h),width:w,height:h};
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
   const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';logo.style.width=isICP()?Math.max(30,24*200/size)/2+'%':'12%';
   const text=document.createElement('span');text.className='stamp-text';const label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
@@ -146,19 +150,45 @@ function attachMarker() {
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();
   const move=(x,y)=>{placement.x=Math.max(0,Math.min(1-placement.width,x));placement.y=Math.max(0,Math.min(1-placement.height,y));positionMarker();};
   let drag;
-  marker.onpointerdown=e=>{if(busy)return;e.preventDefault();marker.focus();const b=surface.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,px:placement.x,py:placement.y,b};marker.setPointerCapture(e.pointerId);};
+  if(floating){marker.classList.add('floating');marker.style.visibility='hidden';}
+  marker.onpointerdown=e=>{if(busy||floating)return;e.preventDefault();marker.focus();const b=surface.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,px:placement.x,py:placement.y,b};marker.setPointerCapture(e.pointerId);};
   marker.onpointermove=e=>{if(drag&&!busy)move(drag.px+(e.clientX-drag.x)/drag.b.width,drag.py+(e.clientY-drag.y)/drag.b.height);};
   marker.onpointerup=marker.onpointercancel=()=>{drag=null;};
   marker.onkeydown=e=>{if(busy)return;const n=e.shiftKey?10:1,b=surface.getBoundingClientRect(),delta={ArrowLeft:[-n/b.width,0],ArrowRight:[n/b.width,0],ArrowUp:[0,-n/b.height],ArrowDown:[0,n/b.height]}[e.key];if(delta){e.preventDefault();move(placement.x+delta[0],placement.y+delta[1]);}};
-  figure.scrollIntoView({block:'center',behavior:'smooth'});marker.focus();
+  if(!floating){figure.scrollIntoView({block:'center',behavior:'smooth'});marker.focus();}
 }
-$('position').onclick=()=>{
+// Puts the floating stamp under the pointer, on whichever page is there. Returns false off the pages.
+function follow(clientX,clientY){
+  const figure=document.elementFromPoint(clientX,clientY)?.closest('#preview figure[data-page]');
+  if(!figure||!marker)return false;
+  if(Number(figure.dataset.page)!==placement.page){$('stamp-page').value=figure.dataset.page;attachMarker();}
+  const b=marker.parentElement.getBoundingClientRect();
+  placement.x=Math.max(0,Math.min(1-placement.width,(clientX-b.left)/b.width-placement.width/2));
+  placement.y=Math.max(0,Math.min(1-placement.height,(clientY-b.top)/b.height-placement.height/2));
+  marker.style.visibility='';positionMarker();return true;
+}
+function settle(){
+  floating=false;pointer=null;$('preview').classList.remove('placing');
+  marker.classList.remove('floating');marker.focus({preventScroll:true});refresh();
+  status('Assinatura posicionada. Se precisar, ajuste arrastando ou com as setas. Para assinar, marque a autorização e clique em Assinar.');
+}
+$('preview').addEventListener('pointermove',e=>{if(floating&&!busy){pointer=[e.clientX,e.clientY];follow(...pointer);}});
+$('preview').addEventListener('click',e=>{if(floating&&!busy&&follow(e.clientX,e.clientY))settle();});
+document.addEventListener('scroll',()=>{if(floating&&pointer)follow(...pointer);},{capture:true,passive:true});
+document.addEventListener('keydown',e=>{if(floating&&e.key==='Escape'){closePlacement();status('Posicionamento cancelado.');}});
+$('position').onclick=e=>{
   if(busy||!review||!$('identity').value)return;
-  $('confirm').checked=false;withoutMark=false;
+  $('confirm').checked=false;withoutMark=false;marker?.remove();marker=null;placement=null;
   $('stamp-page').replaceChildren(...[...$('preview').querySelectorAll('figure')].map(f=>new Option('Página '+f.dataset.page,f.dataset.page)));
-  $('placement').hidden=false;attachMarker();refresh();status('Arraste a caixa para um espaço livre. Para assinar, marque a autorização e clique em Assinar.');
+  // A pointer click starts the floating stamp; from the keyboard (detail 0) it is placed on the page to move with the arrows.
+  floating=e.detail>0;$('preview').classList.toggle('placing',floating);
+  $('placement').hidden=false;attachMarker();refresh();
+  if(!floating){status('Use as setas para mover a caixa até um espaço livre. Para assinar, marque a autorização e clique em Assinar.');return;}
+  status('Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela.');
+  if($('preview').getBoundingClientRect().top>innerHeight*.6)$('preview').scrollIntoView({block:'start',behavior:'smooth'});
 };
-$('stamp-page').onchange=$('stamp-size').onchange=attachMarker;
+$('stamp-page').onchange=()=>{placement=null;attachMarker();};
+$('stamp-size').onchange=()=>{attachMarker();if(floating&&pointer)follow(...pointer);};
 $('cancel-position').onclick=closePlacement;
 $('without-mark').onclick=()=>{
   if(markedIdentity){status('Para remover uma marca já aplicada, selecione novamente o PDF original.');return;}
