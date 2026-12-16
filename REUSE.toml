@@ -192,6 +192,27 @@ SPDX-License-Identifier = "LicenseRef-OpenPEP-Brand"
 
 
 [[annotations]]
+path = ["apps/openpep-rx/assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "Instituto Nacional de Tecnologia da Informação (ITI); ICP-Brasil trademark, see apps/openpep-rx/assets/icp-brasil/PROVENANCE.md"
+SPDX-License-Identifier = "CC-BY-ND-3.0"
+
+
+[[annotations]]
+path = ["apps/openpep-rx/assets/icp-brasil/ac-raiz/*.crt", "apps/openpep-rx/assets/icp-brasil/ac-intermediarias.crt"]
+precedence = "override"
+SPDX-FileCopyrightText = "Instituto Nacional de Tecnologia da Informação (ITI), AC Raiz da ICP-Brasil"
+SPDX-License-Identifier = "LicenseRef-ICP-Brasil-AC-Raiz"
+
+
+[[annotations]]
+path = ["apps/openpep-rx/assets/icp-brasil/PROVENANCE.md"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Carlos Pedrotti and OpenPEP contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+
+[[annotations]]
 path = ["apps/openpep-rx/assets/fonts/*.ttf", "apps/openpep-rx/assets/fonts/pdf/*.ttf", "apps/openpep-rx/assets/fonts/OFL.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2020 The Inter Project Authors (https://github.com/rsms/inter)"

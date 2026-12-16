@@ -118,7 +118,7 @@ test('local helper signs with an A1 opened for one attempt, without native code'
   await s.request('a1', {pfx: modern.toString('base64'), password: PASSWORD});
   const doc = await review(s, {'X-OpenPEP-Signer': 'a1'});
   assert.match(doc.bytes.toString('latin1'), /ETSI\.CAdES\.detached/);
-  const marked = await s.request('appearance', {ticket: doc.ticket, hash: doc.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 420, height: 72 / 595});
+  const marked = await s.request('appearance', {ticket: doc.ticket, hash: doc.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 180 / 420, height: 46.8 / 595});
   assert.equal(marked.status, 200);
   const final = {ticket: marked.headers.get('X-Document-Ticket'), hash: marked.headers.get('X-Document-SHA256')};
   const signed = await s.request('sign', {...final, identity: certificate.id, confirm: true});
@@ -143,12 +143,12 @@ test('an opened A1 expires after 10 minutes and is not reachable from a paired w
   assert.equal(prepared.status, 200);
   assert.doesNotMatch(Buffer.from(await prepared.arrayBuffer()).toString('latin1'), /ETSI\.CAdES/);
   const ticket = prepared.headers.get('X-Document-Ticket'), hash = prepared.headers.get('X-Document-SHA256');
-  assert.equal((await foreign('appearance', {ticket, hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 612, height: 72 / 792})).status, 422);
+  assert.equal((await foreign('appearance', {ticket, hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 180 / 612, height: 46.8 / 792})).status, 422);
   // The web origin cannot reach the A1 key; the request falls to VIDaaS and fails without consuming the A1.
   const again = await foreign('prepare', await blankPDF());
   assert.notEqual((await foreign('sign', {ticket: again.headers.get('X-Document-Ticket'), hash: again.headers.get('X-Document-SHA256'), identity: certificate.id, confirm: true})).status, 200);
   const local1 = await review(s, {'X-OpenPEP-Signer': 'a1'});
-  const marked = await s.request('appearance', {ticket: local1.ticket, hash: local1.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 420, height: 72 / 595});
+  const marked = await s.request('appearance', {ticket: local1.ticket, hash: local1.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 180 / 420, height: 46.8 / 595});
   assert.equal(marked.status, 200, 'the A1 is still open locally after the web attempts');
   local1.ticket = marked.headers.get('X-Document-Ticket'); local1.hash = marked.headers.get('X-Document-SHA256');
   time += 600_001;
@@ -191,7 +191,7 @@ test('the opened A1 key is dropped by a timer even when no request arrives', asy
   assert.equal(timers.length, 1); assert.equal(timers[0].ms, 600_000);
   const doc = await review(s, {'X-OpenPEP-Signer': 'a1'});
   timers[0].run(); // ten minutes later, with no request in between
-  const closed = await s.request('appearance', {ticket: doc.ticket, hash: doc.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 420, height: 72 / 595});
+  const closed = await s.request('appearance', {ticket: doc.ticket, hash: doc.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 180 / 420, height: 46.8 / 595});
   assert.equal(closed.status, 409);
   const body = await closed.json();
   assert.equal(body.a1Closed, true); assert.match(body.error, /Abra o certificado A1 novamente/);

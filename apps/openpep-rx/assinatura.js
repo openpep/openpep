@@ -7,6 +7,8 @@ let signedBytes=null,signedID=null;
 const $ = id => document.getElementById(id);
 let token, review, previewURL, signedURL, busy = false, markedIdentity = null, withoutMark = false, placement = null, marker = null, currentFile = null;
 const isA1 = () => $('identity').selectedOptions[0]?.dataset.kind === 'a1';
+// Set by the helper only when the certificate chain verified to an ICP-Brasil root on this computer.
+const isICP = () => $('identity').selectedOptions[0]?.dataset.icp === 'true';
 let a1Timer = null;
 // The helper drops the A1 key after one signing attempt, a failed opening or 10 minutes:
 // remove it from the list too, so the next PDF is prepared for the certificate still available.
@@ -20,8 +22,10 @@ const status = text => { $('status').textContent = text; };
 const refresh = () => {
   const ready=!busy && Boolean(review) && Boolean($('identity').value);
   $('position').disabled=$('without-mark').disabled=!ready;
-  $('sign').disabled=!ready || Boolean(placement) || !(markedIdentity === $('identity').value || withoutMark) || !$('confirm').checked;
-  $('confirm').disabled=!ready || Boolean(placement) || !(markedIdentity === $('identity').value || withoutMark);
+  // A positioned box is enough: Assinar draws the mark and signs in one step.
+  const placed=Boolean(placement) || markedIdentity === $('identity').value || withoutMark;
+  $('sign').disabled=!ready || !placed || !$('confirm').checked;
+  $('confirm').disabled=!ready || !placed;
 };
 function closePlacement() {marker?.remove();marker=null;placement=null;$('placement').hidden=true;refresh();}
 function resetReview() {
@@ -88,7 +92,7 @@ $('certificates').onclick = async () => {
   $('identity').replaceChildren(new Option('Selecione o titular', ''));
   try {
     const {certificates} = await (await api('certificates', {})).json();
-    for (const cert of certificates) $('identity').add(new Option(cert.name, cert.id));
+    for (const cert of certificates) { const option = new Option(cert.name, cert.id); option.dataset.icp = String(cert.icp === true); $('identity').add(option); }
     $('a1-password').value = '';
     status(certificates.length ? 'Selecione o titular e confira o documento.' : 'Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect.');
   } catch (error) { status(error.message); }
@@ -110,11 +114,11 @@ $('a1-open').onclick = async () => {
     let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
     const {certificate} = await (await api('a1', {pfx: btoa(binary), password: $('a1-password').value})).json();
     for (const option of [...$('identity').options]) if (option.dataset.kind === 'a1') option.remove();
-    const option = new Option(certificate.name + ' (A1)', certificate.id); option.dataset.kind = 'a1'; option.dataset.name = certificate.name;
+    const option = new Option(certificate.name + ' (A1)', certificate.id); option.dataset.kind = 'a1'; option.dataset.name = certificate.name; option.dataset.icp = String(certificate.icp === true);
     $('identity').add(option); $('identity').value = certificate.id;
     clearTimeout(a1Timer);
     a1Timer = setTimeout(async () => { await dropA1(); status('O certificado A1 foi fechado após 10 minutos. Abra-o novamente para assinar.'); }, 600_000);
-    status('Certificado A1 aberto por até 10 minutos, para uma assinatura. Confira o documento.');
+    status('Certificado A1 aberto por até 10 minutos, para uma assinatura.' + (certificate.icp ? ' Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação.' : '') + ' Confira o documento.');
     opened = true;
   } catch (error) { status(error.message); failed = true; }
   finally { $('a1-password').value = ''; $('a1-file').value = ''; lock(false); }
@@ -127,16 +131,17 @@ function positionMarker() {
   const surface=marker.parentElement, box=surface.getBoundingClientRect();
   marker.style.left=placement.x*100+'%';marker.style.top=placement.y*100+'%';
   marker.style.width=placement.width*100+'%';marker.style.height=placement.height*100+'%';
-  marker.style.fontSize=Math.max(7,box.width*placement.width/22)+'px';
+  // 1em is the name's 8 pt on the 200 pt-wide stamp drawn by local/appearance.mjs.
+  marker.style.fontSize=box.width*placement.width*8/200+'px';
 }
 function attachMarker() {
   marker?.remove();
   const figure=$('preview').querySelector(`[data-page="${$('stamp-page').value}"]`), width=Number(figure.dataset.width),height=Number(figure.dataset.height);
-  const size=Math.min(Number($('stamp-size').value),width*.85,height*220/72*.85);
-  placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*72/220/height};
+  const size=Math.min(Number($('stamp-size').value),width*.85,height*200/52*.85);
+  placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*52/200/height};
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
-  const logo=document.createElement('img');logo.src='openpep-mark.png';logo.alt='';
-  const text=document.createElement('span'),label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
+  const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';logo.style.width=isICP()?Math.max(30,24*200/size)/2+'%':'12%';
+  const text=document.createElement('span');text.className='stamp-text';const label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
   label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();
   const move=(x,y)=>{placement.x=Math.max(0,Math.min(1-placement.width,x));placement.y=Math.max(0,Math.min(1-placement.height,y));positionMarker();};
@@ -151,7 +156,7 @@ $('position').onclick=()=>{
   if(busy||!review||!$('identity').value)return;
   $('confirm').checked=false;withoutMark=false;
   $('stamp-page').replaceChildren(...[...$('preview').querySelectorAll('figure')].map(f=>new Option('Página '+f.dataset.page,f.dataset.page)));
-  $('placement').hidden=false;attachMarker();refresh();status('Posicione a caixa e clique em Aplicar posição. Depois confira a prévia final.');
+  $('placement').hidden=false;attachMarker();refresh();status('Arraste a caixa para um espaço livre. Para assinar, marque a autorização e clique em Assinar.');
 };
 $('stamp-page').onchange=$('stamp-size').onchange=attachMarker;
 $('cancel-position').onclick=closePlacement;
@@ -180,6 +185,12 @@ async function history(){
 }
 $('sign').onclick = async () => {
   if (busy || !review || !$('confirm').checked || !$('identity').value) return;
+  if (placement) {
+    // The helper draws the mark at the reviewed position; the marked bytes are shown and then signed.
+    lock(true); status('Aplicando a assinatura…');
+    try { const response=await api('appearance',{...review,...placement,identity:$('identity').value}); closePlacement(); await displayPrepared(response); markedIdentity=$('identity').value; }
+    catch (error) { resetReview(); status(error.message); if (error.a1Closed) dropA1(); lock(false); return; }
+  }
   const request = {...review, identity: $('identity').value, confirm: true};
   const a1 = isA1();
   review = null; lock(true); status(a1 ? 'Assinando com o certificado A1…' : 'Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido.');

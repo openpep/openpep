@@ -12,13 +12,16 @@ MODULE = """
 .env.example LICENSING.md sbom.cdx.json data/PROVENANCE.md .gitignore .vercelignore LICENSE NOTICE README.md
 LICENSES/CC-BY-4.0.txt LICENSES/LicenseRef-OpenPEP-Brand.txt LICENSES/Apache-2.0.txt
 LICENSES/LicenseRef-Anvisa-Reference.txt LICENSES/LicenseRef-Anvisa-Catalogs.txt
+LICENSES/CC-BY-ND-3.0.txt LICENSES/LicenseRef-ICP-Brasil-AC-Raiz.txt
 package.json package-lock.json vercel.json build.mjs openpep-module.mjs Abrir-OpenPEP-Rx.command
 cep.js contato.js compartilhar-documento.js compartilhar-documento.css local-client.js conectar.html conectar.js index.html inicio.css inicio.js app.js domain.js styles.css openpep.css assinatura.html assinatura.js assinatura.css pdf-preview.js
 dados-locais.html dados-locais.css dados-locais.js portal-sncr.html portal-sncr.css portal-sncr.js
 numeros.html numeros.css numeros.js receita.html receita.css receita.js
 sncr.html sncr.css sncr.js verificar.html verificar.css verificar.js acesso.css
 transicao.css transicao.js medicamentos.js telefone.mjs
-assets/openpep-mark.png assets/fonts/PROVENANCE.json assets/fonts/OFL.txt
+assets/openpep-mark.png assets/icp-brasil/PROVENANCE.md assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png
+assets/icp-brasil/ac-raiz/ICP-Brasilv4.crt assets/icp-brasil/ac-raiz/ICP-Brasilv5.crt assets/icp-brasil/ac-raiz/ICP-Brasilv6.crt
+assets/icp-brasil/ac-raiz/ICP-Brasilv12.crt assets/icp-brasil/ac-raiz/ICP-Brasilv13.crt assets/icp-brasil/ac-intermediarias.crt assets/fonts/PROVENANCE.json assets/fonts/OFL.txt
 assets/fonts/inter-400.ttf assets/fonts/inter-500.ttf assets/fonts/inter-600.ttf assets/fonts/inter-700.ttf
 assets/fonts/pdf/README.md assets/fonts/pdf/inter-400-latin.ttf assets/fonts/pdf/inter-500-latin.ttf
 assets/fonts/pdf/inter-600-latin.ttf assets/fonts/pdf/inter-700-latin.ttf
@@ -28,7 +31,7 @@ scripts/build-signer.mjs scripts/test-public.mjs scripts/preparar-documentos.mjs
 integracao/openpep/clinical-web.patch integracao/openpep/README.md
 qa/receita-local-server.mjs qa/sncr-local-server.mjs
 local/VIDaaSSigner.swift local/appearance.mjs local/prepare-pdf.mjs local/native.mjs local/server.mjs
-local/der.mjs local/pkcs12.mjs local/cades.mjs
+local/der.mjs local/pkcs12.mjs local/cades.mjs local/icp-brasil.mjs
 hosted/relay.mjs hosted/exports.mjs hosted/worker.mjs hosted/schema.sql hosted/build-site.mjs hosted/db-schema.ts
 local/lots.mjs integracao/sncr-lote.mjs integracao/sncr-portal-keys.json tests/d1-fixture.mjs
 documentos/worker.mjs documentos/schema.sql documentos/db-schema.ts documentos/build-site.mjs documentos/index.html documentos/documentos.js documentos/documentos.css hosted/documents.mjs local/publications.mjs local/backup.mjs
@@ -37,7 +40,7 @@ local/web-bridge.mjs local/database.mjs local/runtime-lock.mjs local/schema.sql 
 
 # Explicit list: the publication contains only the local signing runtime,
 # synthetic prescription demo, and the SNCR adapter and its migrations.
-PUBLIC_TESTS = 'client-syntax documento domain ledger medicamentos origin openpep-module rce receita retencao sncr-numbers sncr-producao sncr-current-format sncr termo local-signature a1-signature local-prescription hosted-relay sncr-transfer documents-publication cep-contatos'.split()
+PUBLIC_TESTS = 'client-syntax documento domain ledger medicamentos origin openpep-module rce receita retencao sncr-numbers sncr-producao sncr-current-format sncr termo local-signature a1-signature icp-brasil local-prescription hosted-relay sncr-transfer documents-publication cep-contatos'.split()
 GROUPS = {
     'references/anvisa-modelos': 'notificacao-de-receita-a-eletronica.pdf notificacao-de-receita-b-eletronica.pdf notificacao-de-receita-b2-eletronica.pdf notificacao-de-receita-retinoides-eletronica.pdf notificacao-de-receita-talidomida-eletronica.pdf receita-de-controle-especial-eletronica.pdf',
     'api': 'cep.mjs http-utils.mjs db.mjs documento.mjs entry-oidc.mjs entry-proof.mjs ledger.mjs origin.mjs receita-doc.mjs receita.mjs sncr-callback-edge.mjs sncr-numbers.mjs sncr-probe-edge.mjs sncr-probe.mjs sncr-return.mjs sncr.mjs store.mjs termo-doc.mjs',

@@ -63,6 +63,17 @@ enum LocalPDFSigner {
                 name: SecCertificateCopySubjectSummary(certificate) as String? ?? "Certificado local")
         }
     }
+    /// Certificates the system can link to the signer offline (keychain, no network fetch), leaf first.
+    /// The helper decides from them whether the stamp may carry the ICP-Brasil mark.
+    static func chain(of certificate: Data) -> [Data] {
+        guard let leaf = SecCertificateCreateWithData(nil, certificate as CFData) else { return [] }
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates(leaf, SecPolicyCreateBasicX509(), &trust) == errSecSuccess, let trust else { return [certificate] }
+        SecTrustSetNetworkFetchAllowed(trust, false)
+        _ = SecTrustEvaluateWithError(trust, nil)
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], !chain.isEmpty else { return [certificate] }
+        return chain.prefix(10).map { SecCertificateCopyData($0) as Data }
+    }
     static func sign(_ prepared: LocalPDFSignaturePreparation, with identity: Identity) throws -> Data {
         var encoder: CMSEncoder?
         try check(CMSEncoderCreate(&encoder))
@@ -167,7 +178,8 @@ func run() throws {
     guard CommandLine.arguments.count == 2 else { throw LocalSignerError.invalidPDF }
     switch CommandLine.arguments[1] {
     case "list":
-        try output(LocalPDFSigner.identities().map { ["id": $0.id, "name": $0.name] })
+        try output(LocalPDFSigner.identities().map { ["id": $0.id, "name": $0.name,
+            "chain": LocalPDFSigner.chain(of: $0.certificate).map { $0.base64EncodedString() }] })
     case "sign":
         var raw = Data()
         while let chunk = try FileHandle.standardInput.read(upToCount: 65536), !chunk.isEmpty {
@@ -185,7 +197,8 @@ func run() throws {
     case "self-test":
         guard LocalPDFSigner.acceptsToken("br.com.valid.vidaas.connect.vidaasConnectToken:synthetic"),
               !LocalPDFSigner.acceptsToken("other-token"),
-              !LocalPDFSigner.acceptsToken("br.com.valid.vidaas.connect.vidaasConnectToken.other") else { throw LocalSignerError.invalidPDF }
+              !LocalPDFSigner.acceptsToken("br.com.valid.vidaas.connect.vidaasConnectToken.other"),
+              LocalPDFSigner.chain(of: Data([0x30, 0x00])).isEmpty else { throw LocalSignerError.invalidPDF }
         let prepared = try LocalPDFSignaturePreparation(pdf: Data("PDF<00000000>END".utf8), byteRange: [0, 3, 13, 3])
         let filled = try prepared.inserting(Data([1, 2]))
         guard String(data: filled, encoding: .utf8) == "PDF<01020000>END" else { throw LocalSignerError.invalidPDF }

@@ -24,6 +24,9 @@ PDF.js. Cada portal deve versionar seu próprio lockfile e migrações. Instalar
 ou construir o módulo não provisiona hospedagem nem cria contas externas.
 
 Inter usa SIL OFL-1.1, com fontes e hashes em `assets/fonts/PROVENANCE.json`.
+A marca ICP-Brasil e os certificados de AC Raiz e intermediárias vêm do ITI sem alteração, com
+origem, hashes e termos em `assets/icp-brasil/PROVENANCE.md`: a marca identifica
+assinaturas cuja cadeia chega a essas raízes, que o auxiliar confere sem rede.
 Os catálogos e modelos de referência têm termos separados; consulte `NOTICE`
 e os arquivos `LICENSES/LicenseRef-Anvisa-*.txt`. A lista acima é um inventário para
 revisão, não uma aprovação automática de todas as licenças transitivas.

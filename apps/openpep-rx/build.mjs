@@ -26,6 +26,7 @@ for (const file of staticFiles) {
   else await cp(path.join(root, file), path.join(staticDir, file));
 }
 await cp(logoSource, path.join(staticDir, 'openpep-mark.png'));
+await cp(path.join(root, 'assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png'), path.join(staticDir, 'icp-brasil.png'));
 await cp(path.join(root, 'fixtures/assinatura-local.pdf'), path.join(staticDir, 'assinatura-local.pdf'));
 await cp(path.join(root, 'assets/fonts'), path.join(staticDir, 'fonts'), { recursive: true });
 // PDF.js renders the exact prepared bytes in the local browser; all assets stay on this origin.
