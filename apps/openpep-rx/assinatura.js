@@ -7,6 +7,8 @@ let signedBytes=null,signedID=null;
 const $ = id => document.getElementById(id);
 let token, review, previewURL, signedURL, busy = false, markedIdentity = null, withoutMark = false, placement = null, marker = null, currentFile = null;
 const isA1 = () => $('identity').selectedOptions[0]?.dataset.kind === 'a1';
+// Set by the helper only when the certificate chain verified to an ICP-Brasil root on this computer.
+const isICP = () => $('identity').selectedOptions[0]?.dataset.icp === 'true';
 let a1Timer = null;
 // The helper drops the A1 key after one signing attempt, a failed opening or 10 minutes:
 // remove it from the list too, so the next PDF is prepared for the certificate still available.
@@ -88,7 +90,7 @@ $('certificates').onclick = async () => {
   $('identity').replaceChildren(new Option('Selecione o titular', ''));
   try {
     const {certificates} = await (await api('certificates', {})).json();
-    for (const cert of certificates) $('identity').add(new Option(cert.name, cert.id));
+    for (const cert of certificates) { const option = new Option(cert.name, cert.id); option.dataset.icp = String(cert.icp === true); $('identity').add(option); }
     $('a1-password').value = '';
     status(certificates.length ? 'Selecione o titular e confira o documento.' : 'Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect.');
   } catch (error) { status(error.message); }
@@ -110,11 +112,11 @@ $('a1-open').onclick = async () => {
     let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
     const {certificate} = await (await api('a1', {pfx: btoa(binary), password: $('a1-password').value})).json();
     for (const option of [...$('identity').options]) if (option.dataset.kind === 'a1') option.remove();
-    const option = new Option(certificate.name + ' (A1)', certificate.id); option.dataset.kind = 'a1'; option.dataset.name = certificate.name;
+    const option = new Option(certificate.name + ' (A1)', certificate.id); option.dataset.kind = 'a1'; option.dataset.name = certificate.name; option.dataset.icp = String(certificate.icp === true);
     $('identity').add(option); $('identity').value = certificate.id;
     clearTimeout(a1Timer);
     a1Timer = setTimeout(async () => { await dropA1(); status('O certificado A1 foi fechado após 10 minutos. Abra-o novamente para assinar.'); }, 600_000);
-    status('Certificado A1 aberto por até 10 minutos, para uma assinatura. Confira o documento.');
+    status('Certificado A1 aberto por até 10 minutos, para uma assinatura.' + (certificate.icp ? ' Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação.' : '') + ' Confira o documento.');
     opened = true;
   } catch (error) { status(error.message); failed = true; }
   finally { $('a1-password').value = ''; $('a1-file').value = ''; lock(false); }
@@ -132,10 +134,13 @@ function positionMarker() {
 function attachMarker() {
   marker?.remove();
   const figure=$('preview').querySelector(`[data-page="${$('stamp-page').value}"]`), width=Number(figure.dataset.width),height=Number(figure.dataset.height);
+  // The ICP-Brasil mark needs the Padrão or Grande size to stay above the manual's 30 px minimum.
+  $('stamp-size').querySelector('option[value="160"]').disabled=isICP();
+  if(isICP()&&Number($('stamp-size').value)<200)$('stamp-size').value='220';
   const size=Math.min(Number($('stamp-size').value),width*.85,height*220/72*.85);
   placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*72/220/height};
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
-  const logo=document.createElement('img');logo.src='openpep-mark.png';logo.alt='';
+  const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';if(isICP())logo.style.width='max(30px,15.5%)';
   const text=document.createElement('span'),label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
   label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();

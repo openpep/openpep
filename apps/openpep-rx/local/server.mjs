@@ -11,6 +11,7 @@ import {certificateName} from './appearance.mjs';
 import {native} from './native.mjs';
 import {readPKCS12} from './pkcs12.mjs';
 import {signPreparedPDF} from './cades.mjs';
+import {ICP_BRASIL_ROOTS, chainsToICPBrasil, certificatesFromBase64} from './icp-brasil.mjs';
 import {LocalDatabase, dataDirectory, ownerOf} from './database.mjs';
 import {createPrescriptions, profileInput, officeInput} from './prescriptions.mjs';
 import {createLocalSNCR, sncrConfig} from './sncr.mjs';
@@ -33,7 +34,7 @@ async function input(req, max) {
 }
 const types = {html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', png: 'image/png', json: 'application/json', ttf: 'font/ttf', webp: 'image/webp', pdf: 'application/pdf', mjs: 'text/javascript', wasm: 'application/wasm', pfb: 'application/octet-stream', bcmap: 'application/octet-stream'};
 
-export function createLocalServer({signer = native, prepare = prepareSignature, now = Date.now, timer = setTimeout, available, database, fetcher = fetch, webOrigins,lotOptions,publicationOptions} = {}) {
+export function createLocalServer({signer = native, prepare = prepareSignature, now = Date.now, timer = setTimeout, icpRoots = ICP_BRASIL_ROOTS, available, database, fetcher = fetch, webOrigins,lotOptions,publicationOptions} = {}) {
   const findCEP=createCEPLookup({fetcher,now});
   const token = randomBytes(32).toString('hex');
   // Single-use launch key shown only in the helper's terminal. Opening it sets the
@@ -59,6 +60,12 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
   const a1Closed = (id, paired) => !paired && id === a1Last && !a1For(id, paired);
   const A1_CLOSED = {error: 'O certificado A1 foi fechado. Abra o certificado A1 novamente e selecione o PDF outra vez.', a1Closed: true};
   const A1_BRAND = 'Certificado A1 · OpenPEP-Rx';
+  // The ICP-Brasil mark goes into the stamp only when the chain verifies to an ICP-Brasil root here.
+  const icpBrasil = (leaf, intermediates) => chainsToICPBrasil(leaf, intermediates, {roots: icpRoots, now: now()});
+  const tokenCertificates = async () => (await signer('list')).map(({id, name, chain}) => {
+    const [leaf, ...rest] = certificatesFromBase64(chain);
+    return {id, name, icp: Boolean(leaf) && digest(leaf.raw) === id && icpBrasil(leaf, rest)};
+  });
   const signedFile=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)?db.get('SELECT * FROM rx_signed_files WHERE id=?',id):null;
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -205,7 +212,7 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
         }
         if (url.pathname === '/api/local/certificates') {
           busy = true;
-          try { return json(res, 200, {certificates: await signer('list')}); }
+          try { return json(res, 200, {certificates: await tokenCertificates()}); }
           finally { busy = false; }
         }
         if (url.pathname === '/api/local/a1') {
@@ -223,10 +230,10 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
             if (!(Date.parse(certificate.validFrom) <= now() && now() <= Date.parse(certificate.validTo))) return json(res, 422, {error: 'O certificado A1 está fora do prazo de validade.'});
             // X509Certificate.subject escapes RFC 2253 specials (\, \+ ...): unescape for display.
             const name = certificateName(((certificate.subject.match(/^CN=(.+)$/m) || [])[1] || '').replace(/\\(.)/g, '$1')) || 'Certificado A1';
-            const entry = {id: digest(certificate.raw), name, signer, expires: now() + 600_000};
+            const entry = {id: digest(certificate.raw), name, signer, icp: icpBrasil(certificate, signer.chain.slice(1)), expires: now() + 600_000};
             entry.timer = timer(() => { if (a1 === entry) closeA1(); }, 600_000); entry.timer.unref?.();
             a1 = entry;
-            return json(res, 200, {certificate: {id: a1.id, name, kind: 'a1'}});
+            return json(res, 200, {certificate: {id: a1.id, name, kind: 'a1', icp: a1.icp}});
           } finally { busy = false; }
         }
         if (url.pathname === '/api/local/prepare') {
@@ -249,10 +256,10 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
             const body=JSON.parse((await input(req,8192)).toString());
             if (!review || review.expires<=now() || body.ticket!==review.ticket || body.hash!==review.hash || !/^[a-f0-9]{64}$/.test(body.identity || '')) return json(res,409,{error:'Selecione e revise o PDF novamente.'});
             if (a1Closed(body.identity,paired)) return json(res,409,A1_CLOSED);
-            const local=a1For(body.identity,paired),cert=local||(await signer('list')).find(c=>c.id===body.identity);
+            const local=a1For(body.identity,paired),cert=local||(await tokenCertificates()).find(c=>c.id===body.identity);
             if(!cert) throw Error('Certificado indisponível.');
             const format=local?'cades':'pkcs7';
-            const appearance={page:body.page,x:body.x,y:body.y,width:body.width,height:body.height,name:certificateName(cert.name),...(local?{brand:A1_BRAND}:{})};
+            const appearance={page:body.page,x:body.x,y:body.y,width:body.width,height:body.height,name:certificateName(cert.name),icp:cert.icp===true,...(local?{brand:A1_BRAND}:{})};
             const prepared=await prepare(review.original,{appearance,format,date:new Date(now())}),pdf=Buffer.from(prepared.pdf),hash=digest(pdf),ticket=randomBytes(32).toString('hex');
             review={original:review.original,pdf,range:prepared.range,hash,ticket,format,identity:body.identity,expires:now()+600_000};
             res.writeHead(200,{'Content-Type':'application/pdf','X-Document-Ticket':ticket,'X-Document-SHA256':hash});

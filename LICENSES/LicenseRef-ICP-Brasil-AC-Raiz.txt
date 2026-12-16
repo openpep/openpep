@@ -1,0 +1,11 @@
+Certificados das Autoridades Certificadoras Raiz da ICP-Brasil
+
+Os arquivos em apps/openpep-rx/assets/icp-brasil/ac-raiz reproduzem, sem
+alteração, certificados de AC Raiz publicados pelo Instituto Nacional de
+Tecnologia da Informação (ITI) em https://acraiz.icpbrasil.gov.br/ para que
+aplicações validem cadeias de certificação. Origem, datas e resumos SHA-256
+constam em apps/openpep-rx/assets/icp-brasil/PROVENANCE.md.
+
+Este identificador registra a origem e separa esses arquivos da licença do
+código OpenPEP. Não é uma concessão de licença pelo OpenPEP. Não há endosso ou
+homologação do ITI.

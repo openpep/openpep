@@ -44,8 +44,14 @@ A1 assina PDFs avulsos, não receitas. O PDF recebe assinatura
 ICP-Brasil PAdES AD-RB v1.3 (`local/cades.mjs`). O DOC-ICP-15.03 lista
 `PBAD_PAdES`/`PBAD.PAdES` no dicionário da assinatura, valores que leitores
 comuns não validam; a conformidade não está demonstrada até o validador do ITI
-aceitar uma assinatura com certificado real. O serviço não valida a cadeia
-ICP-Brasil nem a revogação.
+aceitar uma assinatura com certificado real.
+
+A marca ICP-Brasil entra na assinatura visível, no tamanho Padrão ou Grande,
+quando a cadeia do certificado chega a uma AC Raiz da ICP-Brasil guardada em
+`assets/icp-brasil/ac-raiz`. Isso vale para o A1, pela cadeia que vem no
+arquivo, e para o VIDaaS, pela cadeia que o macOS monta sem acesso à rede. A
+conferência verifica assinaturas, datas e emissores. Ela não consulta revogação
+nem a política do certificado, e por isso não equivale à validação ICP-Brasil.
 
 O portal SNCR por provedor é opcional e separado: recebe a identificação do
 estoque, autentica o prescritor e entrega um lote para importação local. O portal
