@@ -28,9 +28,10 @@ Assinatura local
   representa homologação ou endosso do OpenPEP-Rx pelo ITI.
 
 Aplicativo para Mac (mac/): o pacote gerado por npm run build:mac inclui
-pdf-lib e @pdf-lib/fontkit (MIT), a fonte Inter (SIL OFL 1.1), a marca
-ICP-Brasil e os certificados de AC do ITI, sem alteração. Os textos de licença
-e de procedência vão em Contents/Resources/LICENSES.
+pdf-lib e suas dependências (lista com versões e licenças gerada em
+Contents/Resources/LICENSES/THIRD-PARTY.txt), a fonte Inter (SIL OFL 1.1), a
+marca ICP-Brasil e os certificados de AC do ITI, sem alteração. Os textos de
+licença e de procedência vão em Contents/Resources/LICENSES.
 
 PDF.js: Mozilla Foundation e colaboradores, Apache-2.0. A distribuição estática inclui a licença e as atribuições das fontes do pacote pdfjs-dist.
 

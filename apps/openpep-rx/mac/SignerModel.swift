@@ -22,7 +22,8 @@ import UniformTypeIdentifiers
     @Published var selectedID = "" { didSet { if selectedID != oldValue { resetReview() } } }
     @Published var size: Double = 140 { didSet { if size != oldValue { resetReview() } } }
     @Published var authorized = false
-    @Published private(set) var status = "Abra um PDF para começar."
+    static let initialStatus = "Abra um PDF para começar."
+    @Published private(set) var status = SignerModel.initialStatus
     @Published private(set) var busy = false
     @Published private(set) var placing = false
     @Published private(set) var prepared: PDFPreparer.Prepared?

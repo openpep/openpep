@@ -73,18 +73,22 @@ geradores estão em `scripts/preparar-portal.mjs` e
 ## Aplicativo para Mac
 
 `npm run build:mac` gera `mac/build/OpenPEP Assinador.app`, um assinador de
-PDF avulso que dispensa o terminal e o navegador. Ele abre um PDF (inclusive
-pelo Finder), lista certificados do VIDaaS Connect ou do Keychain, posiciona a
-assinatura com um clique e salva o PDF assinado onde o usuário escolher. Não
-faz receitas e não grava nada além desse arquivo.
+PDF avulso para macOS 15.2 ou posterior em Apple Silicon, sem terminal nem
+navegador. O app começa por uma área para soltar o PDF (também abre pelo Finder),
+lista certificados do VIDaaS Connect ou do Keychain, posiciona a assinatura com
+um clique e oferece salvar o PDF assinado onde o usuário escolher. Não faz
+receitas.
 
 A preparação do PDF é a mesma de `local/prepare-pdf.mjs`, executada num WebKit
-oculto que não carrega páginas nem faz pedidos. A assinatura usa
-`local/LocalPDFSigner.swift`, o mesmo núcleo do assinador do VIDaaS, e a
-verificação ICP-Brasil está em `mac/ICPBrasil.swift`. Ao fim da compilação,
-`tests/mac-app.test.js` confere que o app gera os mesmos bytes do Node e chega à
-mesma decisão ICP-Brasil, com PDFs e certificados sintéticos. A compilação local
-usa assinatura ad hoc; o app ainda não é notarizado.
+oculto, sem página carregada e com armazenamento não persistente. A assinatura
+usa `local/LocalPDFSigner.swift`, o mesmo núcleo do assinador do VIDaaS. A
+conferência ICP-Brasil (`mac/ICPBrasil.swift`) percorre a cadeia como
+`local/icp-brasil.mjs`; ela não verifica Ed448, usado no ICP-Brasil só pelas
+ACs de objetos metrológicos. Ao fim da compilação, `tests/mac-app.test.js`
+compara o app com o Node: bytes da preparação, decisão ICP-Brasil com cadeias
+sintéticas e com cada AC intermediária embutida, e a posição da assinatura
+após um clique. A compilação local usa assinatura ad hoc; o app ainda não é
+notarizado.
 
 ## Verificar
 

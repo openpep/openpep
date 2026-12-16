@@ -95,6 +95,12 @@ final class PlacementView: PDFView {
         marker.needsDisplay = true
     }
 
+    /// Headless check (SelfCheck --check-placement): the placement a click at this window point would give.
+    func placement(at windowPoint: NSPoint, size: CGFloat) -> Placement? {
+        self.size = size
+        return placement(at: windowPoint)
+    }
+
     private func placement(at windowPoint: NSPoint) -> Placement? {
         guard let g = geometry(windowPoint), let document, case let index = document.index(for: g.page), index != NSNotFound else { return nil }
         let x = (g.frame.minX - g.pageRect.minX) / g.pageRect.width

@@ -49,24 +49,11 @@ struct PDFHost: NSViewRepresentable {
 struct ContentView: View {
     @StateObject private var model = SignerModel()
 
+    @State private var dropping = false
+
     var body: some View {
-        HSplitView {
-            ScrollView { sidebar.padding(20) }
-                .frame(minWidth: 290, idealWidth: 310, maxWidth: 360)
-            ZStack {
-                PDFHost(view: model.pdfView)
-                if model.fileName == nil {
-                    // The PDF area is always light, also in dark mode.
-                    VStack(spacing: 10) {
-                        Image(systemName: "doc.badge.arrow.up").font(.system(size: 40))
-                        Text("Arraste um PDF para cá").font(.title3)
-                        Button("Escolher arquivo…") { model.chooseFile() }
-                    }
-                    .foregroundStyle(Color(red: 0.3, green: 0.36, blue: 0.42))
-                    .environment(\.colorScheme, .light)
-                }
-            }
-            .frame(minWidth: 520)
+        Group {
+            if model.fileName == nil { welcome } else { workspace }
         }
         .frame(minWidth: 860, minHeight: 600)
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.openFile)) { note in
@@ -75,15 +62,47 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, url.pathExtension.lowercased() == "pdf" else { return false }
             model.open(url); return true
+        } isTargeted: { dropping = $0 }
+    }
+
+    /// First screen: the whole window is the drop area; the steps appear once a PDF is open.
+    private var welcome: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "doc.badge.arrow.up").font(.system(size: 52, weight: .light)).foregroundStyle(.secondary)
+            Text("Arraste um PDF para cá").font(.title2.weight(.semibold))
+            Text("Ou abra pelo Finder com “Abrir com › OpenPEP Assinador”.").foregroundStyle(.secondary)
+            Button("Escolher arquivo…") { model.chooseFile() }.controlSize(.large).padding(.top, 4)
+            Text("Até 20 MB e 50 páginas. PDFs com formulários ou assinaturas anteriores não são aceitos nesta versão.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380).padding(.top, 6)
+            if model.status != SignerModel.initialStatus {
+                Text(model.status).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center).frame(maxWidth: 420)
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(dropping ? Color.accentColor : Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .background(RoundedRectangle(cornerRadius: 18).fill(dropping ? Color.accentColor.opacity(0.08) : .clear))
+                .padding(24)
+        }
+    }
+
+    private var workspace: some View {
+        HSplitView {
+            ScrollView { sidebar.padding(20) }
+                .frame(minWidth: 290, idealWidth: 310, maxWidth: 360)
+            PDFHost(view: model.pdfView)
+                .frame(minWidth: 520)
         }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 22) {
-            step("01 · DOCUMENTO", "Escolha o PDF") {
-                Button("Abrir PDF…") { model.chooseFile() }.disabled(model.busy)
+            step("01 · DOCUMENTO", "PDF aberto") {
                 if let name = model.fileName { Text(name).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
-                hint("Até 20 MB e 50 páginas. PDFs com formulários ou assinaturas anteriores não são aceitos nesta versão.")
+                Button("Trocar PDF…") { model.chooseFile() }.disabled(model.busy)
+                hint("Também é possível arrastar outro PDF para a janela.")
             }
             step("02 · CERTIFICADO", "Escolha o certificado") {
                 Button("Consultar VIDaaS Connect") { model.listVIDaaS() }.disabled(model.busy)
@@ -111,6 +130,7 @@ struct ContentView: View {
                 Button { model.sign() } label: { Text("Assinar").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .disabled(!model.canSign)
+                    .opacity(model.canSign ? 1 : 0.45)
                 if model.signed != nil { Button("Salvar PDF assinado…") { model.save() } }
                 hint("Com VIDaaS, a autorização é feita no Connect. Com o Keychain, o macOS pede sua permissão. Se a operação falhar, posicione a assinatura de novo.")
             }

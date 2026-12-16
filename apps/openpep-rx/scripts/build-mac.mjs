@@ -27,7 +27,7 @@ const prelude = `if (typeof URL === 'undefined') globalThis.URL = class URL {
   constructor(path, base = '') { const parts = []; for (const part of (path.startsWith('file:') ? path : base.replace(/[^/]*$/, '') + path).replace(/^file:\\/\\//, '').split('/')) part === '..' ? parts.pop() : part !== '.' && parts.push(part); this.href = 'file://' + parts.join('/'); }
   toString() { return this.href; } };
 if (typeof setTimeout === 'undefined') globalThis.setTimeout = (f, ms, ...a) => { Promise.resolve().then(() => f(...a)); return 0; };`;
-await build({entryPoints: [join(root, 'mac/prepare-entry.mjs')], bundle: true, format: 'iife', platform: 'neutral', mainFields: ['module', 'main'],
+const bundle = await build({metafile: true, entryPoints: [join(root, 'mac/prepare-entry.mjs')], bundle: true, format: 'iife', platform: 'neutral', mainFields: ['module', 'main'],
   outfile: join(resources, 'prepare.js'), plugins: [shims], banner: {js: prelude}, legalComments: 'eof', logLevel: 'warning',
   define: {'import.meta.url': '"file:///openpep-rx/local/module.mjs"'}});
 
@@ -44,15 +44,23 @@ for (const file of ['assets/fonts/pdf/inter-400-latin.ttf', 'assets/fonts/pdf/in
   await cp(join(root, file), join(resources, file), {recursive: true});
 // Licenses and attributions travel with the app.
 for (const [from, to] of [['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE'], ['LICENSES', 'LICENSES'], ['assets/fonts/OFL.txt', 'LICENSES/Inter-OFL.txt'],
-  ['assets/icp-brasil/PROVENANCE.md', 'LICENSES/ICP-Brasil-PROVENANCE.md'], ['node_modules/pdf-lib/LICENSE.md', 'LICENSES/pdf-lib-MIT.md']])
+  ['assets/icp-brasil/PROVENANCE.md', 'LICENSES/ICP-Brasil-PROVENANCE.md']])
   await cp(join(root, from), join(resources, to), {recursive: true});
-const version = name => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
-writeFileSync(join(resources, 'LICENSES/THIRD-PARTY.txt'), `Bibliotecas incluídas em Resources/prepare.js
-- pdf-lib ${version('pdf-lib')}: MIT, texto em pdf-lib-MIT.md.
-- @pdf-lib/fontkit ${version('@pdf-lib/fontkit')}: MIT, conforme o package.json do pacote (https://github.com/Hopding/fontkit).
-  O pacote não traz arquivo de licença; os termos MIT são os de pdf-lib-MIT.md, com os titulares do pacote.
-Avisos de licença embutidos nas bibliotecas estão ao fim de prepare.js.
-`);
+// Every npm package that esbuild put into prepare.js, with its version, declared license and license file.
+const packages = [...new Set(Object.keys(bundle.metafile.inputs).flatMap(input => {
+  const match = input.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+  return match ? [match.pop().replace(/^node_modules\/|\/$/g, '')] : [];
+}))].sort();
+const lines = ['Pacotes npm incluídos em Resources/prepare.js (lista gerada pelo build a partir do esbuild).', ''];
+for (const name of packages) {
+  const dir = join(root, 'node_modules', name), meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const files = (await readdir(dir)).filter(file => /^(licen[cs]e|copying)/i.test(file));
+  for (const file of files) await cp(join(dir, file), join(resources, 'LICENSES/third-party', `${name.replace('/', '__')}-${file}`));
+  lines.push(`- ${name} ${meta.version}: ${meta.license ?? 'licença não declarada'}; ` + (files.length
+    ? `texto em third-party/${name.replace('/', '__')}-${files[0]}.` : 'o pacote não traz arquivo de licença; vale a licença declarada no seu package.json.'));
+}
+lines.push('', 'Avisos de licença embutidos no código dessas bibliotecas estão ao fim de prepare.js.', '');
+writeFileSync(join(resources, 'LICENSES/THIRD-PARTY.txt'), lines.join('\n'));
 
 execFileSync('codesign', ['--force', '--sign', '-', app], {stdio: 'inherit'});
 execFileSync(process.execPath, ['--test', join(root, 'tests/mac-app.test.js')], {stdio: 'inherit', cwd: root});

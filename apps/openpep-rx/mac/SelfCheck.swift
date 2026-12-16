@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import AppKit
 import Foundation
+import PDFKit
 import Security
 
 /// Headless modes for tests/mac-app.test.js, which compares them with the Node helper:
 ///   --check-prepare <in.pdf> <out.pdf> <options.json>   prepares the PDF as the app does
-///   --check-icp <case.json>                             prints true or false for a chain
-/// Only synthetic files are passed; no keychain, token or network is used.
+///   --check-icp <cases.json>                            one line, true or false, per chain
+///   --check-placement <cases.json>                      one JSON line per simulated click
+/// Only synthetic files and the public embedded CAs are passed; no keychain, token or network is used.
 enum SelfCheck {
     static func run(_ arguments: [String]) -> Never {
         switch (arguments[1], arguments.count) {
@@ -25,13 +28,38 @@ enum SelfCheck {
             RunLoop.main.run()
             exit(1)
         case ("--check-icp", 3):
-            struct Case: Decodable { let leaf: Data; let extra: [Data]; let roots: [Data]; let intermediates: [Data]; let date: Date }
+            struct Case: Decodable { let leaf: Data; let extra: [Data]; let roots: [Data]; let intermediates: [Data]; let date: Date; let allowCA: Bool? }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let input = try? decoder.decode(Case.self, from: data) else { exit(1) }
-            let certificates = { (list: [Data]) in list.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) } }
-            let anchors = ICPBrasil.Anchors(roots: certificates(input.roots), intermediates: certificates(input.intermediates))
-            print(ICPBrasil.chains(input.leaf, extra: input.extra, anchors: anchors, at: input.date))
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let cases = try? decoder.decode([Case].self, from: data) else { exit(1) }
+            for input in cases {
+                let anchors = ICPBrasil.Anchors(roots: input.roots, intermediates: input.intermediates)
+                print(ICPBrasil.chains(input.leaf, extra: input.extra, anchors: anchors, at: input.date, allowCA: input.allowCA == true))
+            }
+            exit(0)
+        case ("--check-placement", 3):
+            struct Case: Decodable { let pdf: String; let page: Int; let x: Double; let y: Double; let size: Double }
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let cases = try? JSONDecoder().decode([Case].self, from: data) else { exit(1) }
+            MainActor.assumeIsolated {
+                _ = NSApplication.shared
+                for input in cases {
+                    // An off-screen window with the whole page in view; (x, y) is a point in the page's own space.
+                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+                    let view = PlacementView(frame: window.contentLayoutRect)
+                    window.contentView = view
+                    view.displayMode = .singlePage
+                    view.autoScales = true
+                    view.document = PDFDocument(url: URL(fileURLWithPath: input.pdf))
+                    guard let page = view.document?.page(at: input.page - 1) else { exit(1) }
+                    view.go(to: page)
+                    view.layoutSubtreeIfNeeded()
+                    view.layoutDocumentView()
+                    let point = view.convert(view.convert(NSPoint(x: input.x, y: input.y), from: page), to: nil)
+                    if let p = view.placement(at: point, size: input.size) {
+                        print("{\"page\":\(p.page),\"x\":\(p.x),\"y\":\(p.y),\"width\":\(p.width),\"height\":\(p.height)}")
+                    } else { print("null") }
+                }
+            }
             exit(0)
         default:
             exit(64)
