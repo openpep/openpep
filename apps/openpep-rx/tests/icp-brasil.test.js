@@ -65,15 +65,15 @@ test('only a complete, in-date chain to a trusted root allows the mark', () => {
   assert.deepEqual(certificatesFromBase64(['%%%', 'AAAA', leaf.raw.toString('base64')]).map(c => c.fingerprint256), [leaf.fingerprint256]);
 });
 
-test('the stamp carries the unmodified ICP-Brasil mark only when asked and only at Padrão size or larger', async () => {
+test('the stamp carries the unmodified ICP-Brasil mark only when asked and only where it stays at least 24 pt wide', async () => {
   const doc = await PDFDocument.create(); doc.addPage([420, 595]); const blank = Buffer.from(await doc.save());
-  const stamp = (width, icp) => prepareSignature(blank, {appearance: {page: 1, x: .05, y: .05, width: width / 420, height: width * 72 / 220 / 595, name: 'TITULAR SINTETICO', icp}});
+  const stamp = (width, icp) => prepareSignature(blank, {appearance: {page: 1, x: .05, y: .05, width: width / 420, height: width * 52 / 200 / 595, name: 'TITULAR SINTETICO', icp}});
   const asset = readFileSync(new URL('../assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png', import.meta.url));
   assert.ok(readFileSync(new URL('../assets/icp-brasil/PROVENANCE.md', import.meta.url), 'utf8').includes(createHash('sha256').update(asset).digest('hex')));
   const mark = /\/Width 2834\s*\/Height 3432|\/Height 3432\s*\/Width 2834|\/Width 2834[\s\S]{0,80}\/Height 3432/;
-  assert.match(Buffer.from((await stamp(220, true)).pdf).toString('latin1'), mark);
-  assert.doesNotMatch(Buffer.from((await stamp(220, false)).pdf).toString('latin1'), mark);
-  await assert.rejects(stamp(160, true), /Padrão ou Grande/);
+  assert.match(Buffer.from((await stamp(160, true)).pdf).toString('latin1'), mark);
+  assert.doesNotMatch(Buffer.from((await stamp(160, false)).pdf).toString('latin1'), mark);
+  await assert.rejects(stamp(150, true), /tamanho maior/);
 });
 
 async function local(t, overrides = {}) {
@@ -91,7 +91,7 @@ async function marked(request, identity, headers) {
   const doc = await PDFDocument.create(); doc.addPage([420, 595]);
   const prepared = await request('prepare', Buffer.from(await doc.save()), headers);
   const ticket = prepared.headers.get('X-Document-Ticket'), hash = prepared.headers.get('X-Document-SHA256');
-  const response = await request('appearance', {ticket, hash, identity, page: 1, x: .05, y: .05, width: 220 / 420, height: 72 / 595});
+  const response = await request('appearance', {ticket, hash, identity, page: 1, x: .05, y: .05, width: 180 / 420, height: 46.8 / 595});
   assert.equal(response.status, 200);
   return Buffer.from(await response.arrayBuffer()).toString('latin1');
 }

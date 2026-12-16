@@ -22,8 +22,10 @@ const status = text => { $('status').textContent = text; };
 const refresh = () => {
   const ready=!busy && Boolean(review) && Boolean($('identity').value);
   $('position').disabled=$('without-mark').disabled=!ready;
-  $('sign').disabled=!ready || Boolean(placement) || !(markedIdentity === $('identity').value || withoutMark) || !$('confirm').checked;
-  $('confirm').disabled=!ready || Boolean(placement) || !(markedIdentity === $('identity').value || withoutMark);
+  // A positioned box is enough: Assinar draws the mark and signs in one step.
+  const placed=Boolean(placement) || markedIdentity === $('identity').value || withoutMark;
+  $('sign').disabled=!ready || !placed || !$('confirm').checked;
+  $('confirm').disabled=!ready || !placed;
 };
 function closePlacement() {marker?.remove();marker=null;placement=null;$('placement').hidden=true;refresh();}
 function resetReview() {
@@ -129,19 +131,17 @@ function positionMarker() {
   const surface=marker.parentElement, box=surface.getBoundingClientRect();
   marker.style.left=placement.x*100+'%';marker.style.top=placement.y*100+'%';
   marker.style.width=placement.width*100+'%';marker.style.height=placement.height*100+'%';
-  marker.style.fontSize=Math.max(7,box.width*placement.width/22)+'px';
+  // 1em is the name's 8 pt on the 200 pt-wide stamp drawn by local/appearance.mjs.
+  marker.style.fontSize=Math.max(6,box.width*placement.width*8/200)+'px';
 }
 function attachMarker() {
   marker?.remove();
   const figure=$('preview').querySelector(`[data-page="${$('stamp-page').value}"]`), width=Number(figure.dataset.width),height=Number(figure.dataset.height);
-  // The ICP-Brasil mark needs the Padrão or Grande size to stay above the manual's 30 px minimum.
-  $('stamp-size').querySelector('option[value="160"]').disabled=isICP();
-  if(isICP()&&Number($('stamp-size').value)<200)$('stamp-size').value='220';
-  const size=Math.min(Number($('stamp-size').value),width*.85,height*220/72*.85);
-  placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*72/220/height};
+  const size=Math.min(Number($('stamp-size').value),width*.85,height*200/52*.85);
+  placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*52/200/height};
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
-  const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';if(isICP())logo.style.width='max(30px,15.5%)';
-  const text=document.createElement('span'),label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
+  const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';logo.style.width=isICP()?'15%':'13%';
+  const text=document.createElement('span');text.className='stamp-text';const label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
   label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();
   const move=(x,y)=>{placement.x=Math.max(0,Math.min(1-placement.width,x));placement.y=Math.max(0,Math.min(1-placement.height,y));positionMarker();};
@@ -156,7 +156,7 @@ $('position').onclick=()=>{
   if(busy||!review||!$('identity').value)return;
   $('confirm').checked=false;withoutMark=false;
   $('stamp-page').replaceChildren(...[...$('preview').querySelectorAll('figure')].map(f=>new Option('Página '+f.dataset.page,f.dataset.page)));
-  $('placement').hidden=false;attachMarker();refresh();status('Posicione a caixa e clique em Aplicar posição. Depois confira a prévia final.');
+  $('placement').hidden=false;attachMarker();refresh();status('Arraste a caixa para um espaço livre. Para assinar, marque a autorização e clique em Assinar.');
 };
 $('stamp-page').onchange=$('stamp-size').onchange=attachMarker;
 $('cancel-position').onclick=closePlacement;
@@ -185,6 +185,12 @@ async function history(){
 }
 $('sign').onclick = async () => {
   if (busy || !review || !$('confirm').checked || !$('identity').value) return;
+  if (placement) {
+    // The helper draws the mark at the reviewed position; the marked bytes are shown and then signed.
+    lock(true); status('Aplicando a assinatura…');
+    try { const response=await api('appearance',{...review,...placement,identity:$('identity').value}); closePlacement(); await displayPrepared(response); markedIdentity=$('identity').value; }
+    catch (error) { resetReview(); status(error.message); if (error.a1Closed) dropA1(); lock(false); return; }
+  }
   const request = {...review, identity: $('identity').value, confirm: true};
   const a1 = isA1();
   review = null; lock(true); status(a1 ? 'Assinando com o certificado A1…' : 'Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido.');

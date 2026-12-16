@@ -134,12 +134,12 @@ test('inline emitter stores profile and office atomically and keeps offices isol
 
 test('visible mark is reviewed again, binds the certificate, and does not stack when repositioned', async t => {
   const s=await setup(t),first=await s.prepare();
-  const mark=await s.request('appearance',{...first.body,page:1,x:.1,y:.2,width:220/420,height:72/595});
+  const mark=await s.request('appearance',{...first.body,page:1,x:.1,y:.2,width:180/420,height:46.8/595});
   assert.equal(mark.status,200);const bytes=Buffer.from(await mark.arrayBuffer());assert.notEqual(mark.headers.get('X-Document-SHA256'),first.body.hash);
   const marked={ticket:mark.headers.get('X-Document-Ticket'),hash:mark.headers.get('X-Document-SHA256'),identity:cert,confirm:true};
   assert.equal((await s.request('sign',first.body)).status,409);
   assert.equal((await s.request('sign',{...marked,identity:'b'.repeat(64)})).status,409);
-  const moved=await s.request('appearance',{...marked,page:1,x:.1,y:.6,width:220/420,height:72/595});assert.equal(moved.status,200);
+  const moved=await s.request('appearance',{...marked,page:1,x:.1,y:.6,width:180/420,height:46.8/595});assert.equal(moved.status,200);
   const movedBytes=Buffer.from(await moved.arrayBuffer());assert.ok(Math.abs(movedBytes.length-bytes.length)<100);
   const final={...marked,ticket:moved.headers.get('X-Document-Ticket'),hash:moved.headers.get('X-Document-SHA256')};
   assert.equal((await s.request('sign',marked)).status,409);assert.equal((await s.request('sign',final)).status,200);
@@ -150,9 +150,9 @@ test('mark accepts cropped rotated pages and rejects out-of-page positions', asy
   for(const angle of [0,90,180,270]){
     const doc=await PDFDocument.create(),p=doc.addPage([600,800]);p.setCropBox(40,60,500,700);p.setRotation(degrees(angle));
     const bytes=await doc.save(),dw=angle%180?700:500,dh=angle%180?500:700;
-    const prepared=await prepareSignature(bytes,{appearance:{page:1,x:.1,y:.2,width:220/dw,height:72/dh,name:'Titular Fictício'}});
+    const prepared=await prepareSignature(bytes,{appearance:{page:1,x:.1,y:.2,width:180/dw,height:46.8/dh,name:'Titular Fictício'}});
     const out=await PDFDocument.load(prepared.pdf);assert.deepEqual(out.getPage(0).getCropBox(),p.getCropBox());assert.equal(out.getPage(0).getRotation().angle,angle);
-    await assert.rejects(prepareSignature(bytes,{appearance:{page:1,x:1,y:.2,width:220/dw,height:72/dh,name:'Titular Fictício'}}));
+    await assert.rejects(prepareSignature(bytes,{appearance:{page:1,x:1,y:.2,width:180/dw,height:46.8/dh,name:'Titular Fictício'}}));
   }
 });
 

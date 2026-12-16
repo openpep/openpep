@@ -27,9 +27,9 @@ em 2026-12-15 da página de imprensa do ITI:
 O auxiliar local só desenha a marca na assinatura visível quando a cadeia do
 certificado signatário chega a uma das raízes abaixo. A conferência verifica as
 assinaturas da cadeia, as datas de validade e se os emissores são ACs. Ela não
-consulta revogação (LCR/OCSP) nem confere a política do certificado. A marca não
-aparece em assinaturas menores que o tamanho Padrão, para respeitar o limite de
-redução do manual.
+consulta revogação (LCR/OCSP) nem confere a política do certificado. A marca tem
+30 pt de largura no carimbo de 200 pt e nunca fica abaixo de 24 pt (8,5 mm
+impressos), acima do limite de redução do manual (8 mm, 30 px).
 
 ## ACs intermediárias
 
