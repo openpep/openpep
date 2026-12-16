@@ -83,9 +83,10 @@ async function local(t, overrides = {}) {
   const origin = `http://127.0.0.1:${server.address().port}`, base = {'X-OpenPEP-Request': 'local'};
   const cookie = (await fetch(origin + server.launchPath, {redirect: 'manual'})).headers.get('Set-Cookie').split(';')[0];
   const session = await (await fetch(origin + '/api/local/session', {headers: {...base, Cookie: cookie}})).json();
-  return (route, body, headers = {}) => fetch(origin + '/api/local/' + route, {method: 'POST',
+  const request = (route, body, headers = {}) => fetch(origin + '/api/local/' + route, {method: 'POST',
     headers: {...base, 'X-OpenPEP-Local': session.token, Origin: origin, 'Content-Type': Buffer.isBuffer(body) ? 'application/pdf' : 'application/json', ...headers},
     body: Buffer.isBuffer(body) ? body : JSON.stringify(body)});
+  return Object.assign(request, {origin, session});
 }
 async function marked(request, identity, headers) {
   const doc = await PDFDocument.create(); doc.addPage([420, 595]);
@@ -123,4 +124,49 @@ test('a token that exposes only the signer certificate is completed from the emb
   assert.equal((await (await bare('certificates', {})).json()).certificates[0].icp, false);
   const completed = await local(t, {signer, icpIntermediates: [intermediate]});
   assert.equal((await (await completed('certificates', {})).json()).certificates[0].icp, true);
+});
+
+test('the keychain is read only by the local page\'s own request, only ICP-Brasil identities come back, and only those sign from it', async t => {
+  const id = createHash('sha256').update(leaf.raw).digest('hex'), other = createHash('sha256').update(stranger.raw).digest('hex');
+  const calls = [], signs = [];
+  const signer = async (command, input) => {
+    calls.push(command);
+    if (command === 'list') return [];
+    if (command === 'list-keychain') return [{id, name: 'TITULAR SINTETICO:00000000000', chain: [leaf.raw.toString('base64'), intermediate.raw.toString('base64')]},
+      {id: other, name: 'OUTRO CERTIFICADO', chain: [stranger.raw.toString('base64')]}];
+    signs.push(input);
+    // Protocol-only fake: no cryptographic validity is asserted here.
+    const signed = Buffer.from(input.pdf, 'base64'); signed[input.range[1] + 1] = 49;
+    return {pdf: signed.toString('base64')};
+  };
+  const web = 'https://rx.example.br', request = await local(t, {available: true, signer, webOrigins: web});
+  assert.equal(request.session.keychain, true);
+  assert.deepEqual((await (await request('certificates', {})).json()).certificates, []);
+  assert.deepEqual(calls, ['list'], 'the VIDaaS list never reads the keychain');
+
+  const paired = await (await request('pair', {origin: web, challenge: 'c'.repeat(64)})).json();
+  const foreign = (route, body) => fetch(request.origin + '/api/local/' + route, {method: 'POST', headers: {Origin: web, 'Sec-Fetch-Site': 'cross-site',
+    'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  assert.equal((await foreign('keychain', {})).status, 403);
+  const session = await (await fetch(request.origin + '/api/local/session', {headers: {Origin: web, 'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token}})).json();
+  assert.equal(session.keychain, false);
+  assert.deepEqual(calls, ['list']);
+
+  const sign = async identity => {
+    const doc = await PDFDocument.create(); doc.addPage([420, 595]);
+    const prepared = await request('prepare', Buffer.from(await doc.save()));
+    return request('sign', {ticket: prepared.headers.get('X-Document-Ticket'), hash: prepared.headers.get('X-Document-SHA256'), identity, confirm: true});
+  };
+  // Before the button, the same identity goes to the VIDaaS set, never to the keychain.
+  assert.equal((await sign(id)).status, 200);
+  assert.equal(signs.at(-1).source, undefined);
+
+  const {certificates} = await (await request('keychain', {})).json();
+  assert.deepEqual(certificates, [{id, name: 'TITULAR SINTETICO:00000000000', icp: true}]);
+  assert.match(await marked(request, id), /\/Width 2834/);
+  assert.equal((await sign(id)).status, 200);
+  assert.equal(signs.at(-1).source, 'keychain');
+  // An identity filtered out as not ICP-Brasil is never signed from the keychain.
+  assert.equal((await sign(other)).status, 200);
+  assert.equal(signs.at(-1).source, undefined);
 });

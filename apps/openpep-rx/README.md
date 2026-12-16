@@ -46,6 +46,13 @@ ICP-Brasil PAdES AD-RB v1.3 (`local/cades.mjs`). O DOC-ICP-15.03 lista
 comuns não validam; a conformidade não está demonstrada até o validador do ITI
 aceitar uma assinatura com certificado real.
 
+No macOS, com o assinador compilado, **Usar certificado do Keychain** lista os
+certificados com chave no Keychain (sem token nem Secure Enclave) e mostra só
+os que têm cadeia ICP-Brasil conferida pelo serviço local. A chave não sai do
+Keychain: o assinador nativo assina como no VIDaaS (`adbe.pkcs7.detached`) e o
+macOS pede permissão para usar a chave. Só a página local consulta o Keychain;
+o ambiente web pareado não lista nem assina com esses certificados.
+
 A marca ICP-Brasil entra na assinatura visível, com pelo menos 24 pt de largura,
 quando a cadeia do certificado chega a uma AC Raiz da ICP-Brasil guardada em
 `assets/icp-brasil/ac-raiz`. A cadeia vem do arquivo A1 ou do macOS, no caso

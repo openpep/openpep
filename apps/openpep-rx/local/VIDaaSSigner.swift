@@ -29,7 +29,8 @@ struct LocalPDFSignaturePreparation: Sendable {
     }
 }
 
-/// Uses the identity exposed by the installed token. No private-key export, PIN storage or automatic retry.
+/// Uses the identity exposed by the installed token, or, when asked, one kept in the macOS keychain.
+/// No private-key export, PIN storage or automatic retry; macOS asks before each use of a keychain key.
 /// CMS integrity is checked here; ICP-Brasil policy/revocation and sandbox homologation remain separate gates.
 enum LocalPDFSigner {
     struct Identity: Identifiable, @unchecked Sendable {
@@ -43,24 +44,35 @@ enum LocalPDFSigner {
         let extensionID = "br.com.valid.vidaas.connect.vidaasConnectToken"
         return token == extensionID || token.hasPrefix(extensionID + ":")
     }
-    static func identities() throws -> [Identity] {
+    /// Where the private key lives. The keychain set is never mixed into the VIDaaS one.
+    enum Source { case vidaas, keychain }
+    /// A key kept by the keychain itself (an A1 imported from .pfx): no token, no Secure Enclave.
+    static func isKeychainKey(_ attributes: [String: Any]) -> Bool { attributes[kSecAttrTokenID as String] == nil }
+    static func identities(from source: Source = .vidaas) throws -> [Identity] {
         var result: CFTypeRef?
         let status = SecItemCopyMatching([kSecClass: kSecClassIdentity, kSecReturnRef: true,
             kSecMatchLimit: kSecMatchLimitAll] as CFDictionary, &result)
         if status == errSecItemNotFound { return [] }
         guard status == errSecSuccess, let identities = result as? [SecIdentity] else {
-            throw LocalSignerError.message("Não foi possível consultar os certificados. Abra o VIDaaS Connect e tente novamente.")
+            throw LocalSignerError.message(source == .vidaas ? "Não foi possível consultar os certificados. Abra o VIDaaS Connect e tente novamente." : "Não foi possível consultar o Keychain.")
         }
+        var seen = Set<String>()
         return identities.compactMap { identity in
             var key: SecKey?
             guard SecIdentityCopyPrivateKey(identity, &key) == errSecSuccess, let key,
-                  let attrs = SecKeyCopyAttributes(key) as? [String: Any],
-                  let token = attrs[kSecAttrTokenID as String] as? String,
-                  acceptsToken(token) else { return nil }
+                  let attrs = SecKeyCopyAttributes(key) as? [String: Any] else { return nil }
+            switch source {
+            case .vidaas:
+                guard let token = attrs[kSecAttrTokenID as String] as? String, acceptsToken(token) else { return nil }
+            case .keychain:
+                guard isKeychainKey(attrs) else { return nil }
+            }
             var certificate: SecCertificate?
             guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let certificate else { return nil }
-            return Identity(reference: identity, certificate: SecCertificateCopyData(certificate) as Data,
+            let item = Identity(reference: identity, certificate: SecCertificateCopyData(certificate) as Data,
                 name: SecCertificateCopySubjectSummary(certificate) as String? ?? "Certificado local")
+            // The same certificate may sit in two keychains; signing needs exactly one match.
+            return source == .vidaas || seen.insert(item.id).inserted ? item : nil
         }
     }
     /// Certificates the system can link to the signer offline (keychain, no network fetch), leaf first.
@@ -163,22 +175,23 @@ enum LocalPDFSigner {
     }
     private static func check(_ status: OSStatus) throws {
         guard status == errSecSuccess else {
-            throw LocalSignerError.message(status == errSecUserCanceled ? "Assinatura cancelada. O documento não foi emitido." : "O certificado não concluiu a assinatura. Confira o VIDaaS Connect. Não houve nova tentativa automática.")
+            throw LocalSignerError.message(status == errSecUserCanceled ? "Assinatura cancelada. O documento não foi emitido." : "O certificado não concluiu a assinatura. Confira o VIDaaS Connect ou a permissão do Keychain. Não houve nova tentativa automática.")
         }
     }
 }
 
 // JSON over stdio. No document paths, credential arguments or private-key export.
 enum LocalSignerError: Error { case invalidPDF; case message(String) }
-struct SignRequest: Decodable { let pdf: String; let range: [Int]; let identity: String }
+struct SignRequest: Decodable { let pdf: String; let range: [Int]; let identity: String; let source: String? }
 func output(_ object: Any) throws {
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
 }
 func run() throws {
     guard CommandLine.arguments.count == 2 else { throw LocalSignerError.invalidPDF }
     switch CommandLine.arguments[1] {
-    case "list":
-        try output(LocalPDFSigner.identities().map { ["id": $0.id, "name": $0.name,
+    case "list", "list-keychain":
+        let source: LocalPDFSigner.Source = CommandLine.arguments[1] == "list" ? .vidaas : .keychain
+        try output(LocalPDFSigner.identities(from: source).map { ["id": $0.id, "name": $0.name,
             "chain": LocalPDFSigner.chain(of: $0.certificate).map { $0.base64EncodedString() }] })
     case "sign":
         var raw = Data()
@@ -189,8 +202,10 @@ func run() throws {
         let request = try JSONDecoder().decode(SignRequest.self, from: raw)
         guard let pdf = Data(base64Encoded: request.pdf) else { throw LocalSignerError.invalidPDF }
         let prepared = try LocalPDFSignaturePreparation(pdf: pdf, byteRange: request.range)
-        let identities = try LocalPDFSigner.identities().filter { $0.id == request.identity }
-        guard identities.count == 1 else { throw LocalSignerError.message("Certificado VIDaaS indisponível.") }
+        guard request.source == nil || request.source == "keychain" else { throw LocalSignerError.invalidPDF }
+        let source: LocalPDFSigner.Source = request.source == "keychain" ? .keychain : .vidaas
+        let identities = try LocalPDFSigner.identities(from: source).filter { $0.id == request.identity }
+        guard identities.count == 1 else { throw LocalSignerError.message(source == .vidaas ? "Certificado VIDaaS indisponível." : "Certificado do Keychain indisponível.") }
         let signed = try LocalPDFSigner.sign(prepared, with: identities[0])
         try LocalPDFSigner.verifyPDF(signed, certificate: identities[0].certificate)
         try output(["pdf": signed.base64EncodedString()])
@@ -198,6 +213,8 @@ func run() throws {
         guard LocalPDFSigner.acceptsToken("br.com.valid.vidaas.connect.vidaasConnectToken:synthetic"),
               !LocalPDFSigner.acceptsToken("other-token"),
               !LocalPDFSigner.acceptsToken("br.com.valid.vidaas.connect.vidaasConnectToken.other"),
+              LocalPDFSigner.isKeychainKey([:]),
+              !LocalPDFSigner.isKeychainKey([kSecAttrTokenID as String: "com.apple.setoken"]),
               LocalPDFSigner.chain(of: Data([0x30, 0x00])).isEmpty else { throw LocalSignerError.invalidPDF }
         let prepared = try LocalPDFSignaturePreparation(pdf: Data("PDF<00000000>END".utf8), byteRange: [0, 3, 13, 3])
         let filled = try prepared.inserting(Data([1, 2]))
@@ -208,6 +225,6 @@ func run() throws {
 }
 do { try run() } catch {
     // Never echo certificate attributes, PDF content or operating-system error details.
-    FileHandle.standardError.write(Data("VIDaaS local não concluiu a operação. Confira o Connect; não houve repetição automática.\n".utf8))
+    FileHandle.standardError.write(Data("O assinador local não concluiu a operação. Confira o VIDaaS Connect ou a permissão do Keychain; não houve repetição automática.\n".utf8))
     exit(1)
 }

@@ -9,6 +9,7 @@ let token, review, previewURL, signedURL, busy = false, markedIdentity = null, w
 // While floating, the stamp follows the pointer over any page until a click sets it.
 let floating = false, pointer = null;
 const isA1 = () => $('identity').selectedOptions[0]?.dataset.kind === 'a1';
+const isKeychain = () => $('identity').selectedOptions[0]?.dataset.kind === 'keychain';
 // Set by the helper only when the certificate chain verified to an ICP-Brasil root on this computer.
 const isICP = () => $('identity').selectedOptions[0]?.dataset.icp === 'true';
 let a1Timer = null;
@@ -52,7 +53,7 @@ async function api(route, body, contentType = 'application/json', extra = {}) {
 }
 function lock(value) {
   busy = value;
-  for (const id of ['file', 'certificates', 'identity','apply-position','cancel-position','stamp-page','stamp-size','a1-file','a1-password','a1-open']) $(id).disabled = value;
+  for (const id of ['file', 'certificates', 'identity','apply-position','cancel-position','stamp-page','stamp-size','a1-file','a1-password','a1-open','keychain']) $(id).disabled = value;
   $('confirm').disabled = value || !review;
   refresh();
 }
@@ -100,6 +101,20 @@ $('certificates').onclick = async () => {
   } catch (error) { status(error.message); }
   finally { lock(false); }
 };
+$('keychain').onclick = async () => {
+  lock(true); status('Consultando o Keychain deste Mac…');
+  let found = 0;
+  try {
+    const {certificates} = await (await api('keychain', {})).json();
+    for (const option of [...$('identity').options]) if (option.dataset.kind === 'keychain') option.remove();
+    for (const cert of certificates) { const option = new Option(cert.name + ' (Keychain)', cert.id); option.dataset.kind = 'keychain'; option.dataset.name = cert.name; option.dataset.icp = String(cert.icp === true); $('identity').add(option); }
+    found = certificates.length;
+    if (found) $('identity').value = certificates[0].id;
+    status(found ? 'Certificado do Keychain com cadeia ICP-Brasil conferida neste computador, sem consulta de revogação. Confira o documento.' : 'Nenhum certificado ICP-Brasil com chave no Keychain deste Mac.');
+  } catch (error) { status(error.message); }
+  finally { lock(false); }
+  if (found) $('identity').onchange();
+};
 $('identity').onchange = () => {
   closePlacement(); withoutMark=false; $('confirm').checked = false; refresh();
   // A1 and VIDaaS use different signature dictionaries: prepare the reviewed PDF again.
@@ -146,7 +161,7 @@ function attachMarker() {
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
   const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';logo.style.width=isICP()?Math.max(30,24*200/size)/2+'%':'12%';
   const text=document.createElement('span');text.className='stamp-text';const label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
-  label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
+  label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()||isKeychain()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();
   const move=(x,y)=>{placement.x=Math.max(0,Math.min(1-placement.width,x));placement.y=Math.max(0,Math.min(1-placement.height,y));positionMarker();};
   let drag;
@@ -223,7 +238,7 @@ $('sign').onclick = async () => {
   }
   const request = {...review, identity: $('identity').value, confirm: true};
   const a1 = isA1();
-  review = null; lock(true); status(a1 ? 'Assinando com o certificado A1…' : 'Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido.');
+  review = null; lock(true); status(a1 ? 'Assinando com o certificado A1…' : isKeychain() ? 'Assinando com o certificado do Keychain. Se o macOS pedir, autorize o uso da chave.' : 'Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido.');
   try {
     const response = await api('sign', request);
     signedBytes=await response.arrayBuffer();signedID=response.headers.get('X-Document-ID');
@@ -240,7 +255,7 @@ try {
   const session = await (await api('session')).json(); token = session.token;
   await history().catch(()=>{});
   $('workspace').hidden = !(session.ready || session.a1); $('setup').hidden = session.ready || (session.a1 && session.platform !== 'darwin');
-  $('certificates').hidden = !session.ready; $('a1-panel').hidden = !session.a1; $('a1-panel').open = !session.ready;
+  $('certificates').hidden = !session.ready; $('a1-panel').hidden = !session.a1; $('keychain-panel').hidden = !session.keychain; $('a1-panel').open = !session.ready;
   status(session.ready ? 'Serviço local pronto. Escolha um PDF para começar.' : session.a1 ? 'Serviço local pronto para certificado A1. O VIDaaS requer macOS com o assinador compilado.' : 'Prepare o auxiliar local para assinar com VIDaaS.');
 } catch (error) {
   $('setup').hidden = false;

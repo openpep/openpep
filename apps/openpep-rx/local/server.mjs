@@ -62,10 +62,14 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
   const A1_BRAND = 'Certificado A1 · OpenPEP-Rx';
   // The ICP-Brasil mark goes into the stamp only when the chain verifies to an ICP-Brasil root here.
   const icpBrasil = (leaf, intermediates) => chainsToICPBrasil(leaf, intermediates, {roots: icpRoots, known: icpIntermediates, now: now()});
-  const tokenCertificates = async () => (await signer('list')).map(({id, name, chain}) => {
+  const checked = ({id, name, chain}) => {
     const [leaf, ...rest] = certificatesFromBase64(chain);
     return {id, name, icp: Boolean(leaf) && digest(leaf.raw) === id && icpBrasil(leaf, rest)};
-  });
+  };
+  const tokenCertificates = async () => (await signer('list')).map(checked);
+  // Keychain identities listed by the local page's explicit button, ICP-Brasil only. Paired web origins never reach them.
+  let keychain = new Map();
+  const keychainFor = (id, paired) => (!paired && keychain.get(id)) || null;
   const signedFile=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)?db.get('SELECT * FROM rx_signed_files WHERE id=?',id):null;
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -155,7 +159,7 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
           ready = process.platform === 'darwin';
           try { await access(new URL('./bin/vidaas-signer', import.meta.url)); } catch { ready = false; }
         }
-        return json(res, 200, {token:paired?req.headers['x-openpep-local']:token, ready, a1:!paired, platform: process.platform});
+        return json(res, 200, {token:paired?req.headers['x-openpep-local']:token, ready, a1:!paired, keychain:ready&&!paired, platform: process.platform});
       }
       if (url.pathname === '/api/local/settings' && req.method === 'GET' && authorized(req)) {
         const profile = db.profile();
@@ -215,6 +219,15 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
           try { return json(res, 200, {certificates: await tokenCertificates()}); }
           finally { busy = false; }
         }
+        if (url.pathname === '/api/local/keychain') {
+          if (paired) return json(res, 403, {error: 'O Keychain só pode ser consultado na página local deste computador.'});
+          busy = true;
+          try {
+            const listed = (await signer('list-keychain')).map(checked).filter(cert => cert.icp);
+            keychain = new Map(listed.map(cert => [cert.id, cert]));
+            return json(res, 200, {certificates: listed});
+          } finally { busy = false; }
+        }
         if (url.pathname === '/api/local/a1') {
           if (paired) return json(res, 403, {error: 'O certificado A1 só pode ser aberto na página local deste computador.'});
           if (req.headers['content-type'] !== 'application/json') return json(res, 415, {error: 'Pedido inválido.'});
@@ -256,10 +269,10 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
             const body=JSON.parse((await input(req,8192)).toString());
             if (!review || review.expires<=now() || body.ticket!==review.ticket || body.hash!==review.hash || !/^[a-f0-9]{64}$/.test(body.identity || '')) return json(res,409,{error:'Selecione e revise o PDF novamente.'});
             if (a1Closed(body.identity,paired)) return json(res,409,A1_CLOSED);
-            const local=a1For(body.identity,paired),cert=local||(await tokenCertificates()).find(c=>c.id===body.identity);
+            const local=a1For(body.identity,paired),stored=local||keychainFor(body.identity,paired),cert=stored||(await tokenCertificates()).find(c=>c.id===body.identity);
             if(!cert) throw Error('Certificado indisponível.');
             const format=local?'cades':'pkcs7';
-            const appearance={page:body.page,x:body.x,y:body.y,width:body.width,height:body.height,name:certificateName(cert.name),icp:cert.icp===true,...(local?{brand:A1_BRAND}:{})};
+            const appearance={page:body.page,x:body.x,y:body.y,width:body.width,height:body.height,name:certificateName(cert.name),icp:cert.icp===true,...(stored?{brand:A1_BRAND}:{})};
             const prepared=await prepare(review.original,{appearance,format,date:new Date(now())}),pdf=Buffer.from(prepared.pdf),hash=digest(pdf),ticket=randomBytes(32).toString('hex');
             review={original:review.original,pdf,range:prepared.range,hash,ticket,format,identity:body.identity,expires:now()+600_000};
             res.writeHead(200,{'Content-Type':'application/pdf','X-Document-Ticket':ticket,'X-Document-SHA256':hash});
@@ -294,7 +307,8 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
               try { signed = signPreparedPDF(document.pdf, document.range, local.signer); }
               catch { return json(res, 422, {error: 'O certificado A1 não concluiu a assinatura. Abra o certificado e revise o PDF novamente.', a1Closed: true}); }
             } else {
-              const result = await signer('sign', {pdf: document.pdf.toString('base64'), range: document.range, identity: body.identity});
+              const fromKeychain = Boolean(keychainFor(body.identity, paired));
+              const result = await signer('sign', {pdf: document.pdf.toString('base64'), range: document.range, identity: body.identity, ...(fromKeychain ? {source: 'keychain'} : {})});
               if (typeof result.pdf !== 'string' || result.pdf.length > 36 * 1024 * 1024 || !/^JVBERi0[A-Za-z0-9+/]*={0,2}$/.test(result.pdf)) throw Error('Resposta de assinatura inválida.');
               signed = Buffer.from(result.pdf, 'base64');
             }
