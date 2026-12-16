@@ -31,6 +31,27 @@ consulta revogação (LCR/OCSP) nem confere a política do certificado. A marca 
 aparece em assinaturas menores que o tamanho Padrão, para respeitar o limite de
 redução do manual.
 
+## ACs intermediárias
+
+`ac-intermediarias.pem` reúne 170 certificados de AC do pacote oficial "Cadeia
+Vigente" (`ACcompactado.zip`, SHA-256
+`308ffd2dac3ea3d2b8bab06657a594f9e6418285ef07387a54994fcbb0a66d94`), baixado
+em 2026-12-15 de
+<https://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactado.zip>,
+listado em
+<https://www.gov.br/iti/pt-br/assuntos/repositorio/certificados-das-acs-da-icp-brasil-arquivo-unico-compactado>
+(atualizado pelo ITI em 08/12/2026). Os certificados entram sem alteração, em
+PEM, cada um precedido do nome e da validade. Foram mantidos os que não são
+raiz, estavam válidos no download e têm cadeia verificada até uma das raízes
+abaixo. Ficaram de fora 18 do pacote: as raízes e as ACs de SSL, assinatura de
+código e da família v7.
+
+Servem para completar cadeias que chegam só com o certificado do titular, como
+as do VIDaaS Connect, cujo keychain não costuma ter as intermediárias. Como
+qualquer certificado recebido, cada uma só é aceita por uma assinatura
+verificada até a raiz. ACs credenciadas depois do download não estão no
+arquivo; para elas a marca depende da cadeia que vier com o certificado.
+
 ## ACs Raiz
 
 Certificados copiados em 2026-12-15 de <https://acraiz.icpbrasil.gov.br/credenciadas/RAIZ/>,

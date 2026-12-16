@@ -21,7 +21,7 @@ sncr.html sncr.css sncr.js verificar.html verificar.css verificar.js acesso.css
 transicao.css transicao.js medicamentos.js telefone.mjs
 assets/openpep-mark.png assets/icp-brasil/PROVENANCE.md assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png
 assets/icp-brasil/ac-raiz/ICP-Brasilv4.crt assets/icp-brasil/ac-raiz/ICP-Brasilv5.crt assets/icp-brasil/ac-raiz/ICP-Brasilv6.crt
-assets/icp-brasil/ac-raiz/ICP-Brasilv12.crt assets/icp-brasil/ac-raiz/ICP-Brasilv13.crt assets/fonts/PROVENANCE.json assets/fonts/OFL.txt
+assets/icp-brasil/ac-raiz/ICP-Brasilv12.crt assets/icp-brasil/ac-raiz/ICP-Brasilv13.crt assets/icp-brasil/ac-intermediarias.pem assets/fonts/PROVENANCE.json assets/fonts/OFL.txt
 assets/fonts/inter-400.ttf assets/fonts/inter-500.ttf assets/fonts/inter-600.ttf assets/fonts/inter-700.ttf
 assets/fonts/pdf/README.md assets/fonts/pdf/inter-400-latin.ttf assets/fonts/pdf/inter-500-latin.ttf
 assets/fonts/pdf/inter-600-latin.ttf assets/fonts/pdf/inter-700-latin.ttf

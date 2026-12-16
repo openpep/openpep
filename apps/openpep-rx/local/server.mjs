@@ -11,7 +11,7 @@ import {certificateName} from './appearance.mjs';
 import {native} from './native.mjs';
 import {readPKCS12} from './pkcs12.mjs';
 import {signPreparedPDF} from './cades.mjs';
-import {ICP_BRASIL_ROOTS, chainsToICPBrasil, certificatesFromBase64} from './icp-brasil.mjs';
+import {ICP_BRASIL_ROOTS, ICP_BRASIL_INTERMEDIATES, chainsToICPBrasil, certificatesFromBase64} from './icp-brasil.mjs';
 import {LocalDatabase, dataDirectory, ownerOf} from './database.mjs';
 import {createPrescriptions, profileInput, officeInput} from './prescriptions.mjs';
 import {createLocalSNCR, sncrConfig} from './sncr.mjs';
@@ -34,7 +34,7 @@ async function input(req, max) {
 }
 const types = {html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', png: 'image/png', json: 'application/json', ttf: 'font/ttf', webp: 'image/webp', pdf: 'application/pdf', mjs: 'text/javascript', wasm: 'application/wasm', pfb: 'application/octet-stream', bcmap: 'application/octet-stream'};
 
-export function createLocalServer({signer = native, prepare = prepareSignature, now = Date.now, timer = setTimeout, icpRoots = ICP_BRASIL_ROOTS, available, database, fetcher = fetch, webOrigins,lotOptions,publicationOptions} = {}) {
+export function createLocalServer({signer = native, prepare = prepareSignature, now = Date.now, timer = setTimeout, icpRoots = ICP_BRASIL_ROOTS, icpIntermediates = ICP_BRASIL_INTERMEDIATES, available, database, fetcher = fetch, webOrigins,lotOptions,publicationOptions} = {}) {
   const findCEP=createCEPLookup({fetcher,now});
   const token = randomBytes(32).toString('hex');
   // Single-use launch key shown only in the helper's terminal. Opening it sets the
@@ -61,7 +61,7 @@ export function createLocalServer({signer = native, prepare = prepareSignature, 
   const A1_CLOSED = {error: 'O certificado A1 foi fechado. Abra o certificado A1 novamente e selecione o PDF outra vez.', a1Closed: true};
   const A1_BRAND = 'Certificado A1 · OpenPEP-Rx';
   // The ICP-Brasil mark goes into the stamp only when the chain verifies to an ICP-Brasil root here.
-  const icpBrasil = (leaf, intermediates) => chainsToICPBrasil(leaf, intermediates, {roots: icpRoots, now: now()});
+  const icpBrasil = (leaf, intermediates) => chainsToICPBrasil(leaf, intermediates, {roots: icpRoots, known: icpIntermediates, now: now()});
   const tokenCertificates = async () => (await signer('list')).map(({id, name, chain}) => {
     const [leaf, ...rest] = certificatesFromBase64(chain);
     return {id, name, icp: Boolean(leaf) && digest(leaf.raw) === id && icpBrasil(leaf, rest)};

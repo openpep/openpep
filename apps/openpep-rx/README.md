@@ -48,8 +48,9 @@ aceitar uma assinatura com certificado real.
 
 A marca ICP-Brasil entra na assinatura visível, no tamanho Padrão ou Grande,
 quando a cadeia do certificado chega a uma AC Raiz da ICP-Brasil guardada em
-`assets/icp-brasil/ac-raiz`. Isso vale para o A1, pela cadeia que vem no
-arquivo, e para o VIDaaS, pela cadeia que o macOS monta sem acesso à rede. A
+`assets/icp-brasil/ac-raiz`. A cadeia vem do arquivo A1 ou do macOS, no caso
+do VIDaaS, e é completada sem rede com as ACs intermediárias do pacote oficial
+do ITI em `assets/icp-brasil/ac-intermediarias.pem`. A
 conferência verifica assinaturas, datas e emissores. Ela não consulta revogação
 nem a política do certificado, e por isso não equivale à validação ICP-Brasil.
 

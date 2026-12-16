@@ -21,7 +21,8 @@ Assinatura local
   Copyright 2026 Carlos Pedrotti; Apache-2.0 (LICENSES/Apache-2.0.txt).
 - VIDaaS e VIDaaS Connect são marcas de seus respectivos titulares.
 - A marca ICP-Brasil (assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png) e os
-  certificados de AC Raiz (assets/icp-brasil/ac-raiz/) são do ITI e vêm sem
+  certificados de AC Raiz e intermediárias (assets/icp-brasil/ac-raiz/,
+  assets/icp-brasil/ac-intermediarias.pem) são do ITI e vêm sem
   alteração. Origem e termos em assets/icp-brasil/PROVENANCE.md. Sua presença não
   representa homologação ou endosso do OpenPEP-Rx pelo ITI.
 

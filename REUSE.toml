@@ -199,7 +199,7 @@ SPDX-License-Identifier = "CC-BY-ND-3.0"
 
 
 [[annotations]]
-path = ["apps/openpep-rx/assets/icp-brasil/ac-raiz/*.crt"]
+path = ["apps/openpep-rx/assets/icp-brasil/ac-raiz/*.crt", "apps/openpep-rx/assets/icp-brasil/ac-intermediarias.pem"]
 precedence = "override"
 SPDX-FileCopyrightText = "Instituto Nacional de Tecnologia da Informação (ITI), AC Raiz da ICP-Brasil"
 SPDX-License-Identifier = "LicenseRef-ICP-Brasil-AC-Raiz"

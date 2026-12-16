@@ -10,7 +10,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash, X509Certificate} from 'node:crypto';
 import {PDFDocument} from 'pdf-lib';
-import {ICP_BRASIL_ROOTS, chainsToICPBrasil, certificatesFromBase64} from '../local/icp-brasil.mjs';
+import {ICP_BRASIL_ROOTS, ICP_BRASIL_INTERMEDIATES, chainsToICPBrasil, certificatesFromBase64} from '../local/icp-brasil.mjs';
 import {prepareSignature} from '../local/prepare-pdf.mjs';
 import {createLocalServer} from '../local/server.mjs';
 
@@ -42,10 +42,22 @@ test('the embedded ICP-Brasil roots are the self-signed CAs recorded in PROVENAN
   }
 });
 
+test('every embedded intermediate is a CA that verifies up to an embedded root', () => {
+  assert.ok(ICP_BRASIL_INTERMEDIATES.length >= 150);
+  const roots = new Set(ICP_BRASIL_ROOTS.map(cert => cert.fingerprint256)), seen = new Set();
+  for (const cert of ICP_BRASIL_INTERMEDIATES) {
+    assert.ok(cert.ca && !roots.has(cert.fingerprint256) && !seen.has(cert.fingerprint256), cert.subject); seen.add(cert.fingerprint256);
+    let current = cert, depth = 0;
+    while (!roots.has(current.fingerprint256) && depth++ < 6) current = [...ICP_BRASIL_INTERMEDIATES, ...ICP_BRASIL_ROOTS].find(p => p !== current && current.checkIssued(p) && current.verify(p.publicKey));
+    assert.ok(current && roots.has(current.fingerprint256), cert.subject);
+  }
+});
+
 test('only a complete, in-date chain to a trusted root allows the mark', () => {
   const roots = [root];
   assert.equal(chainsToICPBrasil(leaf, [intermediate], {roots}), true);
   assert.equal(chainsToICPBrasil(leaf, [], {roots}), false, 'missing intermediate');
+  assert.equal(chainsToICPBrasil(leaf, [], {roots, known: [intermediate]}), true, 'intermediate completed from the embedded set');
   assert.equal(chainsToICPBrasil(leaf, [intermediate], {roots: [stranger]}), false, 'other root');
   assert.equal(chainsToICPBrasil(leaf, [intermediate, root]), false, 'a root supplied with the chain is not trusted');
   assert.equal(chainsToICPBrasil(leaf, [intermediate], {roots, now: Date.now() + 60 * 86_400_000}), false, 'expired');
@@ -102,4 +114,13 @@ test('the VIDaaS list is checked here: the chain is used, never echoed, and must
   const {certificates} = await (await request('certificates', {})).json();
   assert.deepEqual(certificates, [{id, name: 'TITULAR SINTETICO:00000000000', icp: true}, {id: 'f'.repeat(64), name: 'OUTRO', icp: false}]);
   assert.match(await marked(request, id), /\/Width 2834/);
+});
+
+test('a token that exposes only the signer certificate is completed from the embedded intermediates', async t => {
+  const id = createHash('sha256').update(leaf.raw).digest('hex');
+  const signer = async () => [{id, name: 'TITULAR SINTETICO:00000000000', chain: [leaf.raw.toString('base64')]}];
+  const bare = await local(t, {signer, icpIntermediates: []});
+  assert.equal((await (await bare('certificates', {})).json()).certificates[0].icp, false);
+  const completed = await local(t, {signer, icpIntermediates: [intermediate]});
+  assert.equal((await (await completed('certificates', {})).json()).certificates[0].icp, true);
 });
