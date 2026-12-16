@@ -33,7 +33,7 @@ redução do manual.
 
 ## ACs intermediárias
 
-`ac-intermediarias.pem` reúne 170 certificados de AC do pacote oficial "Cadeia
+`ac-intermediarias.crt` reúne 170 certificados de AC do pacote oficial "Cadeia
 Vigente" (`ACcompactado.zip`, SHA-256
 `308ffd2dac3ea3d2b8bab06657a594f9e6418285ef07387a54994fcbb0a66d94`), baixado
 em 2026-12-15 de

@@ -12,7 +12,7 @@ import {X509Certificate} from 'node:crypto';
 const ROOT_DIR = new URL('../assets/icp-brasil/ac-raiz/', import.meta.url);
 export const ICP_BRASIL_ROOTS = Object.freeze(readdirSync(ROOT_DIR).filter(name => name.endsWith('.crt')).sort()
   .map(name => new X509Certificate(readFileSync(new URL(name, ROOT_DIR)))));
-export const ICP_BRASIL_INTERMEDIATES = Object.freeze(readFileSync(new URL('../assets/icp-brasil/ac-intermediarias.pem', import.meta.url), 'utf8')
+export const ICP_BRASIL_INTERMEDIATES = Object.freeze(readFileSync(new URL('../assets/icp-brasil/ac-intermediarias.crt', import.meta.url), 'utf8')
   .match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g).map(pem => new X509Certificate(pem)));
 const MAX_DEPTH = 6;
 

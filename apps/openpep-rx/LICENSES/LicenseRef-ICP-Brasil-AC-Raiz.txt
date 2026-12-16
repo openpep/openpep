@@ -1,7 +1,7 @@
 Certificados das Autoridades Certificadoras Raiz da ICP-Brasil
 
 Os arquivos em apps/openpep-rx/assets/icp-brasil/ac-raiz e o arquivo
-apps/openpep-rx/assets/icp-brasil/ac-intermediarias.pem reproduzem, sem
+apps/openpep-rx/assets/icp-brasil/ac-intermediarias.crt reproduzem, sem
 alteração, certificados de AC Raiz e de ACs credenciadas publicados pelo
 Instituto Nacional de Tecnologia da Informação (ITI) em
 https://acraiz.icpbrasil.gov.br/ para que aplicações validem cadeias de
