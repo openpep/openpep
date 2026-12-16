@@ -146,16 +146,17 @@ test('the keychain is read only by the local page\'s own request, only ICP-Brasi
 
   const paired = await (await request('pair', {origin: web, challenge: 'c'.repeat(64)})).json();
   const foreign = (route, body) => fetch(request.origin + '/api/local/' + route, {method: 'POST', headers: {Origin: web, 'Sec-Fetch-Site': 'cross-site',
-    'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token, 'Content-Type': Buffer.isBuffer(body) ? 'application/pdf' : 'application/json'},
+    body: Buffer.isBuffer(body) ? body : JSON.stringify(body)});
   assert.equal((await foreign('keychain', {})).status, 403);
   const session = await (await fetch(request.origin + '/api/local/session', {headers: {Origin: web, 'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token}})).json();
   assert.equal(session.keychain, false);
   assert.deepEqual(calls, ['list']);
 
-  const sign = async identity => {
+  const sign = async (identity, via = request) => {
     const doc = await PDFDocument.create(); doc.addPage([420, 595]);
-    const prepared = await request('prepare', Buffer.from(await doc.save()));
-    return request('sign', {ticket: prepared.headers.get('X-Document-Ticket'), hash: prepared.headers.get('X-Document-SHA256'), identity, confirm: true});
+    const prepared = await via('prepare', Buffer.from(await doc.save()));
+    return via('sign', {ticket: prepared.headers.get('X-Document-Ticket'), hash: prepared.headers.get('X-Document-SHA256'), identity, confirm: true});
   };
   // Before the button, the same identity goes to the VIDaaS set, never to the keychain.
   assert.equal((await sign(id)).status, 200);
@@ -168,5 +169,12 @@ test('the keychain is read only by the local page\'s own request, only ICP-Brasi
   assert.equal(signs.at(-1).source, 'keychain');
   // An identity filtered out as not ICP-Brasil is never signed from the keychain.
   assert.equal((await sign(other)).status, 200);
+  assert.equal(signs.at(-1).source, undefined);
+  // Even after the local page listed it, a paired web origin reaches only the VIDaaS set.
+  const doc = await PDFDocument.create(); doc.addPage([420, 595]);
+  const prepared = await foreign('prepare', Buffer.from(await doc.save()));
+  const appearance = await foreign('appearance', {ticket: prepared.headers.get('X-Document-Ticket'), hash: prepared.headers.get('X-Document-SHA256'), identity: id, page: 1, x: .05, y: .05, width: 180 / 420, height: 46.8 / 595});
+  assert.notEqual(appearance.status, 200);
+  assert.equal((await sign(id, foreign)).status, 200);
   assert.equal(signs.at(-1).source, undefined);
 });

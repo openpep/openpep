@@ -92,7 +92,8 @@ $('dropzone').addEventListener('keydown', e=>{if(e.target===$('dropzone')&&['Ent
 window.addEventListener('dragover', e=>e.preventDefault()); window.addEventListener('drop', e=>e.preventDefault());
 $('certificates').onclick = async () => {
   lock(true); status('Consultando o VIDaaS Connect…');
-  $('identity').replaceChildren(new Option('Selecione o titular', ''));
+  // Keychain identities listed by their own button stay available.
+  $('identity').replaceChildren(new Option('Selecione o titular', ''), ...[...$('identity').options].filter(option => option.dataset.kind === 'keychain'));
   try {
     const {certificates} = await (await api('certificates', {})).json();
     for (const cert of certificates) { const option = new Option(cert.name, cert.id); option.dataset.icp = String(cert.icp === true); $('identity').add(option); }
@@ -103,7 +104,7 @@ $('certificates').onclick = async () => {
 };
 $('keychain').onclick = async () => {
   lock(true); status('Consultando o Keychain deste Mac…');
-  let found = 0;
+  let found = 0; const before = $('identity').value;
   try {
     const {certificates} = await (await api('keychain', {})).json();
     for (const option of [...$('identity').options]) if (option.dataset.kind === 'keychain') option.remove();
@@ -113,7 +114,7 @@ $('keychain').onclick = async () => {
     status(found ? 'Certificado do Keychain com cadeia ICP-Brasil conferida neste computador, sem consulta de revogação. Confira o documento.' : 'Nenhum certificado ICP-Brasil com chave no Keychain deste Mac.');
   } catch (error) { status(error.message); }
   finally { lock(false); }
-  if (found) $('identity').onchange();
+  if (found || $('identity').value !== before) $('identity').onchange();
 };
 $('identity').onchange = () => {
   closePlacement(); withoutMark=false; $('confirm').checked = false; refresh();
