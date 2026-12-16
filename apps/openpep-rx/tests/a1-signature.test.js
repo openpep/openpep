@@ -29,7 +29,7 @@ const pfx = (name, ...extra) => { ok('pkcs12', '-export', '-inkey', 'key.pem', '
 const modern = pfx('modern.p12', '-keypbe', 'AES-256-CBC', '-certpbe', 'AES-256-CBC', '-macalg', 'sha256');
 const tripleDES = pfx('3des.p12', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1');
 // OpenSSL 3 needs -legacy for RC2; LibreSSL (macOS) uses RC2 certificate bags by default.
-const legacyArgs = openssl('pkcs12', '-help').stderr.includes('-legacy') ? ['-legacy'] : [];
+const pkcs12Help = openssl('pkcs12', '-help').stderr, legacyArgs = pkcs12Help.includes('-legacy') ? ['-legacy'] : [];
 const rc2 = pfx('rc2.p12', ...legacyArgs, '-certpbe', 'PBE-SHA1-RC2-40', '-keypbe', 'PBE-SHA1-3DES');
 
 async function blankPDF() { const doc = await PDFDocument.create(); doc.addPage([420, 595]); return Buffer.from(await doc.save()); }
@@ -164,4 +164,61 @@ test('expired A1 certificates and paired web origins are refused', async t => {
   assert.equal(foreign.status, 403);
   const session = await (await fetch(s.origin + '/api/local/session', {headers: {Origin: web, 'X-OpenPEP-Request': 'local', 'X-OpenPEP-Local': paired.token}})).json();
   assert.equal(session.a1, false);
+});
+
+test('malformed files and unsupported protection get clear messages', () => {
+  for (const bytes of ['3000', '3003020103', '300602010330013000']) {
+    assert.throws(() => readPKCS12(Buffer.from(bytes, 'hex'), PASSWORD), error => /Confira o arquivo e a senha/.test(error.message));
+  }
+  // Camellia is a valid PBES2 cipher that this reader does not implement: not a password problem.
+  const camellia = pfx('camellia.p12', '-keypbe', 'camellia-256-cbc', '-certpbe', 'AES-256-CBC');
+  assert.throws(() => readPKCS12(camellia, PASSWORD), /proteção não suportada/);
+});
+
+test('A1 files with excessive iterations are refused before deriving keys', t => {
+  // LibreSSL (macOS) has no -iter option; OpenSSL 3 (CI) does.
+  if (!pkcs12Help.includes('-iter')) return t.skip('openssl sem -iter: arquivo com muitas iterações não gerado.');
+  const slow = pfx('slow.p12', '-keypbe', 'AES-256-CBC', '-certpbe', 'AES-256-CBC', '-iter', '2000000');
+  const started = Date.now();
+  assert.throws(() => readPKCS12(slow, PASSWORD), /proteção não suportada/);
+  assert.ok(Date.now() - started < 1000, 'the iteration cap is checked before deriving keys');
+});
+
+test('the opened A1 key is dropped by a timer even when no request arrives', async t => {
+  const timers = [];
+  const s = await local(t, {timer: (run, ms) => { timers.push({run, ms}); return {unref() {}}; }});
+  const {certificate} = await (await s.request('a1', {pfx: modern.toString('base64'), password: PASSWORD})).json();
+  assert.equal(timers.length, 1); assert.equal(timers[0].ms, 600_000);
+  const doc = await review(s, {'X-OpenPEP-Signer': 'a1'});
+  timers[0].run(); // ten minutes later, with no request in between
+  const closed = await s.request('appearance', {ticket: doc.ticket, hash: doc.hash, identity: certificate.id, page: 1, x: .05, y: .05, width: 220 / 420, height: 72 / 595});
+  assert.equal(closed.status, 409);
+  const body = await closed.json();
+  assert.equal(body.a1Closed, true); assert.match(body.error, /Abra o certificado A1 novamente/);
+  assert.deepEqual(s.calls, [], 'a closed A1 never falls through to the native signer');
+});
+
+test('a failed opening closes the previous A1 and the page is told to open it again', async t => {
+  const s = await local(t);
+  const {certificate} = await (await s.request('a1', {pfx: modern.toString('base64'), password: PASSWORD})).json();
+  const doc = await review(s, {'X-OpenPEP-Signer': 'a1'});
+  assert.equal((await s.request('a1', {pfx: modern.toString('base64'), password: 'errada'})).status, 422);
+  const signed = await s.request('sign', {ticket: doc.ticket, hash: doc.hash, identity: certificate.id, confirm: true});
+  assert.equal(signed.status, 409);
+  const body = await signed.json();
+  assert.equal(body.a1Closed, true); assert.doesNotMatch(body.error, /outro certificado/);
+  // A PDF prepared for VIDaaS and signed with the A1 consumes the key and says so.
+  await s.request('a1', {pfx: modern.toString('base64'), password: PASSWORD});
+  const vidaas = await review(s);
+  const mismatch = await (await s.request('sign', {ticket: vidaas.ticket, hash: vidaas.hash, identity: certificate.id, confirm: true})).json();
+  assert.equal(mismatch.a1Closed, true);
+  assert.deepEqual(s.calls, []);
+});
+
+test('holder names keep commas without the RFC 2253 escape', async t => {
+  ok('req', '-new', '-x509', '-key', 'key.pem', '-out', 'comma.pem', '-days', '2', '-subj', '/CN=TITULAR SINTETICO, FILHO:00000000000');
+  ok('pkcs12', '-export', '-inkey', 'key.pem', '-in', 'comma.pem', '-out', 'comma.p12', '-passout', 'pass:' + PASSWORD);
+  const s = await local(t);
+  const {certificate} = await (await s.request('a1', {pfx: readFileSync(join(dir, 'comma.p12')).toString('base64'), password: PASSWORD})).json();
+  assert.equal(certificate.name, 'TITULAR SINTETICO, FILHO');
 });

@@ -7,6 +7,15 @@ let signedBytes=null,signedID=null;
 const $ = id => document.getElementById(id);
 let token, review, previewURL, signedURL, busy = false, markedIdentity = null, withoutMark = false, placement = null, marker = null, currentFile = null;
 const isA1 = () => $('identity').selectedOptions[0]?.dataset.kind === 'a1';
+let a1Timer = null;
+// The helper drops the A1 key after one signing attempt, a failed opening or 10 minutes:
+// remove it from the list too, so the next PDF is prepared for the certificate still available.
+function dropA1() {
+  clearTimeout(a1Timer); a1Timer = null;
+  const selected = isA1();
+  for (const option of [...$('identity').options]) if (option.dataset.kind === 'a1') option.remove();
+  return selected ? $('identity').onchange() : undefined;
+}
 const status = text => { $('status').textContent = text; };
 const refresh = () => {
   const ready=!busy && Boolean(review) && Boolean($('identity').value);
@@ -29,7 +38,10 @@ async function api(route, body, contentType = 'application/json', extra = {}) {
   const response = await fetch('/api/local/' + route, {method: body === undefined ? 'GET' : 'POST', cache: 'no-store',
     headers: {'X-OpenPEP-Request': 'local', ...extra, ...(token ? {'X-OpenPEP-Local': token} : {}), ...(body !== undefined ? {'Content-Type': contentType} : {})},
     body: body === undefined ? undefined : contentType === 'application/json' ? JSON.stringify(body) : body});
-  if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'O serviço local não respondeu.');
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({})), error = Error(data.error || 'O serviço local não respondeu.');
+    error.a1Closed = data.a1Closed === true; throw error;
+  }
   return response;
 }
 function lock(value) {
@@ -85,25 +97,29 @@ $('certificates').onclick = async () => {
 $('identity').onchange = () => {
   closePlacement(); withoutMark=false; $('confirm').checked = false; refresh();
   // A1 and VIDaaS use different signature dictionaries: prepare the reviewed PDF again.
-  if (review && currentFile && review.a1 !== isA1()) useFile(currentFile);
+  if (review && currentFile && review.a1 !== isA1()) return useFile(currentFile);
 };
 $('a1-open').onclick = async () => {
   const file = $('a1-file').files[0];
   if (!file) return status('Selecione o arquivo do certificado A1.');
   if (file.size > 64 * 1024) return status('O arquivo do certificado A1 tem até 64 KB.');
-  let opened = false;
+  let opened = false, failed = false;
   lock(true); status('Abrindo o certificado A1 neste computador…');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
     const {certificate} = await (await api('a1', {pfx: btoa(binary), password: $('a1-password').value})).json();
     for (const option of [...$('identity').options]) if (option.dataset.kind === 'a1') option.remove();
-    const option = new Option(certificate.name + ' (A1)', certificate.id); option.dataset.kind = 'a1';
+    const option = new Option(certificate.name + ' (A1)', certificate.id); option.dataset.kind = 'a1'; option.dataset.name = certificate.name;
     $('identity').add(option); $('identity').value = certificate.id;
+    clearTimeout(a1Timer);
+    a1Timer = setTimeout(async () => { await dropA1(); status('O certificado A1 foi fechado após 10 minutos. Abra-o novamente para assinar.'); }, 600_000);
     status('Certificado A1 aberto por até 10 minutos, para uma assinatura. Confira o documento.');
     opened = true;
-  } catch (error) { status(error.message); }
+  } catch (error) { status(error.message); failed = true; }
   finally { $('a1-password').value = ''; $('a1-file').value = ''; lock(false); }
+  // A failed opening also discards the A1 opened before it.
+  if (failed) { const message = $('status').textContent; await dropA1(); status(message); }
   if (opened) $('identity').onchange();
 };
 $('confirm').onchange = refresh;
@@ -121,7 +137,7 @@ function attachMarker() {
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
   const logo=document.createElement('img');logo.src='openpep-mark.png';logo.alt='';
   const text=document.createElement('span'),label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
-  label.textContent='Assinado digitalmente por';name.textContent=$('identity').selectedOptions[0].textContent.replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
+  label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();
   const move=(x,y)=>{placement.x=Math.max(0,Math.min(1-placement.width,x));placement.y=Math.max(0,Math.min(1-placement.height,y));positionMarker();};
   let drag;
@@ -150,7 +166,7 @@ $('apply-position').onclick=async()=>{
     const response=await api('appearance',request);closePlacement();await displayPrepared(response);
     markedIdentity=request.identity;withoutMark=false;$('confirm').checked=false;
     status('Marca aplicada. Confira a posição no PDF final e autorize a assinatura.');
-  }catch(error){resetReview();status(error.message);}
+  }catch(error){resetReview();status(error.message);if(error.a1Closed)dropA1();}
   finally{lock(false);}
 };
 async function shareSignedFile(id,load){
@@ -174,15 +190,15 @@ $('sign').onclick = async () => {
     $('share-document').hidden=false;
     $('download').href = signedURL; $('download').hidden = false;
     status(a1 ? 'PDF assinado com o certificado A1 e salvo no banco local. Para assinar outro, abra o certificado novamente.' : 'PDF assinado e salvo no banco local. Integridade e certificado signatário conferidos localmente. Envie o documento ou salve o arquivo.');
-    if (a1) for (const option of [...$('identity').options]) if (option.dataset.kind === 'a1') option.remove();
+    if (a1) dropA1();
     await history().catch(()=>{});
-  } catch (error) { status(error.message); }
+  } catch (error) { status(error.message); if (a1 || error.a1Closed) dropA1(); }
   finally { $('confirm').checked = false; $('file').value = ''; lock(false); }
 };
 try {
   const session = await (await api('session')).json(); token = session.token;
   await history().catch(()=>{});
-  $('workspace').hidden = !(session.ready || session.a1); $('setup').hidden = session.ready || session.a1;
+  $('workspace').hidden = !(session.ready || session.a1); $('setup').hidden = session.ready || (session.a1 && session.platform !== 'darwin');
   $('certificates').hidden = !session.ready; $('a1-panel').hidden = !session.a1; $('a1-panel').open = !session.ready;
   status(session.ready ? 'Serviço local pronto. Escolha um PDF para começar.' : session.a1 ? 'Serviço local pronto para certificado A1. O VIDaaS requer macOS com o assinador compilado.' : 'Prepare o auxiliar local para assinar com VIDaaS.');
 } catch (error) {

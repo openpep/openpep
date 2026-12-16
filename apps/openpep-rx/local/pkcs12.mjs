@@ -14,8 +14,14 @@ const CIPHERS = {'2.16.840.1.101.3.4.1.2': ['aes-128-cbc', 16], '2.16.840.1.101.
   '2.16.840.1.101.3.4.1.42': ['aes-256-cbc', 32], '1.2.840.113549.3.7': ['des-ede3-cbc', 24]};
 // PKCS#12 PBE: [cipher, key bytes, effective RC2 bits]
 const PKCS12_PBE = {'1.2.840.113549.1.12.1.3': ['des-ede3-cbc', 24], '1.2.840.113549.1.12.1.6': ['rc2', 5, 40]};
-const MAX_ITERATIONS = 10_000_000;
+// The PKCS#12 KDF runs in JavaScript on the helper's only thread (about 0.8 s per million
+// iterations on Apple silicon); real exports use a few thousand.
+const MAX_ITERATIONS = 1_000_000;
 const fail = () => { throw Error('Não foi possível abrir o certificado A1. Confira o arquivo e a senha.'); };
+const UNSUPPORTED = 'O certificado A1 usa uma proteção não suportada. Exporte novamente com AES ou 3DES.';
+const unsupported = () => { throw Error(UNSUPPORTED); };
+// Keeps the messages meant for the user; anything else (malformed DER) becomes the generic one.
+const rethrow = error => { if (error.message === UNSUPPORTED || error.message.startsWith('O arquivo precisa')) throw error; fail(); };
 
 const bmp = password => { const out = Buffer.alloc(password.length * 2 + 2); for (let i = 0; i < password.length; i++) out.writeUInt16BE(password.charCodeAt(i), i * 2); return out; };
 // RFC 7292, appendix B.2.
@@ -69,32 +75,35 @@ function decrypt(algorithm, data, password) {
   try {
     if (PKCS12_PBE[id]) {
       const [cipher, size, bits] = PKCS12_PBE[id], salt = octets(params.children[0]), iterations = integer(params.children[1]);
-      if (iterations < 1 || iterations > MAX_ITERATIONS) fail();
+      if (iterations < 1) fail();
+      if (iterations > MAX_ITERATIONS) unsupported();
       const pass = bmp(password), key = pkcs12KDF('sha1', pass, salt, iterations, 1, size), iv = pkcs12KDF('sha1', pass, salt, iterations, 2, 8);
       if (cipher === 'rc2') return rc2Decrypt(key, bits, iv, data);
       const d = createDecipheriv(cipher, key, iv); return Buffer.concat([d.update(data), d.final()]);
     }
     if (id === PBES2) {
       const [kdf, scheme] = params.children;
-      if (oidOf(kdf.children[0]) !== PBKDF2) fail();
+      if (oidOf(kdf.children[0]) !== PBKDF2) unsupported();
       const k = kdf.children[1].children, salt = octets(k[0]), iterations = integer(k[1]);
       const prfNode = k.find((n, i) => i > 1 && n.tag === 0x30), prf = prfNode ? PRFS[oidOf(prfNode.children[0])] : 'sha1';
       const [cipher, size] = CIPHERS[oidOf(scheme.children[0])] || [];
-      if (!prf || !cipher || iterations < 1 || iterations > MAX_ITERATIONS) fail();
+      if (!prf || !cipher || iterations > MAX_ITERATIONS) unsupported();
+      if (iterations < 1) fail();
       const key = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, iterations, size, prf);
       const d = createDecipheriv(cipher, key, octets(scheme.children[1])); return Buffer.concat([d.update(data), d.final()]);
     }
-  } catch { fail(); }
-  throw Error('O certificado A1 usa uma proteção não suportada. Exporte novamente com AES ou 3DES.');
+  } catch (error) { rethrow(error); }
+  unsupported();
 }
 
 function verifyMac(pfx, content, password) {
   const mac = pfx.children[2];
   if (!mac) return false;
   const [digestInfo, saltNode, iterNode] = mac.children, hash = HASHES[oidOf(digestInfo.children[0].children[0])];
-  if (!hash) throw Error('O certificado A1 usa uma proteção não suportada. Exporte novamente com AES ou 3DES.');
+  if (!hash) unsupported();
   const iterations = iterNode ? integer(iterNode) : 1, expected = octets(digestInfo.children[1]);
-  if (iterations < 1 || iterations > MAX_ITERATIONS) fail();
+  if (iterations > MAX_ITERATIONS) unsupported();
+  if (iterations < 1) fail();
   const key = pkcs12KDF(hash, bmp(password), octets(saltNode), iterations, 3, createHash(hash).digest().length);
   const actual = createHmac(hash, key).update(content).digest();
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) fail();
@@ -103,10 +112,6 @@ function verifyMac(pfx, content, password) {
 
 export function readPKCS12(bytes, password) {
   if (!Buffer.isBuffer(bytes) || bytes.length > 64 * 1024 || typeof password !== 'string' || password.length > 256) fail();
-  let pfx; try { pfx = parse(bytes); } catch { fail(); }
-  if (pfx.tag !== 0x30 || integer(pfx.children[0]) !== 3 || oidOf(pfx.children[1].children[0]) !== DATA) fail();
-  const content = octets(pfx.children[1].children[1].children[0]);
-  verifyMac(pfx, content, password);
   const keys = [], certificates = [];
   const bags = safe => {
     for (const bag of parse(safe).children) {
@@ -117,6 +122,10 @@ export function readPKCS12(bytes, password) {
     }
   };
   try {
+    const pfx = parse(bytes);
+    if (pfx.tag !== 0x30 || integer(pfx.children[0]) !== 3 || oidOf(pfx.children[1].children[0]) !== DATA) fail();
+    const content = octets(pfx.children[1].children[1].children[0]);
+    verifyMac(pfx, content, password);
     for (const info of parse(content).children) {
       const type = oidOf(info.children[0]), body = info.children[1].children[0];
       if (type === DATA) bags(octets(body));
@@ -126,7 +135,7 @@ export function readPKCS12(bytes, password) {
         bags(decrypt(eci.children[1], octets(eci.children[2]), password));
       }
     }
-  } catch (error) { if (/proteção não suportada/.test(error.message)) throw error; fail(); }
+  } catch (error) { rethrow(error); }
   if (keys.length !== 1 || !certificates.length) throw Error('O arquivo precisa conter exatamente uma chave privada e o certificado correspondente.');
   let key, chain;
   try { key = createPrivateKey({key: keys[0], format: 'der', type: 'pkcs8'}); chain = certificates.map(der => new X509Certificate(der)); } catch { fail(); }
