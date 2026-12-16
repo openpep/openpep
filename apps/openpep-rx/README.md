@@ -2,17 +2,18 @@
 # OpenPEP-Rx
 
 Módulo independente de prescrição: interface no navegador, SQLite local,
-modelos PDF, estoque SNCR e assinatura por VIDaaS Connect no Mac.
+modelos PDF, estoque SNCR e assinatura de PDFs por VIDaaS Connect no Mac ou por
+certificado A1 (`.pfx`/`.p12`), que não depende do macOS (testado em Linux).
 **Alfa para testes sintéticos, sem liberação clínica.**
 
 ## Executar
 
-Requer Node.js 24.20 ou posterior da série 24. Para assinatura: macOS, Xcode
+Requer Node.js 24.20 ou posterior da série 24. Para assinatura com VIDaaS: macOS, Xcode
 Command Line Tools e VIDaaS Connect instalado e autenticado.
 
 ```sh
 npm ci
-npm run build:signer
+npm run build:signer   # somente macOS, para VIDaaS
 npm run local
 ```
 
@@ -33,6 +34,18 @@ O banco fica em `.local-data/prescricao/`. Para escolher outra pasta, copie
 `.env.example` para `.env` e configure `OPENPEP_DATA_DIR` com um caminho absoluto.
 Credenciais e bancos locais não devem entrar no Git. Não use cópias simultâneas
 do mesmo estoque: o controle offline não impede duplicação entre clones.
+
+Para assinar com A1, abra a página de assinatura, escolha **Usar certificado
+A1**, selecione o arquivo e informe a senha. O arquivo e a senha seguem apenas
+para o serviço local; a chave fica em memória por até 10 minutos e serve a uma
+assinatura. O ambiente web pareado não pode abrir nem usar o A1. Nesta versão, o
+A1 assina PDFs avulsos, não receitas. O PDF recebe assinatura
+`ETSI.CAdES.detached` com os atributos assinados e o identificador da política
+ICP-Brasil PAdES AD-RB v1.3 (`local/cades.mjs`). O DOC-ICP-15.03 lista
+`PBAD_PAdES`/`PBAD.PAdES` no dicionário da assinatura, valores que leitores
+comuns não validam; a conformidade não está demonstrada até o validador do ITI
+aceitar uma assinatura com certificado real. O serviço não valida a cadeia
+ICP-Brasil nem a revogação.
 
 O portal SNCR por provedor é opcional e separado: recebe a identificação do
 estoque, autentica o prescritor e entrega um lote para importação local. O portal

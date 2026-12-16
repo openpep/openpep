@@ -28,6 +28,7 @@ scripts/build-signer.mjs scripts/test-public.mjs scripts/preparar-documentos.mjs
 integracao/openpep/clinical-web.patch integracao/openpep/README.md
 qa/receita-local-server.mjs qa/sncr-local-server.mjs
 local/VIDaaSSigner.swift local/appearance.mjs local/prepare-pdf.mjs local/native.mjs local/server.mjs
+local/der.mjs local/pkcs12.mjs local/cades.mjs
 hosted/relay.mjs hosted/exports.mjs hosted/worker.mjs hosted/schema.sql hosted/build-site.mjs hosted/db-schema.ts
 local/lots.mjs integracao/sncr-lote.mjs integracao/sncr-portal-keys.json tests/d1-fixture.mjs
 documentos/worker.mjs documentos/schema.sql documentos/db-schema.ts documentos/build-site.mjs documentos/index.html documentos/documentos.js documentos/documentos.css hosted/documents.mjs local/publications.mjs local/backup.mjs
@@ -36,7 +37,7 @@ local/web-bridge.mjs local/database.mjs local/runtime-lock.mjs local/schema.sql 
 
 # Explicit list: the publication contains only the local signing runtime,
 # synthetic prescription demo, and the SNCR adapter and its migrations.
-PUBLIC_TESTS = 'client-syntax documento domain ledger medicamentos origin openpep-module rce receita retencao sncr-numbers sncr-producao sncr-current-format sncr termo local-signature local-prescription hosted-relay sncr-transfer documents-publication cep-contatos'.split()
+PUBLIC_TESTS = 'client-syntax documento domain ledger medicamentos origin openpep-module rce receita retencao sncr-numbers sncr-producao sncr-current-format sncr termo local-signature a1-signature local-prescription hosted-relay sncr-transfer documents-publication cep-contatos'.split()
 GROUPS = {
     'references/anvisa-modelos': 'notificacao-de-receita-a-eletronica.pdf notificacao-de-receita-b-eletronica.pdf notificacao-de-receita-b2-eletronica.pdf notificacao-de-receita-retinoides-eletronica.pdf notificacao-de-receita-talidomida-eletronica.pdf receita-de-controle-especial-eletronica.pdf',
     'api': 'cep.mjs http-utils.mjs db.mjs documento.mjs entry-oidc.mjs entry-proof.mjs ledger.mjs origin.mjs receita-doc.mjs receita.mjs sncr-callback-edge.mjs sncr-numbers.mjs sncr-probe-edge.mjs sncr-probe.mjs sncr-return.mjs sncr.mjs store.mjs termo-doc.mjs',

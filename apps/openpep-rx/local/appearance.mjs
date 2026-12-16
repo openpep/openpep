@@ -8,7 +8,7 @@ export const certificateName = name => String(name || '').replace(/:\s*\d{11,14}
 // Fractions refer to the visible, rotated crop box, as displayed by PDF.js.
 // Paint BEFORE reserving the cryptographic signature; never change signed bytes.
 export async function drawAppearance(doc, appearance) {
-  const {page: number,x,y,width,height,name} = appearance;
+  const {page: number,x,y,width,height,name,brand='VIDaaS · OpenPEP-Rx'} = appearance;
   if (!Number.isInteger(number) || number < 1 || number > doc.getPageCount() || ![x,y,width,height].every(Number.isFinite) ||
       x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 1.000001 || y + height > 1.000001 || !certificateName(name)) throw Error('Posição da assinatura inválida.');
   const page = doc.getPage(number - 1), media = page.getMediaBox(), crop = page.getCropBox();
@@ -36,7 +36,7 @@ export async function drawAppearance(doc, appearance) {
   wrap(); if(lines.length>3 || lines.some(line=>font.widthOfTextAtSize(line,size)>tw)){size=7*scale;wrap();}
   if(lines.length>3 || lines.some(line=>font.widthOfTextAtSize(line,size)>tw)) throw Error('Nome do certificado excede o espaço da assinatura.');
   lines.forEach((line,i)=>page.drawText(line,{x:tx,y:sy+(44-i*10)*scale,size,font,color:c}));
-  page.drawText('VIDaaS · OpenPEP-Rx',{x:tx,y:sy+9*scale,size:7*scale,font,color:blue});
+  page.drawText(brand,{x:tx,y:sy+9*scale,size:7*scale,font,color:blue});
   page.pushOperators(popGraphicsState());
   return page;
 }
