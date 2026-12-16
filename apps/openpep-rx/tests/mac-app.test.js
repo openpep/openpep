@@ -136,6 +136,7 @@ test('a click on the page places the stamp under the pointer', {skip}, async () 
     const got = lines[i];
     assert.ok(got, `${label}: no placement`);
     assert.equal(got.page, input.page, label);
+    assert.equal(got.dropInPlace, true, `${label}: dragging the stamp without moving it shifts it`);
     for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(got[key] - wanted[key]) < 1e-3, `${label}: ${key} ${got[key]} != ${wanted[key]}`);
   });
 });

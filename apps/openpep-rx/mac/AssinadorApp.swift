@@ -120,7 +120,7 @@ struct ContentView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(model.busy || model.placing)
-                Button(model.placing ? "Cancelar posicionamento" : model.prepared == nil ? "Posicionar assinatura" : "Reposicionar assinatura") { model.togglePlacing() }
+                Button(model.placing ? "Cancelar posicionamento" : "Posicionar assinatura") { model.togglePlacing() }
                     .disabled(!model.placing && !model.canPlace)
                 Button("Assinar sem marca visual") { model.withoutMark() }
                     .buttonStyle(.link).disabled(!model.canPlace || model.placing)

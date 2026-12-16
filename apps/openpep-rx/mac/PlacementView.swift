@@ -4,7 +4,7 @@ import AppKit
 import PDFKit
 
 /// PDF view where, while placing, a box follows the pointer over any page (also while scrolling)
-/// and a click fixes it. Fractions refer to the visible, rotated crop box, as local/appearance.mjs expects.
+/// and a click fixes it; afterwards the stamp in the preview can be dragged elsewhere. Fractions refer to the visible, rotated crop box, as local/appearance.mjs expects.
 final class PlacementView: PDFView {
     struct Placement: Sendable {
         let page: Int
@@ -93,6 +93,89 @@ final class PlacementView: PDFView {
         marker.frame = geometry.frame
         marker.isHidden = false
         marker.needsDisplay = true
+    }
+
+    // MARK: Dragging a placed stamp
+
+    private var placed: Placement?
+    private var dragMonitor: Any?
+    private var grabOffset: NSPoint? // pointer minus stamp centre, in view coordinates, while dragging
+    private var onGrab: (() -> Bool)?
+    private var onMove: ((Placement) -> Void)?
+
+    /// After a placement, the stamp in the preview can be dragged to another spot; dropping it calls onMove.
+    /// onGrab returns false when the stamp cannot move now (a preview or signature is being prepared).
+    func allowDragging(_ placement: Placement, onGrab: @escaping () -> Bool, onMove: @escaping (Placement) -> Void) {
+        clearPlaced()
+        placed = placement; self.onGrab = onGrab; self.onMove = onMove
+        window?.acceptsMouseMovedEvents = true
+        dragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp, .scrollWheel]) { [weak self] event in
+            let box = EventBox(event: event)
+            return MainActor.assumeIsolated { () -> EventBox in
+                guard let self, let event = box.event else { return box }
+                return EventBox(event: self.handleDrag(event)) // nil consumes the event
+            }.event
+        }
+    }
+
+    func clearPlaced() {
+        if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
+        if grabOffset != nil { NSCursor.pop() }
+        dragMonitor = nil; placed = nil; grabOffset = nil; onGrab = nil; onMove = nil
+        if !isPlacing { marker.removeFromSuperview() }
+    }
+
+    /// Where a placement sits now, in view coordinates: the inverse of placement(at:).
+    func frame(of p: Placement) -> NSRect? {
+        guard let page = document?.page(at: p.page - 1) else { return nil }
+        let rect = convert(page.bounds(for: .cropBox), from: page)
+        let w = p.width * rect.width, h = p.height * rect.height
+        let y = isFlipped ? rect.minY + p.y * rect.height : rect.maxY - p.y * rect.height - h
+        return NSRect(x: rect.minX + p.x * rect.width, y: y, width: w, height: h)
+    }
+
+    /// The window point where the stamp centre goes when the pointer is at `point` (view coordinates).
+    private func centre(_ point: NSPoint, _ offset: NSPoint) -> NSPoint {
+        convert(NSPoint(x: point.x - offset.x, y: point.y - offset.y), to: nil)
+    }
+
+    private func handleDrag(_ event: NSEvent) -> NSEvent? {
+        guard event.window === window, let placed else { return event }
+        let point = convert(event.locationInWindow, from: nil)
+        if let offset = grabOffset {
+            switch event.type {
+            case .leftMouseDragged:
+                follow(centre(point, offset)); return nil
+            case .scrollWheel:
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let offset = self.grabOffset, let mouse = self.window?.mouseLocationOutsideOfEventStream else { return }
+                    self.follow(self.centre(self.convert(mouse, from: nil), offset))
+                }
+                return event
+            case .leftMouseUp:
+                // Dropped off the pages: the stamp goes back where it was.
+                let target = placement(at: centre(point, offset)) ?? placed
+                let move = onMove
+                clearPlaced(); move?(target)
+                return nil
+            default:
+                return event
+            }
+        }
+        guard let frame = frame(of: placed), bounds.contains(point), frame.contains(point) else { return event }
+        switch event.type {
+        case .mouseMoved:
+            NSCursor.openHand.set(); return event
+        case .leftMouseDown:
+            guard onGrab?() == true else { return nil }
+            grabOffset = NSPoint(x: point.x - frame.midX, y: point.y - frame.midY)
+            marker.frame = frame; marker.isHidden = false; marker.needsDisplay = true
+            addSubview(marker)
+            NSCursor.closedHand.push()
+            return nil
+        default:
+            return event
+        }
     }
 
     /// Swaps in another version of the same PDF (the preview, the signed file, the original again) without

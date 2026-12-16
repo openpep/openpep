@@ -56,8 +56,11 @@ enum SelfCheck {
                     view.layoutSubtreeIfNeeded()
                     view.layoutDocumentView()
                     let point = view.convert(view.convert(NSPoint(x: input.x, y: input.y), from: page), to: nil)
-                    if let p = view.placement(at: point, size: input.size) {
-                        print("{\"page\":\(p.page),\"x\":\(p.x),\"y\":\(p.y),\"width\":\(p.width),\"height\":\(p.height)}")
+                    if let p = view.placement(at: point, size: input.size), let frame = view.frame(of: p) {
+                        // Grabbing the stamp at its centre and dropping it without moving must give the same placement.
+                        let again = view.placement(at: view.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil), size: input.size)
+                        let same = again.map { abs($0.x - p.x) < 1e-6 && abs($0.y - p.y) < 1e-6 && $0.page == p.page } ?? false
+                        print("{\"page\":\(p.page),\"x\":\(p.x),\"y\":\(p.y),\"width\":\(p.width),\"height\":\(p.height),\"dropInPlace\":\(same)}")
                     } else { print("null") }
                 }
             }

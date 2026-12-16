@@ -139,7 +139,12 @@ import UniformTypeIdentifiers
                 pdfView.replaceKeepingPosition(PDFDocument(data: result.pdf))
                 previewShown = true
                 authorized = false
-                status = (appearance == nil ? "Assinatura sem marca visual. " : "Assinatura posicionada. ")
+                if let a = appearance {
+                    pdfView.allowDragging(.init(page: a.page, x: a.x, y: a.y, width: a.width, height: a.height),
+                        onGrab: { [weak self] in self?.grab() ?? false },
+                        onMove: { [weak self] placement in self?.place(placement) })
+                }
+                status = (appearance == nil ? "Assinatura sem marca visual. " : "Assinatura posicionada. Para mudar o local, arraste-a. ")
                     + "Confira a prévia, marque a autorização e clique em Assinar."
             } catch { status = message(error) }
         }
@@ -148,8 +153,20 @@ import UniformTypeIdentifiers
     /// The prepared preview, not the original, is on screen.
     private var previewShown = false
 
+    /// The stamp was picked up in the preview: back to the original, in the same spot, until it is dropped.
+    private func grab() -> Bool {
+        guard !busy, signed == nil, let original else { return false }
+        prepared = nil
+        authorized = false
+        if previewShown { pdfView.replaceKeepingPosition(PDFDocument(data: original)) }
+        previewShown = false
+        status = "Solte a assinatura no novo local."
+        return true
+    }
+
     private func resetReview() {
         if placing { pdfView.stopPlacing(); placing = false }
+        pdfView.clearPlaced()
         prepared = nil
         authorized = false
         if signed == nil, previewShown, let original { pdfView.replaceKeepingPosition(PDFDocument(data: original)) }
@@ -161,6 +178,7 @@ import UniformTypeIdentifiers
     func sign() {
         guard canSign, let prepared, let selected else { return }
         self.prepared = nil // Consumed before signing: an uncertain signature is never retried.
+        pdfView.clearPlaced()
         authorized = false
         busy = true
         status = selected.source == .vidaas ? "Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido."
