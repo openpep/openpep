@@ -10,7 +10,7 @@ await mkdir(join(root, 'local/bin'), {recursive: true});
 const cache = await mkdtemp(join(tmpdir(), 'openpep-rx-swift-'));
 try {
   execFileSync('xcrun', ['swiftc', '-swift-version', '6', '-O', '-module-cache-path', cache,
-    join(root, 'local/VIDaaSSigner.swift'), '-o', join(root, 'local/bin/vidaas-signer')], {stdio: 'inherit'});
+    join(root, "local/LocalPDFSigner.swift"), join(root, "local/VIDaaSSigner.swift"), "-parse-as-library", '-o', join(root, 'local/bin/vidaas-signer')], {stdio: 'inherit'});
   // Pure byte-range and token filter checks; never consults or uses a real certificate.
   execFileSync(join(root, 'local/bin/vidaas-signer'), ['self-test'], {stdio: 'inherit'});
 } finally { await rm(cache, {recursive: true, force: true}); }

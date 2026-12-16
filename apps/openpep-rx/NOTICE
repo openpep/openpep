@@ -15,8 +15,9 @@ módulo. Materiais de terceiros continuam sujeitos aos termos de suas fontes.
 Prontuários e documentos produzidos pelos usuários pertencem aos seus titulares.
 
 Assinatura local
-- local/VIDaaSSigner.swift deriva de LocalPDFSignature.swift do OpenPEP.
-  Copyright 2026 Carlos Pedrotti e colaboradores; AGPL-3.0-or-later.
+- local/LocalPDFSigner.swift e local/VIDaaSSigner.swift derivam de
+  LocalPDFSignature.swift do OpenPEP. Copyright 2026 Carlos Pedrotti e
+  colaboradores; AGPL-3.0-or-later.
 - local/prepare-pdf.mjs deriva do renderizador cockpit-pdf do OpenPEP.
   Copyright 2026 Carlos Pedrotti; Apache-2.0 (LICENSES/Apache-2.0.txt).
 - VIDaaS e VIDaaS Connect são marcas de seus respectivos titulares.
@@ -25,6 +26,12 @@ Assinatura local
   assets/icp-brasil/ac-intermediarias.crt) são do ITI e vêm sem
   alteração. Origem e termos em assets/icp-brasil/PROVENANCE.md. Sua presença não
   representa homologação ou endosso do OpenPEP-Rx pelo ITI.
+
+Aplicativo para Mac (mac/): o pacote gerado por npm run build:mac inclui
+pdf-lib e suas dependências (lista com versões e licenças gerada em
+Contents/Resources/LICENSES/THIRD-PARTY.txt), a fonte Inter (SIL OFL 1.1), a
+marca ICP-Brasil e os certificados de AC do ITI, sem alteração. Os textos de
+licença e de procedência vão em Contents/Resources/LICENSES.
 
 PDF.js: Mozilla Foundation e colaboradores, Apache-2.0. A distribuição estática inclui a licença e as atribuições das fontes do pacote pdfjs-dist.
 

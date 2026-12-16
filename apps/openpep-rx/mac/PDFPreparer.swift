@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+import WebKit
+
+/// Runs local/prepare-pdf.mjs, bundled by scripts/build-mac.mjs, in a hidden WebKit view.
+/// The PDF never leaves the computer: the view loads no page and makes no request.
+/// tests/mac-app.test.js checks that the bytes equal those of the Node helper.
+@MainActor final class PDFPreparer {
+    struct Appearance: Encodable, Sendable {
+        let page: Int
+        let x, y, width, height: Double
+        let name: String
+        let icp: Bool
+        let brand: String
+    }
+    struct Prepared: Sendable {
+        let pdf: Data
+        let range: [Int]
+    }
+    static let assets = ["assets/fonts/pdf/inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf",
+                         "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png", "assets/openpep-mark.png"]
+    private let resources: URL
+    private let web: WKWebView
+    private var loaded = false
+
+    init(resources: URL) {
+        self.resources = resources
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        web = WKWebView(frame: .zero, configuration: configuration)
+    }
+
+    private func load() async throws {
+        if loaded { return }
+        let script = try String(contentsOf: resources.appendingPathComponent("prepare.js"), encoding: .utf8)
+        _ = try await web.callAsyncJavaScript(script + "\nreturn true;", contentWorld: .page)
+        var assets: [String: String] = [:]
+        for key in Self.assets { assets[key] = try Data(contentsOf: resources.appendingPathComponent(key)).base64EncodedString() }
+        _ = try await web.callAsyncJavaScript(
+            "globalThis.openpepAssets = Object.fromEntries(Object.entries(assets).map(([key, value]) => [key, Uint8Array.fromBase64(value)])); return true;",
+            arguments: ["assets": assets], contentWorld: .page)
+        loaded = true
+    }
+
+    func prepare(_ pdf: Data, appearance: Appearance?) async throws -> Prepared {
+        var options: [String: Any] = ["format": "pkcs7", "date": ISO8601DateFormatter().string(from: Date())]
+        if let appearance { options["appearance"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(appearance)) }
+        return try await prepare(pdf, options: String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self))
+    }
+
+    /// `options` is the JSON given to prepareSignature; the self-check passes the same JSON to Node.
+    func prepare(_ pdf: Data, options: String) async throws -> Prepared {
+        try await load()
+        let result: Any?
+        do {
+            result = try await web.callAsyncJavaScript(
+                "const r = await openpepPrepare(Uint8Array.fromBase64(pdf), JSON.parse(options)); return {pdf: r.pdf.toBase64(), range: r.range};",
+                arguments: ["pdf": pdf.base64EncodedString(), "options": options], contentWorld: .page)
+        } catch {
+            // prepare-pdf.mjs and appearance.mjs throw short messages meant for the user.
+            let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+            throw LocalSignerError.message(message.map { $0.replacingOccurrences(of: "Error: ", with: "") } ?? "Não foi possível preparar o PDF.")
+        }
+        guard let object = result as? [String: Any], let encoded = object["pdf"] as? String, let data = Data(base64Encoded: encoded),
+              let range = (object["range"] as? [NSNumber])?.map(\.intValue), range.count == 4 else {
+            throw LocalSignerError.message("Não foi possível preparar o PDF.")
+        }
+        return Prepared(pdf: data, range: range)
+    }
+}
