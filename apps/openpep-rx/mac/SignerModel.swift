@@ -162,12 +162,13 @@ import UniformTypeIdentifiers
         busy = true
         status = selected.source == .vidaas ? "Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido."
             : "Assinando com o certificado do Keychain. Se o macOS pedir, autorize o uso da chave."
-        let identity = selected.identity
+        let (id, source) = (selected.identity.id, selected.source)
         Task {
             defer { busy = false }
             do {
                 let result = try await Task.detached { () -> Data in
                     let preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
+                    let identity = try LocalPDFSigner.current(id, from: source)
                     let signed = try LocalPDFSigner.sign(preparation, with: identity)
                     try LocalPDFSigner.verifyPDF(signed, certificate: identity.certificate)
                     return signed

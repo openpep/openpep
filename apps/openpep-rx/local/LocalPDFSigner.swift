@@ -52,8 +52,11 @@ enum LocalPDFSigner {
     static func isKeychainKey(_ attributes: [String: Any]) -> Bool { attributes[kSecAttrTokenID as String] == nil }
     static func identities(from source: Source = .vidaas) throws -> [Identity] {
         var result: CFTypeRef?
-        let status = SecItemCopyMatching([kSecClass: kSecClassIdentity, kSecReturnRef: true,
-            kSecMatchLimit: kSecMatchLimitAll] as CFDictionary, &result)
+        var query: [CFString: Any] = [kSecClass: kSecClassIdentity, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll]
+        // The keychain set only looks in this Mac's keychain files, so a token that stops answering
+        // (VIDaaS Connect waiting for its app) cannot hold up the list of A1 certificates.
+        if source == .keychain, let files = keychainFiles() { query[kSecMatchSearchList] = files }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return [] }
         guard status == errSecSuccess, let identities = result as? [SecIdentity] else {
             throw LocalSignerError.message(source == .vidaas ? "Não foi possível consultar os certificados. Abra o VIDaaS Connect e tente novamente." : "Não foi possível consultar o Keychain.")
@@ -76,6 +79,22 @@ enum LocalPDFSigner {
             // The same certificate may sit in two keychains; signing needs exactly one match.
             return source == .vidaas || seen.insert(item.id).inserted ? item : nil
         }
+    }
+    /// The user's keychain search list (login and others); tokens are not part of it.
+    /// SecKeychainCopySearchList is deprecated, but it is still the only way to name the file keychains.
+    private static func keychainFiles() -> CFArray? {
+        var list: CFArray?
+        return SecKeychainCopySearchList(&list) == errSecSuccess ? list : nil
+    }
+    /// The identity with this id, looked up again right before signing, as the command-line signer does,
+    /// so a token session that changed since the list is not used through a stale reference.
+    static func current(_ id: String, from source: Source) throws -> Identity {
+        let found = try identities(from: source).filter { $0.id == id }
+        guard found.count == 1 else {
+            throw LocalSignerError.message(source == .vidaas ? "O certificado escolhido não está disponível no VIDaaS Connect. Abra e autentique o Connect e consulte de novo."
+                : "O certificado escolhido não está mais no Keychain. Consulte de novo.")
+        }
+        return found[0]
     }
     /// Certificates the system can link to the signer offline (keychain, no network fetch), leaf first.
     /// The helper decides from them whether the stamp may carry the ICP-Brasil mark.
