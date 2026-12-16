@@ -70,6 +70,22 @@ do cliente, e permite no máximo 10 logins SNCR por conta a cada hora. O ambient
 geradores estão em `scripts/preparar-portal.mjs` e
 `scripts/preparar-documentos.mjs`, com configuração em `.env.example`.
 
+## Aplicativo para Mac
+
+`npm run build:mac` gera `mac/build/OpenPEP Assinador.app`, um assinador de
+PDF avulso que dispensa o terminal e o navegador. Ele abre um PDF (inclusive
+pelo Finder), lista certificados do VIDaaS Connect ou do Keychain, posiciona a
+assinatura com um clique e salva o PDF assinado onde o usuário escolher. Não
+faz receitas e não grava nada além desse arquivo.
+
+A preparação do PDF é a mesma de `local/prepare-pdf.mjs`, executada num WebKit
+oculto que não carrega páginas nem faz pedidos. A assinatura usa
+`local/LocalPDFSigner.swift`, o mesmo núcleo do assinador do VIDaaS, e a
+verificação ICP-Brasil está em `mac/ICPBrasil.swift`. Ao fim da compilação,
+`tests/mac-app.test.js` confere que o app gera os mesmos bytes do Node e chega à
+mesma decisão ICP-Brasil, com PDFs e certificados sintéticos. A compilação local
+usa assinatura ad hoc; o app ainda não é notarizado.
+
 ## Verificar
 
 `npm test` executa os testes sintéticos; `npm run release` gera o ZIP de

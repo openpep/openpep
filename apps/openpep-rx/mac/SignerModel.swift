@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AppKit
+import PDFKit
+import UniformTypeIdentifiers
+
+/// One document, one certificate, one signature attempt. Nothing is stored: the signed PDF goes only
+/// where the user saves it, and a signature is never retried on its own.
+@MainActor final class SignerModel: ObservableObject {
+    struct Choice: Identifiable {
+        let identity: LocalPDFSigner.Identity
+        let source: LocalPDFSigner.Source
+        let icp: Bool
+        var id: String { identity.id }
+        var label: String { identity.name + (source == .keychain ? " (Keychain)" : "") }
+        var brand: String { source == .vidaas ? "VIDaaS · OpenPEP Assinador" : "Certificado A1 · OpenPEP Assinador" }
+    }
+    static let sizes: [(String, Double)] = [("Pequena", 140), ("Média", 180), ("Grande", 230)]
+
+    @Published private(set) var fileName: String?
+    @Published private(set) var choices: [Choice] = []
+    @Published var selectedID = "" { didSet { if selectedID != oldValue { resetReview() } } }
+    @Published var size: Double = 140 { didSet { if size != oldValue { resetReview() } } }
+    @Published var authorized = false
+    @Published private(set) var status = "Abra um PDF para começar."
+    @Published private(set) var busy = false
+    @Published private(set) var placing = false
+    @Published private(set) var prepared: PDFPreparer.Prepared?
+    @Published private(set) var signed: Data?
+
+    let pdfView = PlacementView()
+    private var original: Data?
+    private var fileURL: URL?
+    private let resources = Bundle.main.resourceURL!
+    private lazy var preparer = PDFPreparer(resources: resources)
+    private lazy var anchors = try? ICPBrasil.load(from: resources)
+
+    init() {
+        pdfView.autoScales = true
+        pdfView.displayMode = .singlePageContinuous
+        pdfView.backgroundColor = NSColor(red: 0.95, green: 0.96, blue: 0.97, alpha: 1)
+    }
+
+    var selected: Choice? { choices.first { $0.id == selectedID } }
+    var canPlace: Bool { original != nil && selected != nil && !busy && signed == nil }
+    var canSign: Bool { prepared != nil && authorized && selected != nil && !busy }
+
+    // MARK: Document
+
+    func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url { open(url) }
+    }
+
+    func open(_ url: URL) {
+        guard !busy else { return }
+        guard let data = try? Data(contentsOf: url), data.count <= 20 * 1024 * 1024 else { status = "Escolha um PDF de até 20 MB."; return }
+        guard let document = PDFDocument(data: data), document.pageCount > 0, document.pageCount <= 50, !document.isEncrypted else {
+            status = "PDF não aceito. Use um PDF sem senha, com até 50 páginas."; return
+        }
+        original = data; fileURL = url; fileName = url.lastPathComponent
+        signed = nil
+        resetReview()
+        pdfView.document = document
+        status = selected == nil ? "Escolha o certificado." : "Posicione a assinatura no documento."
+    }
+
+    // MARK: Certificates
+
+    func listVIDaaS() { list(.vidaas) }
+    func listKeychain() { list(.keychain) }
+
+    private func list(_ source: LocalPDFSigner.Source) {
+        guard !busy, let anchors else { if anchors == nil { status = "Cadeias ICP-Brasil ausentes do aplicativo." }; return }
+        busy = true
+        status = source == .vidaas ? "Consultando o VIDaaS Connect…" : "Consultando o Keychain deste Mac…"
+        Task {
+            defer { busy = false }
+            do {
+                let found = try await Task.detached { () -> [(LocalPDFSigner.Identity, Bool)] in
+                    try LocalPDFSigner.identities(from: source).map { identity in
+                        let chain = LocalPDFSigner.chain(of: identity.certificate)
+                        return (identity, ICPBrasil.chains(identity.certificate, extra: Array(chain.dropFirst()), anchors: anchors))
+                    }
+                }.value
+                // From the keychain, only ICP-Brasil certificates are offered.
+                let listed = found.filter { source == .vidaas || $0.1 }.map { Choice(identity: $0.0, source: source, icp: $0.1) }
+                choices = choices.filter { $0.source != source } + listed
+                if let first = listed.first { selectedID = first.id }
+                if listed.isEmpty {
+                    status = source == .vidaas ? "Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect."
+                        : "Nenhum certificado ICP-Brasil com chave no Keychain deste Mac."
+                } else {
+                    status = (listed.first!.icp ? "Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação. " : "")
+                        + (original == nil ? "Abra um PDF." : "Posicione a assinatura no documento.")
+                }
+            } catch { status = message(error) }
+        }
+    }
+
+    // MARK: Placement and review
+
+    func togglePlacing() {
+        if placing { pdfView.stopPlacing(); placing = false; status = "Posicionamento cancelado."; return }
+        guard canPlace, let selected, let original else { return }
+        resetReview()
+        pdfView.document = PDFDocument(data: original)
+        let logo = NSImage(contentsOf: resources.appendingPathComponent(selected.icp ? "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png" : "assets/openpep-mark.png"))
+        placing = true
+        status = "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
+        pdfView.startPlacing(size: size, name: certificateName(selected.identity.name), brand: selected.brand, logo: logo, icp: selected.icp,
+            onPlace: { [weak self] placement in self?.place(placement) },
+            onCancel: { [weak self] in self?.placing = false; self?.status = "Posicionamento cancelado." })
+    }
+
+    func withoutMark() {
+        guard canPlace else { return }
+        review(nil)
+    }
+
+    private func place(_ placement: PlacementView.Placement) {
+        placing = false
+        guard let selected else { return }
+        review(PDFPreparer.Appearance(page: placement.page, x: placement.x, y: placement.y, width: placement.width, height: placement.height,
+                                      name: selected.identity.name, icp: selected.icp, brand: selected.brand), page: placement.page)
+    }
+
+    private func review(_ appearance: PDFPreparer.Appearance?, page: Int = 1) {
+        guard let original else { return }
+        busy = true
+        status = "Preparando a prévia…"
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await preparer.prepare(original, appearance: appearance)
+                prepared = result
+                pdfView.document = PDFDocument(data: result.pdf)
+                if let target = pdfView.document?.page(at: page - 1) { pdfView.go(to: target) }
+                authorized = false
+                status = (appearance == nil ? "Assinatura sem marca visual. " : "Assinatura posicionada. ")
+                    + "Confira a prévia, marque a autorização e clique em Assinar."
+            } catch { status = message(error) }
+        }
+    }
+
+    private func resetReview() {
+        if placing { pdfView.stopPlacing(); placing = false }
+        prepared = nil
+        authorized = false
+        if signed == nil, let original { pdfView.document = PDFDocument(data: original) }
+    }
+
+    // MARK: Signing
+
+    func sign() {
+        guard canSign, let prepared, let selected else { return }
+        self.prepared = nil // Consumed before signing: an uncertain signature is never retried.
+        authorized = false
+        busy = true
+        status = selected.source == .vidaas ? "Autorize a assinatura no VIDaaS Connect. Aguarde a conclusão sem repetir o pedido."
+            : "Assinando com o certificado do Keychain. Se o macOS pedir, autorize o uso da chave."
+        let identity = selected.identity
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await Task.detached { () -> Data in
+                    let preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
+                    let signed = try LocalPDFSigner.sign(preparation, with: identity)
+                    try LocalPDFSigner.verifyPDF(signed, certificate: identity.certificate)
+                    return signed
+                }.value
+                let (start, end) = (prepared.range[1], prepared.range[2])
+                guard result.count == prepared.pdf.count, result.prefix(start) == prepared.pdf.prefix(start),
+                      result.suffix(from: end) == prepared.pdf.suffix(from: end) else {
+                    throw LocalSignerError.message("O documento assinado não corresponde à prévia.")
+                }
+                signed = result
+                pdfView.document = PDFDocument(data: result)
+                status = "PDF assinado. Integridade e certificado signatário conferidos neste computador."
+                save()
+            } catch {
+                status = message(error) + " Para tentar de novo, posicione a assinatura outra vez."
+                if let original { pdfView.document = PDFDocument(data: original) }
+            }
+        }
+    }
+
+    func save() {
+        guard let signed else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? "documento") + "-assinado.pdf"
+        if let folder = fileURL?.deletingLastPathComponent() { panel.directoryURL = folder }
+        guard panel.runModal() == .OK, let url = panel.url else { status = "PDF assinado, ainda não salvo. Use Salvar PDF assinado."; return }
+        do {
+            try signed.write(to: url, options: .atomic)
+            status = "PDF assinado salvo em \(url.lastPathComponent)."
+        } catch { status = "Não foi possível salvar o PDF assinado." }
+    }
+
+    private func message(_ error: Error) -> String {
+        if case LocalSignerError.message(let text) = error { return text }
+        return "Não foi possível concluir. Não houve nova tentativa automática."
+    }
+}
+
+/// The CPF after the colon stays out of the stamp, as in local/appearance.mjs.
+func certificateName(_ name: String) -> String {
+    name.replacingOccurrences(of: #":\s*\d{11,14}\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+}

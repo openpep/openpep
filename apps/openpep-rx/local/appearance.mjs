@@ -35,8 +35,9 @@ export async function drawAppearance(doc, appearance) {
   const k=sw/200, sx=x*dw, sy=(1-y-height)*dh, H=52;
   doc.registerFontkit(fontkit);
   const font=file=>readFile(new URL('../assets/fonts/pdf/'+file,import.meta.url)).then(bytes=>doc.embedFont(bytes,{subset:true}));
-  const [regular,strong,logo]=await Promise.all([font('inter-400-latin.ttf'),font('inter-500-latin.ttf'),
-    readFile(icp ? ICP_MARK : new URL('../assets/openpep-mark.png',import.meta.url)).then(bytes=>doc.embedPng(bytes))]);
+  // One after the other, so object numbers do not depend on I/O timing (Node and the macOS app produce the same bytes).
+  const regular=await font('inter-400-latin.ttf'),strong=await font('inter-500-latin.ttf');
+  const logo=await doc.embedPng(await readFile(icp ? ICP_MARK : new URL('../assets/openpep-mark.png',import.meta.url)));
   const ink=rgb(.24,.3,.35),muted=rgb(.52,.57,.61),rule=rgb(.88,.9,.92);
   page.pushOperators(pushGraphicsState(),concatTransformationMatrix(...transforms[rotation]));
   // White ground keeps the text legible; no frame, only a hairline between mark and text.

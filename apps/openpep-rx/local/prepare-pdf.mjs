@@ -5,9 +5,11 @@ import {drawAppearance} from './appearance.mjs';
 // PDF library owns the object tree, xref and AcroForm. Only fixed-size placeholders
 // are patched after serialization. Never rewrite the PDF after signing.
 // format 'cades': PAdES baseline dictionary (ETSI.CAdES.detached, signing time in /M).
+// Plain Uint8Array operations only: the macOS app runs this module in JavaScriptCore, without Node.
+const latin1 = bytes => { let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return text; };
 export async function prepareSignature(bytes, {appearance, format = 'pkcs7', date = new Date()} = {}) {
   if (!['pkcs7', 'cades'].includes(format)) throw Error('Formato de assinatura inválido.');
-  if (bytes.length > 20 * 1024 * 1024 || !Buffer.from(bytes).subarray(0, 5).equals(Buffer.from('%PDF-')) || /\/ByteRange\b/.test(Buffer.from(bytes).toString('latin1'))) throw Error('PDF não aceito para assinatura.');
+  if (bytes.length > 20 * 1024 * 1024 || latin1(bytes.subarray(0, 5)) !== '%PDF-' || /\/ByteRange\b/.test(latin1(bytes))) throw Error('PDF não aceito para assinatura.');
   const doc = await PDFDocument.load(bytes, {updateMetadata: false});
   if (doc.isEncrypted || doc.getPageCount() === 0 || doc.catalog.has(PDFName.of('AcroForm'))) throw Error('PDF não aceito para assinatura.');
   const ctx = doc.context, page = appearance ? await drawAppearance(doc,appearance) : doc.getPage(0), capacity = 32768;
@@ -19,7 +21,7 @@ export async function prepareSignature(bytes, {appearance, format = 'pkcs7', dat
   page.node.addAnnot(widget);
   doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({Fields: [widget], SigFlags: 3}));
   let out = await doc.save({useObjectStreams: false});
-  const text = Array.from(out, b => String.fromCharCode(b)).join('');
+  const text = latin1(out);
   const marker = '/ByteRange [ 0 9999999999 9999999999 9999999999 ]';
   const at = text.indexOf(marker), contentMarker = '/Contents <' + '0'.repeat(capacity * 2) + '>';
   const content = text.indexOf(contentMarker);
@@ -28,6 +30,6 @@ export async function prepareSignature(bytes, {appearance, format = 'pkcs7', dat
   const range = [0, start, end, out.length - end];
   const replacement = `/ByteRange [ ${range.join(' ')} ]`;
   if (replacement.length > marker.length) throw Error('PDF grande demais.');
-  out.set(new TextEncoder().encode(replacement.padEnd(marker.length, ' ')), at);
+  out.set(Uint8Array.from(replacement.padEnd(marker.length, ' '), c => c.charCodeAt(0)), at);
   return {pdf: out, range};
 }

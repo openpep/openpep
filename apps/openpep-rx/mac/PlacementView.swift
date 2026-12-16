@@ -1,0 +1,143 @@
+// SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AppKit
+import PDFKit
+
+/// PDF view where, while placing, a box follows the pointer over any page (also while scrolling)
+/// and a click fixes it. Fractions refer to the visible, rotated crop box, as local/appearance.mjs expects.
+final class PlacementView: PDFView {
+    struct Placement: Sendable {
+        let page: Int
+        let x, y, width, height: Double
+    }
+    private let marker = StampMarker()
+    private var monitor: Any?
+    private var size: CGFloat = 140
+    private var onPlace: ((Placement) -> Void)?
+    private var onCancel: (() -> Void)?
+    var isPlacing: Bool { monitor != nil }
+
+    func startPlacing(size: CGFloat, name: String, brand: String, logo: NSImage?, icp: Bool,
+                      onPlace: @escaping (Placement) -> Void, onCancel: @escaping () -> Void) {
+        stopPlacing()
+        self.size = size; self.onPlace = onPlace; self.onCancel = onCancel
+        marker.configure(name: name, brand: brand, logo: logo, icp: icp)
+        marker.isHidden = true
+        addSubview(marker)
+        window?.acceptsMouseMovedEvents = true
+        NSCursor.crosshair.push()
+        // Local monitors run on the main thread; the box only carries the event across the isolation check.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            let box = EventBox(event: event)
+            return MainActor.assumeIsolated { () -> EventBox in
+                guard let self, let event = box.event else { return box }
+                return EventBox(event: self.handle(event)) // nil consumes the event
+            }.event
+        }
+        follow(window?.mouseLocationOutsideOfEventStream)
+    }
+
+    func stopPlacing() {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        NSCursor.pop()
+        marker.removeFromSuperview()
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        switch event.type {
+        case .keyDown where event.keyCode == 53: // Esc
+            stopPlacing(); onCancel?(); return nil
+        case .scrollWheel:
+            // After the scroll is applied, keep the box under the pointer, on whichever page is there now.
+            DispatchQueue.main.async { [weak self] in self?.follow(self?.window?.mouseLocationOutsideOfEventStream) }
+            return event
+        case .mouseMoved:
+            follow(event.locationInWindow); return event
+        case .leftMouseDown:
+            guard event.window === window, let placement = placement(at: event.locationInWindow) else { return event }
+            let done = onPlace
+            stopPlacing(); done?(placement)
+            return nil
+        default:
+            return event
+        }
+    }
+
+    private struct Geometry {
+        let page: PDFPage
+        let pageRect: NSRect
+        let frame: NSRect
+        let fraction: CGSize
+    }
+
+    private func geometry(_ windowPoint: NSPoint?) -> Geometry? {
+        guard let windowPoint else { return nil }
+        let point = convert(windowPoint, from: nil)
+        guard bounds.contains(point), let page = page(for: point, nearest: false) else { return nil }
+        let box = page.bounds(for: .cropBox), rect = convert(box, from: page)
+        let rotated = page.rotation % 180 != 0
+        let dw = rotated ? box.height : box.width, dh = rotated ? box.width : box.height
+        guard dw > 0, dh > 0, rect.width > 0, rect.height > 0 else { return nil }
+        // Same size rule as the web page: the chosen width, shrunk to fit small pages.
+        let width = min(size, dw * 0.85, dh * 200 / 52 * 0.85)
+        let w = width * rect.width / dw, h = w * 52 / 200
+        let x = min(max(point.x - w / 2, rect.minX), rect.maxX - w), y = min(max(point.y - h / 2, rect.minY), rect.maxY - h)
+        return Geometry(page: page, pageRect: rect, frame: NSRect(x: x, y: y, width: w, height: h),
+                        fraction: CGSize(width: width / dw, height: width * 52 / 200 / dh))
+    }
+
+    private func follow(_ windowPoint: NSPoint?) {
+        guard let geometry = geometry(windowPoint) else { marker.isHidden = true; return }
+        marker.frame = geometry.frame
+        marker.isHidden = false
+        marker.needsDisplay = true
+    }
+
+    private func placement(at windowPoint: NSPoint) -> Placement? {
+        guard let g = geometry(windowPoint), let document, case let index = document.index(for: g.page), index != NSNotFound else { return nil }
+        let x = (g.frame.minX - g.pageRect.minX) / g.pageRect.width
+        let top = isFlipped ? g.frame.minY - g.pageRect.minY : g.pageRect.maxY - g.frame.maxY
+        let y = top / g.pageRect.height
+        return Placement(page: index + 1, x: min(max(0, x), 1 - g.fraction.width), y: min(max(0, y), 1 - g.fraction.height),
+                         width: g.fraction.width, height: g.fraction.height)
+    }
+}
+
+private struct EventBox: @unchecked Sendable { let event: NSEvent? }
+
+/// Preview of the stamp while it follows the pointer. The real stamp, drawn by appearance.mjs, appears after the click.
+final class StampMarker: NSView {
+    private var name = "", brand = "", logo: NSImage?, icp = false
+
+    func configure(name: String, brand: String, logo: NSImage?, icp: Bool) {
+        self.name = name; self.brand = brand; self.logo = logo; self.icp = icp
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.white.withAlphaComponent(0.94).setFill()
+        bounds.fill()
+        let border = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
+        border.setLineDash([4, 3], count: 2, phase: 0)
+        NSColor.controlAccentColor.setStroke()
+        border.stroke()
+        // Units of the 200 × 52 stamp, as in appearance.mjs.
+        let k = bounds.width / 200
+        let mark: CGFloat = icp ? max(30, 24 / k) : 24
+        if let logo {
+            let height = icp ? mark * 3432 / 2834 : mark
+            logo.draw(in: NSRect(x: (icp ? 7 : 9) * k, y: (52 - height) / 2 * k, width: mark * k, height: height * k))
+        }
+        let left = (7 + mark + 14) * k, muted = NSColor(red: 0.52, green: 0.57, blue: 0.61, alpha: 1)
+        let small = NSFont.systemFont(ofSize: 5.8 * k), strong = NSFont.systemFont(ofSize: 8 * k, weight: .medium)
+        let lines: [(String, NSFont, NSColor)] = [("Assinado digitalmente por", small, muted),
+            (name, strong, NSColor(red: 0.24, green: 0.3, blue: 0.35, alpha: 1)), (brand, small, muted)]
+        var y = (52 + 26) / 2 * k
+        for (text, font, color) in lines {
+            y -= font.pointSize * 1.35
+            NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+                .draw(with: NSRect(x: left, y: y, width: bounds.width - left - 4 * k, height: font.pointSize * 1.4), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
+        }
+    }
+}
