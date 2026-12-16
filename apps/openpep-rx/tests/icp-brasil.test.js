@@ -71,9 +71,9 @@ test('the stamp carries the unmodified ICP-Brasil mark only when asked and only 
   const asset = readFileSync(new URL('../assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png', import.meta.url));
   assert.ok(readFileSync(new URL('../assets/icp-brasil/PROVENANCE.md', import.meta.url), 'utf8').includes(createHash('sha256').update(asset).digest('hex')));
   const mark = /\/Width 2834\s*\/Height 3432|\/Height 3432\s*\/Width 2834|\/Width 2834[\s\S]{0,80}\/Height 3432/;
-  assert.match(Buffer.from((await stamp(160, true)).pdf).toString('latin1'), mark);
-  assert.doesNotMatch(Buffer.from((await stamp(160, false)).pdf).toString('latin1'), mark);
-  await assert.rejects(stamp(150, true), /tamanho maior/);
+  assert.match(Buffer.from((await stamp(140, true)).pdf).toString('latin1'), mark);
+  assert.doesNotMatch(Buffer.from((await stamp(140, false)).pdf).toString('latin1'), mark);
+  await assert.rejects(stamp(120, true), /tamanho maior/);
 });
 
 async function local(t, overrides = {}) {

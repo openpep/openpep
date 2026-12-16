@@ -46,7 +46,7 @@ ICP-Brasil PAdES AD-RB v1.3 (`local/cades.mjs`). O DOC-ICP-15.03 lista
 comuns não validam; a conformidade não está demonstrada até o validador do ITI
 aceitar uma assinatura com certificado real.
 
-A marca ICP-Brasil entra na assinatura visível, em qualquer tamanho oferecido,
+A marca ICP-Brasil entra na assinatura visível, com pelo menos 24 pt de largura,
 quando a cadeia do certificado chega a uma AC Raiz da ICP-Brasil guardada em
 `assets/icp-brasil/ac-raiz`. A cadeia vem do arquivo A1 ou do macOS, no caso
 do VIDaaS, e é completada sem rede com as ACs intermediárias do pacote oficial

@@ -132,7 +132,7 @@ function positionMarker() {
   marker.style.left=placement.x*100+'%';marker.style.top=placement.y*100+'%';
   marker.style.width=placement.width*100+'%';marker.style.height=placement.height*100+'%';
   // 1em is the name's 8 pt on the 200 pt-wide stamp drawn by local/appearance.mjs.
-  marker.style.fontSize=Math.max(6,box.width*placement.width*8/200)+'px';
+  marker.style.fontSize=box.width*placement.width*8/200+'px';
 }
 function attachMarker() {
   marker?.remove();
@@ -140,7 +140,7 @@ function attachMarker() {
   const size=Math.min(Number($('stamp-size').value),width*.85,height*200/52*.85);
   placement={page:Number(figure.dataset.page),x:.06,y:.06,width:size/width,height:size*52/200/height};
   marker=document.createElement('div');marker.className='signature-marker';marker.tabIndex=0;marker.role='button';marker.setAttribute('aria-label','Posição da assinatura. Arraste ou use as setas para mover.');
-  const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';logo.style.width=isICP()?'15%':'13%';
+  const logo=document.createElement('img');logo.src=isICP()?'icp-brasil.png':'openpep-mark.png';logo.alt=isICP()?'ICP-Brasil':'';logo.style.width=isICP()?Math.max(30,24*200/size)/2+'%':'12%';
   const text=document.createElement('span');text.className='stamp-text';const label=document.createElement('span'),name=document.createElement('strong'),brand=document.createElement('small');
   label.textContent='Assinado digitalmente por';name.textContent=($('identity').selectedOptions[0].dataset.name??$('identity').selectedOptions[0].textContent).replace(/:\s*\d{11,14}\s*$/,'');brand.textContent=isA1()?'Certificado A1 · OpenPEP-Rx':'VIDaaS · OpenPEP-Rx';text.append(label,name,brand);marker.append(logo,text);
   const surface=figure.querySelector('.pdf-surface');surface.append(marker);positionMarker();
