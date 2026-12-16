@@ -20,7 +20,7 @@ em 2026-12-15 da página de imprensa do ITI:
   conteúdo, mas nem o manual nem a resolução tratam da redistribuição do
   arquivo. A presença da marca não representa homologação ou endosso do
   OpenPEP-Rx pelo ITI.
-- **Pendente:** confirmar o uso com o ITI (comunicacao@iti.gov.br).
+- **Uso:** dado como confirmado pelo mantenedor em 2026-12-16. Contato do ITI para a marca: comunicacao@iti.gov.br.
 
 ## Uso no OpenPEP-Rx
 
