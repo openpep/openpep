@@ -33,6 +33,13 @@ Contents/Resources/LICENSES/THIRD-PARTY.txt), a fonte Inter (SIL OFL 1.1), a
 marca ICP-Brasil e os certificados de AC do ITI, sem alteração. Os textos de
 licença e de procedência vão em Contents/Resources/LICENSES.
 
+OpenPEP-Rx para Mac (mac-rx/): o pacote gerado por npm run build:mac-rx inclui
+o Node.js oficial (OpenJS Foundation e colaboradores, MIT, com os avisos de
+terceiros do próprio Node.js), os pacotes npm que o serviço local importa e os
+mesmos recursos do módulo. A lista com versões e licenças é gerada em
+Contents/Resources/LICENSES/THIRD-PARTY.txt, e os textos vão em
+Contents/Resources/LICENSES.
+
 PDF.js: Mozilla Foundation e colaboradores, Apache-2.0. A distribuição estática inclui a licença e as atribuições das fontes do pacote pdfjs-dist.
 
 Modelos de referência: os seis PDFs de references/anvisa-modelos/ são documentos
