@@ -90,6 +90,31 @@ sintéticas e com cada AC intermediária embutida, e a posição da assinatura
 após um clique. A compilação local usa assinatura ad hoc; o app ainda não é
 notarizado.
 
+## OpenPEP-Rx para Mac
+
+`npm run build:mac-rx` gera `mac-rx/build/OpenPEP-Rx.app`, o OpenPEP-Rx
+completo numa janela própria, para macOS 15.2 ou posterior em Apple Silicon:
+receitas, numeração SNCR, dados locais e assinatura de PDF, sem terminal nem
+navegador. O app inicia o mesmo `local/server.mjs` com o Node.js oficial
+embutido (versão e SHA-256 fixados em `scripts/build-mac-rx.mjs`; o build baixa
+o arquivo de nodejs.org uma vez e o recusa se o hash não conferir) e mostra as
+páginas num WKWebView sem dados persistentes.
+
+O banco fica em `~/Library/Application Support/OpenPEP-Rx`. O app começa com
+uma pasta vazia e não copia o estoque do terminal: cópias do mesmo estoque podem
+duplicar números. O serviço usa a porta 4197, a mesma do endereço de retorno do
+SNCR; com o OpenPEP-Rx do terminal aberto, o app avisa e não inicia. O serviço
+recebe um ambiente limpo, sem `.env`: pareamento web, SNCR por variável e portal
+de documentos ficam desligados até serem configurados nas páginas do app.
+Encerrar o app encerra o serviço. Páginas de outros sites abrem no navegador
+padrão, exceto o login do SNCR, que precisa voltar ao serviço local na mesma
+janela.
+
+Ao fim da compilação, `tests/mac-rx-app.test.js` inicia o serviço como o app,
+confere o endereço de abertura de uso único, o ambiente limpo e o encerramento
+junto com o app. A compilação local usa assinatura ad hoc; o app ainda não é
+notarizado.
+
 ## Verificar
 
 `npm test` executa os testes sintéticos; `npm run release` gera o ZIP de

@@ -18,6 +18,14 @@ macOS, sem biblioteca de assinatura em nuvem no servidor.
 | @electric-sql/pglite | 0.5.8 | Apache-2.0 | Testar migrações e transações PostgreSQL sem servidor externo |
 | esbuild | 0.28.2 | MIT | Gerar os bundles de navegador e Workers |
 
+O app OpenPEP-Rx para Mac (`npm run build:mac-rx`) embute o Node.js 24.24.0
+oficial para darwin-arm64 (MIT; avisos de terceiros no `LICENSE` do próprio
+Node.js), baixado de nodejs.org e conferido pelo SHA-256 publicado no
+`SHASUMS256.txt`. O motivo é permitir que o app rode em Macs sem Node.js
+instalado. O binário não é um pacote npm e por isso não aparece no
+`sbom.cdx.json`; o build gera a lista do que vai no app em
+`Contents/Resources/LICENSES/THIRD-PARTY.txt`.
+
 Os geradores dos portais fixam `drizzle-kit` 0.31.10 e `drizzle-orm` 0.45.2
 (Apache-2.0), além de esbuild; o leitor de documentos inclui a mesma versão de
 PDF.js. Cada portal deve versionar seu próprio lockfile e migrações. Instalar

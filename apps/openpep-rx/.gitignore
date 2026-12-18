@@ -38,3 +38,4 @@ node_modules/
 
 # macOS app build output
 /mac/build/
+/mac-rx/build/
