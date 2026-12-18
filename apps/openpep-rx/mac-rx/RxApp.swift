@@ -30,6 +30,14 @@ import WebKit
 
     func applicationWillTerminate(_ notification: Notification) { service.stop() }
 
+    /// Prints the page or PDF of the window in front.
+    @objc func printPage(_ sender: Any?) {
+        guard let window = NSApp.keyWindow, let view = window.contentView as? WKWebView else { return }
+        let operation = view.printOperation(with: NSPrintInfo.shared)
+        operation.view?.frame = view.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
     private static func menu() -> NSMenu {
         let main = NSMenu()
         func add(_ title: String, _ items: [NSMenuItem]) {
@@ -45,7 +53,9 @@ import WebKit
         add("Editar", [item("Desfazer", Selector(("undo:")), "z"), item("Refazer", Selector(("redo:")), "z", [.command, .shift]), .separator(),
             item("Recortar", #selector(NSText.cut(_:)), "x"), item("Copiar", #selector(NSText.copy(_:)), "c"),
             item("Colar", #selector(NSText.paste(_:)), "v"), item("Selecionar tudo", #selector(NSText.selectAll(_:)), "a")])
-        add("Visualizar", [item("Recarregar", #selector(WKWebView.reload(_:)), "r")])
+        add("Arquivo", [item("Imprimir…", #selector(RxApp.printPage(_:)), "p")])
+        add("Visualizar", [item("Voltar", #selector(WKWebView.goBack(_:)), "["), item("Avançar", #selector(WKWebView.goForward(_:)), "]"),
+            .separator(), item("Recarregar", #selector(WKWebView.reload(_:)), "r")])
         add("Janela", [item("Minimizar", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Fechar", #selector(NSWindow.performClose(_:)), "w")])
         return main
     }

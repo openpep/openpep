@@ -84,6 +84,7 @@ for (const dir of [...packages].sort()) {
     lines.push(`- ${name} ${meta.version}: ${meta.license}; texto em third-party/fontkit.txt e código de terceiros incorporado em third-party/fontkit-embedded.txt.`);
     continue;
   }
+  if (name === '@pdf-lib/fontkit') console.warn('Aviso: os textos de licença do fontkit ficam em tools/cockpit-pdf/licenses do repositório OpenPEP, ausente nesta cópia; o app sai sem eles.');
   lines.push(`- ${name} ${meta.version}: ${meta.license ?? 'licença não declarada'}; ` + (files.length
     ? `texto em rx/${dir}/${files[0]}.` : 'o pacote não traz arquivo de licença; vale a licença declarada no seu package.json.'));
 }
