@@ -12,6 +12,7 @@ enum AppSelection: Hashable {
     case agenda
     case patients
     case search
+    case signer
     case settings
     case settingsTopic(SettingsTopic)
     case patient(String)
@@ -1084,6 +1085,9 @@ struct ContentView: View {
                 NavigationLink(value: AppSelection.search) {
                     Label("Busca", systemImage: "magnifyingglass")
                 }
+                NavigationLink(value: AppSelection.signer) {
+                    Label("Assinador", systemImage: "signature")
+                }
             }
 
             if let activeEncounterItem {
@@ -1186,7 +1190,8 @@ struct ContentView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if summary == nil && !isSettingsSelection {
+        // The Assinador needs no record: it never reads or writes one.
+        if summary == nil && !isSettingsSelection && selection != .signer {
             welcomeView
         } else {
             switch selection ?? .home {
@@ -1219,6 +1224,8 @@ struct ContentView: View {
                 filter: $clinicalSearchFilter
             )
             .id(summary?.manifest.vaultID)
+        case .signer:
+            PDFSignerView()
         case .settings:
             settingsView
         case let .settingsTopic(topic):
@@ -2945,7 +2952,7 @@ struct ContentView: View {
         guard let selection else { return nil }
         let patientID: String
         switch selection {
-        case .home, .agenda, .patients, .search, .settings, .settingsTopic: return nil
+        case .home, .agenda, .patients, .search, .signer, .settings, .settingsTopic: return nil
         case let .patient(identifier): patientID = identifier
         case let .encounter(identifier, _): patientID = identifier
         }

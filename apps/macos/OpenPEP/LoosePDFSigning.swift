@@ -38,11 +38,16 @@ enum SignedPDFStaging {
     static func stage(_ signed: Data, originalName: String, in parent: URL = FileManager.default.temporaryDirectory) throws -> URL {
         let folder = parent.appending(path: "openpep-assinado-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let base = (originalName as NSString).deletingPathExtension
-        let file = folder.appending(path: (base.isEmpty ? "documento" : base) + "-assinado.pdf")
+        let file = folder.appending(path: signedName(for: originalName))
         do { try signed.write(to: file, options: [.withoutOverwriting]) }
         catch { try? FileManager.default.removeItem(at: folder); throw error }
         return file
+    }
+
+    /// "exame.pdf" becomes "exame-assinado.pdf".
+    static func signedName(for originalName: String) -> String {
+        let base = (originalName as NSString).deletingPathExtension
+        return (base.isEmpty ? "documento" : base) + "-assinado.pdf"
     }
 
     static func remove(_ file: URL) {

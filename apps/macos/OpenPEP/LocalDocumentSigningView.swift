@@ -11,11 +11,17 @@ import SwiftUI
 struct LocalDocumentSigningView: View {
     let title: String
     let pdf: Data
+    var subtitle = "Ensaio sintético · VIDaaS Connect ou certificado A1 do Keychain"
+    /// The button that tries again to keep the signed copy when the first attempt failed or was cancelled.
+    var retryTitle = "Tentar guardar PDF"
     let onSigned: (Data) async throws -> Void
     let onClose: () -> Void
 
-    init(title: String, pdf: Data, onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void) {
+    init(title: String, pdf: Data, subtitle: String? = nil, retryTitle: String? = nil,
+         onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void) {
         self.title = title; self.pdf = pdf; self.onSigned = onSigned; self.onClose = onClose
+        if let subtitle { self.subtitle = subtitle }
+        if let retryTitle { self.retryTitle = retryTitle }
     }
 
     /// A document prepared by the app keeps its source text and authorship next to the signed bytes.
@@ -53,7 +59,7 @@ struct LocalDocumentSigningView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("Assinar · " + title).font(.title2); Spacer(); Button("Fechar") { if signed == nil { onClose() } else { confirmsDiscard = true } }.disabled(busy) }
-            Text("Ensaio sintético · VIDaaS Connect ou certificado A1 do Keychain").foregroundStyle(.secondary)
+            Text(subtitle).foregroundStyle(.secondary)
             PDFHost(view: pdfView).frame(minHeight: 420)
             HStack {
                 Label(certificate.map { SigningCertificateChoice($0).label } ?? "Certificado escolhido ao assinar", systemImage: "person.text.rectangle")
@@ -69,7 +75,7 @@ struct LocalDocumentSigningView: View {
                 if let hint { Text(hint).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button(signed == nil ? "Assinar…" : "Tentar guardar PDF") {
+                Button(signed == nil ? "Assinar…" : retryTitle) {
                     if signed == nil { requestSignature() } else { save() }
                 }.buttonStyle(.borderedProminent).disabled(busy || placing || preparation == nil)
             }
