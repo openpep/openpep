@@ -73,8 +73,9 @@ geradores estão em `scripts/preparar-portal.mjs` e
 ## Aplicativo para Mac
 
 `npm run build:mac` gera `mac/build/OpenPEP Assinador.app`, um assinador de
-PDF avulso para macOS 15.2 ou posterior em Apple Silicon, sem terminal nem
-navegador. O app começa por uma área para soltar o PDF (também abre pelo Finder),
+PDF avulso para macOS 15.2 ou posterior, sem terminal nem navegador. O binário
+é universal (arm64 e x86_64); os testes do app rodam só na arquitetura da
+máquina que compila. O app começa por uma área para soltar o PDF (também abre pelo Finder),
 lista certificados do VIDaaS Connect ou do Keychain, posiciona a assinatura com
 um clique e oferece salvar o PDF assinado onde o usuário escolher. Não faz
 receitas.
@@ -87,8 +88,15 @@ conferência ICP-Brasil (`mac/ICPBrasil.swift`) percorre a cadeia como
 ACs de objetos metrológicos. Ao fim da compilação, `tests/mac-app.test.js`
 compara o app com o Node: bytes da preparação, decisão ICP-Brasil com cadeias
 sintéticas e com cada AC intermediária embutida, e a posição da assinatura
-após um clique. A compilação local usa assinatura ad hoc; o app ainda não é
-notarizado.
+após um clique. A compilação local usa assinatura ad hoc.
+
+`npm run build:mac -- --notarize <perfil>` usa o perfil do `notarytool`
+guardado no Keychain e o único certificado "Developer ID Application" do
+Keychain (ou `OPENPEP_MAC_SIGN_IDENTITY`). Assina com hardened runtime, roda os
+mesmos testes, envia à Apple e só aceita o status `Accepted`. Grampeia o
+comprovante, confere com `stapler validate`, `codesign --verify --strict` e
+`spctl`, e grava `mac/build/OpenPEP-Assinador-<versão>.zip`. A identidade e o
+perfil ficam fora do repositório.
 
 ## Verificar
 
