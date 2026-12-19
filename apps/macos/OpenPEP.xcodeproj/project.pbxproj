@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		55BB75653044CD90009E0623 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = 55BB75643044CD90009E0623 /* Yams */; };
+		0E9A11A13050000100000001 /* LocalPDFSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E9A11B13050000100000001 /* LocalPDFSigner.swift */; };
+		0E9A11A23050000100000001 /* ICPBrasil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E9A11B23050000100000001 /* ICPBrasil.swift */; };
+		0E9A11A33050000100000001 /* icp-brasil in Resources */ = {isa = PBXBuildFile; fileRef = 0E9A11B33050000100000001 /* icp-brasil */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -23,6 +26,9 @@
 /* Begin PBXFileReference section */
 		55BB75483044CD09009E0623 /* OpenPEP.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenPEP.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		55BB755A3044CD32009E0623 /* OpenPEPTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenPEPTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0E9A11B13050000100000001 /* LocalPDFSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalPDFSigner.swift; path = ../openpep-rx/local/LocalPDFSigner.swift; sourceTree = "<group>"; };
+		0E9A11B23050000100000001 /* ICPBrasil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ICPBrasil.swift; path = ../openpep-rx/mac/ICPBrasil.swift; sourceTree = "<group>"; };
+		0E9A11B33050000100000001 /* icp-brasil */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "icp-brasil"; path = "../openpep-rx/assets/icp-brasil"; sourceTree = "<group>"; };
 		55BB75703044CE00009E0623 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -63,6 +69,7 @@
 			children = (
 				55BB75703044CE00009E0623 /* Signing.xcconfig */,
 				55BB754A3044CD09009E0623 /* OpenPEP */,
+				0E9A11C13050000100000001 /* OpenPEP-Rx */,
 				55BB755B3044CD32009E0623 /* OpenPEPTests */,
 				55BB75493044CD09009E0623 /* Products */,
 			);
@@ -75,6 +82,16 @@
 				55BB755A3044CD32009E0623 /* OpenPEPTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		0E9A11C13050000100000001 /* OpenPEP-Rx */ = {
+			isa = PBXGroup;
+			children = (
+				0E9A11B13050000100000001 /* LocalPDFSigner.swift */,
+				0E9A11B23050000100000001 /* ICPBrasil.swift */,
+				0E9A11B33050000100000001 /* icp-brasil */,
+			);
+			name = "OpenPEP-Rx";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -178,6 +195,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0E9A11A33050000100000001 /* icp-brasil in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,6 +213,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0E9A11A13050000100000001 /* LocalPDFSigner.swift in Sources */,
+				0E9A11A23050000100000001 /* ICPBrasil.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
