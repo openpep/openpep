@@ -322,6 +322,10 @@ struct ContentView: View {
     @State private var draftSaveError: String?
     @State private var confirmsDraftReload = false
     @State private var documentImportContext: DocumentImportContext?
+    @State private var looseSigning: LoosePDFSigning?
+    /// The signed copy waiting for the import once the signing sheet closes, in its private temporary folder.
+    @State private var pendingSignedImport: SignedPDFImport?
+    @State private var signedImportFolder: URL?
     @State private var documentImportError: String?
     @State private var isImportingDocuments = false
     @State private var patientImportReceipts: [String: String] = [:]
@@ -975,6 +979,13 @@ struct ContentView: View {
                 }
             )
         }
+        .sheet(item: $looseSigning, onDismiss: importSignedPDF) { signing in
+            LocalDocumentSigningView(title: signing.name, pdf: signing.data, onSigned: { signed in
+                try stageSignedPDF(signed, for: signing)
+            }, onClose: { looseSigning = nil })
+        }
+        .onChange(of: isImportingDocuments) { removeSignedImportIfDone() }
+        .onChange(of: documentImportContext?.id) { removeSignedImportIfDone() }
         .sheet(item: $addendumContext) { context in
             if let patient = summary?.patients.first(where: { $0.patientID == context.patientID }) {
                 AddendumView(
@@ -1533,6 +1544,8 @@ struct ContentView: View {
         .disabled(summary?.writingAllowed != true || patient.isArchived || isImportingDocuments)
         Menu {
             Button("Importar e escolher vínculo…") { chooseDocuments(for: patient, chooseBinding: true) }
+                .disabled(summary?.writingAllowed != true || patient.isArchived || isImportingDocuments)
+            Button("Assinar PDF e importar…") { chooseLoosePDF(for: patient) }
                 .disabled(summary?.writingAllowed != true || patient.isArchived || isImportingDocuments)
             if summary?.writingAllowed == true, !patient.isArchived {
                 Button("Arquivar paciente…", role: .destructive) {
@@ -4774,6 +4787,59 @@ struct ContentView: View {
             preferredEncounterID: encounterID, chooseBinding: chooseBinding)
     }
 
+    /// A PDF from outside the record, signed and then imported like any document: only the signed copy enters the
+    /// patient's raw files, bound to the encounter where it was asked for.
+    @MainActor
+    private func chooseLoosePDF(for patient: PatientSummary, encounterID: String? = nil) {
+        guard summary?.writingAllowed == true, !patient.isArchived, !isImportingDocuments, documentImportContext == nil else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Assinar PDF"
+        panel.message = "Destino: \(patient.displayName). O PDF assinado será importado; o arquivo original não é alterado."
+        panel.prompt = "Abrir para assinar"
+        panel.allowedContentTypes = [.pdf]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url), data.count <= 20 * 1_024 * 1_024, data.starts(with: Data("%PDF-".utf8)) else {
+            errorMessage = "Escolha um PDF de até 20 MB."
+            return
+        }
+        looseSigning = LoosePDFSigning(patient: patient, encounterID: encounterID, name: url.lastPathComponent, data: data)
+    }
+
+    /// Writes the signed copy to a private temporary folder; the import starts when the signing sheet closes.
+    private func stageSignedPDF(_ signed: Data, for signing: LoosePDFSigning) throws {
+        guard summary?.writingAllowed == true, !isImportingDocuments, documentImportContext == nil, signedImportFolder == nil else {
+            throw VaultValidationIssue(rule: "document_import.busy", path: signing.patient.patientID,
+                message: "Há uma importação em andamento. Conclua-a antes de guardar o PDF assinado.")
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "openpep-assinado-" + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let base = (signing.name as NSString).deletingPathExtension
+        let file = folder.appending(path: (base.isEmpty ? "documento" : base) + "-assinado.pdf")
+        do { try signed.write(to: file, options: [.withoutOverwriting]) }
+        catch { try? FileManager.default.removeItem(at: folder); throw error }
+        signedImportFolder = folder
+        pendingSignedImport = SignedPDFImport(file: file, patient: signing.patient, encounterID: signing.encounterID)
+    }
+
+    @MainActor
+    private func importSignedPDF() {
+        guard let pending = pendingSignedImport else { return }
+        pendingSignedImport = nil
+        if !prepareDocumentImport(urls: [pending.file], for: pending.patient, preferredEncounterID: pending.encounterID) {
+            removeSignedImportIfDone(force: true)
+            if errorMessage == nil { errorMessage = "O PDF assinado não pôde ser importado. Assine-o novamente." }
+        }
+    }
+
+    /// The temporary signed copy goes away once the import ended, succeeded or was abandoned.
+    private func removeSignedImportIfDone(force: Bool = false) {
+        guard let folder = signedImportFolder,
+              force || (!isImportingDocuments && documentImportContext == nil && pendingSignedImport == nil) else { return }
+        try? FileManager.default.removeItem(at: folder)
+        signedImportFolder = nil
+    }
+
     private func documentImportActions(for patient: PatientSummary, encounterID: String? = nil) -> some View {
         HStack(spacing: 6) {
             Button("Importar documentos…", systemImage: "square.and.arrow.down") {
@@ -4783,6 +4849,7 @@ struct ContentView: View {
                 Button("Importar e escolher vínculo…") {
                     chooseDocuments(for: patient, encounterID: encounterID, chooseBinding: true)
                 }
+                Button("Assinar PDF e importar…") { chooseLoosePDF(for: patient, encounterID: encounterID) }
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -6442,4 +6509,20 @@ private struct PatientCardActionStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator.opacity(0.7)))
             .contentShape(RoundedRectangle(cornerRadius: 8))
     }
+}
+
+/// A PDF from outside the record waiting to be signed for a patient.
+struct LoosePDFSigning: Identifiable {
+    let id = UUID()
+    let patient: PatientSummary
+    let encounterID: String?
+    let name: String
+    let data: Data
+}
+
+/// The signed copy of a loose PDF, imported once the signing sheet closes.
+struct SignedPDFImport {
+    let file: URL
+    let patient: PatientSummary
+    let encounterID: String?
 }
