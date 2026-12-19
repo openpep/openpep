@@ -78,7 +78,7 @@ struct DocumentCertificatesTests {
         #expect(DocumentStamp.logo(icp: true) != nil && DocumentStamp.logo(icp: false) != nil)
     }
 
-    private static func syntheticIdentity() throws -> LocalPDFSigner.Identity {
+    static func syntheticIdentity() throws -> LocalPDFSigner.Identity {
         let root = FileManager.default.temporaryDirectory.appending(path: "openpep-stamp-test-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
