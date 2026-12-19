@@ -181,3 +181,16 @@ test('the default certificate is selected only when it is listed, and its prefer
   assert.match(got.expiry[3], /^Este certificado venceu em 01\/12\/2026\./);
   assert.deepEqual(got.roundTrip, {startsEmpty: true, kept: true, forgotten: true, sizeKept: true});
 });
+
+test('right after opening, the whole first page is in view', {skip}, async () => {
+  for (const [label, pdf, w, h] of [['portrait page, wide window', await samplePDF(), 1100, 640], ['portrait page, tall window', await samplePDF(), 600, 900],
+    ['rotated page', await samplePDF({rotate: 90}), 1100, 640]]) {
+    const file = join(dir, 'fit.pdf');
+    writeFileSync(file, pdf);
+    const run = spawnSync(app, ['--check-fit', file, String(w), String(h)], {encoding: 'utf8', timeout: 60_000});
+    assert.equal(run.status, 0, `${label}: ${run.stderr}`);
+    const got = JSON.parse(run.stdout);
+    assert.equal(got.inside, true, `${label}: the page does not fit in the view`);
+    assert.ok(got.fill > 0.85, `${label}: the page fills only ${got.fill} of the view`);
+  }
+});

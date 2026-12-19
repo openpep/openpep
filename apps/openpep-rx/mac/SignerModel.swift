@@ -41,6 +41,10 @@ import UniformTypeIdentifiers
     @Published var rememberAsDefault = true
     @Published private(set) var loadingChoices = false
     @Published private(set) var pickerNote: String?
+    // Viewing.
+    @Published private(set) var currentPage = 1
+    @Published private(set) var pageCount = 0
+    @Published private(set) var zoomPercent = 100
     // Confirmation.
     @Published var confirming = false
     @Published private(set) var confirmMessage = ""
@@ -52,6 +56,7 @@ import UniformTypeIdentifiers
     private var prepared: PDFPreparer.Prepared?
     private var previewShown = false
     private var pickerOpenedForSigning = false
+    private var panning: PanByDragging?
     private let resources = Bundle.main.resourceURL!
     private lazy var preparer = PDFPreparer(resources: resources)
     private lazy var anchors = try? ICPBrasil.load(from: resources)
@@ -61,6 +66,33 @@ import UniformTypeIdentifiers
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.backgroundColor = NSColor(red: 0.95, green: 0.96, blue: 0.97, alpha: 1)
+        panning = PanByDragging(pdfView)
+        for name in [Notification.Name.PDFViewPageChanged, .PDFViewScaleChanged, .PDFViewDocumentChanged] {
+            NotificationCenter.default.addObserver(forName: name, object: pdfView, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateViewing() }
+            }
+        }
+    }
+
+    // MARK: Viewing
+
+    private func updateViewing() {
+        pageCount = pdfView.document?.pageCount ?? 0
+        currentPage = pdfView.currentPage.flatMap { pdfView.document?.index(for: $0) }.map { $0 + 1 } ?? 1
+        zoomPercent = Int((pdfView.scaleFactor * 100).rounded())
+    }
+
+    func zoomIn() { PDFNavigation.step(pdfView, up: true) }
+    func zoomOut() { PDFNavigation.step(pdfView, up: false) }
+    func fitPage() { PDFNavigation.fitPage(pdfView) }
+    func previousPage() { if pdfView.canGoToPreviousPage { pdfView.goToPreviousPage(nil) } }
+    func nextPage() { if pdfView.canGoToNextPage { pdfView.goToNextPage(nil) } }
+
+    /// Right after opening, the whole first page; the view may still be getting its size from the window.
+    private func fitFirstPage(attempt: Int = 0) {
+        guard let first = pdfView.document?.page(at: 0) else { return }
+        if PDFNavigation.fitPage(pdfView, page: first) || attempt >= 20 { updateViewing(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.fitFirstPage(attempt: attempt + 1) }
     }
 
     var selected: Choice? { choices.first { $0.id == selectedID } }
@@ -87,6 +119,7 @@ import UniformTypeIdentifiers
         signed = nil; savedName = nil; prepared = nil; previewShown = false
         pdfView.clearPlaced()
         pdfView.document = document
+        DispatchQueue.main.async { [weak self] in self?.fitFirstPage() }
         status = ""
         // With a default, only its source is queried, here and not at launch (which would drop a PDF opened from the Finder).
         if selected == nil, let saved = preferences.certificate { Task { await restore(saved) } }

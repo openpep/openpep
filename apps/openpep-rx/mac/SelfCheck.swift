@@ -10,6 +10,7 @@ import Security
 ///   --check-icp <cases.json>                            one line, true or false, per chain
 ///   --check-placement <cases.json>                      one JSON line per simulated click
 ///   --check-keep-position <in.pdf>                       scroll offsets before and after swapping the document
+///   --check-fit <in.pdf> <width> <height>               whole first page in view after opening, as the app does
 ///   --check-default <cases.json>                         default certificate choice, expiry notices, saved preferences
 /// Only synthetic files and the public embedded CAs are passed; no keychain, token or network is used.
 /// Preferences are read and written in a throwaway suite, never in the app's own.
@@ -87,6 +88,26 @@ enum SelfCheck {
                 let after = view.scrollOrigin
                 guard let before, let after else { exit(1) }
                 print("\(before.x) \(before.y) \(after.x) \(after.y)")
+            }
+            exit(0)
+        case ("--check-fit", 5):
+            // An off-screen window of the given size: after the fit, the first page must lie entirely inside the view.
+            MainActor.assumeIsolated {
+                _ = NSApplication.shared
+                guard let width = Double(arguments[3]), let height = Double(arguments[4]) else { exit(1) }
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+                let view = PlacementView(frame: window.contentLayoutRect)
+                window.contentView = view
+                view.displayMode = .singlePageContinuous
+                view.autoScales = true
+                view.document = PDFDocument(url: URL(fileURLWithPath: arguments[2]))
+                view.layoutSubtreeIfNeeded()
+                guard let page = view.document?.page(at: 0), PDFNavigation.fitPage(view, page: page) else { exit(1) }
+                view.layoutDocumentView()
+                let frame = view.convert(page.bounds(for: .cropBox), from: page), bounds = view.bounds
+                let inside = bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame)
+                let fill = max(frame.width / bounds.width, frame.height / bounds.height)
+                print("{\"inside\":\(inside),\"fill\":\(fill)}")
             }
             exit(0)
         case ("--check-default", 3):

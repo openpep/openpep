@@ -82,6 +82,8 @@ clicar na página onde a assinatura deve ficar (ou escolher “Assinar sem marca
 visual”) e confirmar. A confirmação é a autorização: só depois dela o macOS
 pede a senha do certificado do Keychain ou o VIDaaS Connect pede a aprovação.
 Em seguida o app oferece salvar o PDF assinado onde o usuário escolher.
+Ao abrir, a primeira página aparece inteira; a barra inferior tem paginação
+(⌥↑ e ⌥↓), zoom (⌘−, ⌘+) e página inteira (⌘0), e arrastar o documento o move.
 
 Na primeira vez, Assinar abre a lista dos certificados ICP-Brasil com chave
 neste Mac, numa lista só: os do Keychain e os do VIDaaS Connect, consultados
@@ -104,7 +106,8 @@ ACs de objetos metrológicos. Ao fim da compilação, `tests/mac-app.test.js`
 compara o app com o Node: bytes da preparação, decisão ICP-Brasil com cadeias
 sintéticas e com cada AC intermediária embutida, e a posição da assinatura
 após um clique. Também confere a escolha do certificado padrão, com as
-preferências gravadas num domínio descartável. A compilação local usa assinatura ad hoc.
+preferências gravadas num domínio descartável, e que a primeira página cabe
+inteira na janela ao abrir. A compilação local usa assinatura ad hoc.
 
 `npm run build:mac -- --notarize <perfil>` usa o perfil do `notarytool`
 guardado no Keychain e o único certificado "Developer ID Application" do

@@ -144,6 +144,8 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 12)
+            viewingControls
+            Spacer(minLength: 12)
             if model.busy { ProgressView().controlSize(.small) }
             if model.signed != nil, model.savedName == nil {
                 Button("Salvar PDF assinado…") { model.save() }.buttonStyle(.borderedProminent).controlSize(.large)
@@ -158,6 +160,32 @@ struct ContentView: View {
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+}
+
+extension ContentView {
+    /// Pages and zoom, in the middle of the bottom bar. Dragging the document pans it; pinch and scroll also work.
+    var viewingControls: some View {
+        HStack(spacing: 4) {
+            Button { model.previousPage() } label: { Image(systemName: "chevron.up").accessibilityLabel("Página anterior") }
+                .help("Página anterior (⌥↑)").keyboardShortcut(.upArrow, modifiers: .option)
+                .disabled(model.currentPage <= 1)
+            Text("\(model.currentPage) de \(model.pageCount)").monospacedDigit().frame(minWidth: 52)
+            Button { model.nextPage() } label: { Image(systemName: "chevron.down").accessibilityLabel("Próxima página") }
+                .help("Próxima página (⌥↓)").keyboardShortcut(.downArrow, modifiers: .option)
+                .disabled(model.currentPage >= model.pageCount)
+            Divider().frame(height: 16).padding(.horizontal, 6)
+            Button { model.zoomOut() } label: { Image(systemName: "minus.magnifyingglass").accessibilityLabel("Reduzir") }
+                .help("Reduzir (⌘−)").keyboardShortcut("-", modifiers: .command)
+            Text("\(model.zoomPercent)%").monospacedDigit().frame(minWidth: 44)
+            Button { model.zoomIn() } label: { Image(systemName: "plus.magnifyingglass").accessibilityLabel("Ampliar") }
+                .help("Ampliar (⌘+)").keyboardShortcut("+", modifiers: .command)
+            Button { model.fitPage() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").accessibilityLabel("Página inteira") }
+                .help("Página inteira (⌘0)").keyboardShortcut("0", modifiers: .command)
+        }
+        .buttonStyle(.borderless)
+        .font(.callout)
+        .foregroundStyle(.secondary)
     }
 }
 
