@@ -38,6 +38,12 @@ final class PlacementView: PDFView {
         follow(window?.mouseLocationOutsideOfEventStream)
     }
 
+    /// Another certificate for a stamp already placed: the box dragged around shows its name and mark.
+    func restyle(name: String, brand: String, logo: NSImage?, icp: Bool) {
+        marker.configure(name: name, brand: brand, logo: logo, icp: icp)
+        marker.needsDisplay = true
+    }
+
     func stopPlacing() {
         guard let monitor else { return }
         NSEvent.removeMonitor(monitor)

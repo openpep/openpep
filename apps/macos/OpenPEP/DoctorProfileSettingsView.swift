@@ -87,6 +87,7 @@ struct DoctorProfileSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
+            PreferredCertificateSettings()
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Text(profile == savedProfile ? "Dados salvos" : "Alterações não salvas")
