@@ -37,6 +37,7 @@ struct AssinadorApp: App {
         }
             .defaultSize(width: 1100, height: 760)
             .commands { CommandGroup(replacing: .newItem) {} }
+        Settings { SettingsView() }
     }
 }
 
@@ -48,14 +49,14 @@ struct PDFHost: NSViewRepresentable {
 
 struct ContentView: View {
     @StateObject private var model = SignerModel()
-
+    @ObservedObject private var preferences = Preferences.shared
     @State private var dropping = false
 
     var body: some View {
         Group {
             if model.fileName == nil { welcome } else { workspace }
         }
-        .frame(minWidth: 860, minHeight: 600)
+        .frame(minWidth: 760, minHeight: 560)
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.openFile)) { note in
             if let url = note.object as? URL { model.open(url) }
         }
@@ -63,6 +64,13 @@ struct ContentView: View {
             guard let url = urls.first, url.pathExtension.lowercased() == "pdf" else { return false }
             model.open(url); return true
         } isTargeted: { dropping = $0 }
+        .onChange(of: preferences.certificate) { model.defaultChanged() }
+        .sheet(isPresented: $model.picking) { CertificatePicker(model: model) }
+        .alert("Assinar \(model.fileName ?? "o PDF")?", isPresented: $model.confirming) {
+            Button("Assinar") { model.confirmAndSign() }.keyboardShortcut(.defaultAction)
+            Button("Mudar posição") { model.changePosition() }
+            Button("Cancelar", role: .cancel) { model.cancelConfirmation() }
+        } message: { Text(model.confirmMessage) }
     }
 
     /// First screen: the whole window is the drop area; the steps appear once a PDF is open.
@@ -74,7 +82,7 @@ struct ContentView: View {
             Button("Escolher arquivo…") { model.chooseFile() }.controlSize(.large).padding(.top, 4)
             Text("Até 20 MB e 50 páginas. PDFs com formulários ou assinaturas anteriores não são aceitos nesta versão.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380).padding(.top, 6)
-            if model.status != SignerModel.initialStatus {
+            if !model.status.isEmpty {
                 Text(model.status).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center).frame(maxWidth: 420)
             }
         }
@@ -88,70 +96,138 @@ struct ContentView: View {
         }
     }
 
+    /// The document fills the window; one bar below with the certificate (discreet) and Assinar.
     private var workspace: some View {
-        HSplitView {
-            ScrollView { sidebar.padding(20) }
-                .frame(minWidth: 290, idealWidth: 310, maxWidth: 360)
+        VStack(spacing: 0) {
+            // Above the document, not over it: while placing, every click inside the PDF view places the stamp.
+            if model.placing { placingBanner; Divider() }
             PDFHost(view: model.pdfView)
-                .frame(minWidth: 520)
+            Divider()
+            bottomBar
+        }
+        .navigationTitle(model.fileName ?? "OpenPEP Assinador")
+        .toolbar {
+            ToolbarItem {
+                Button("Abrir outro PDF…") { model.chooseFile() }.disabled(model.busy || model.placing)
+            }
         }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            step("01 · DOCUMENTO", "PDF aberto") {
-                if let name = model.fileName { Text(name).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
-                Button("Trocar PDF…") { model.chooseFile() }.disabled(model.busy)
-                hint("Também é possível arrastar outro PDF para a janela.")
-            }
-            step("02 · CERTIFICADO", "Escolha o certificado") {
-                Button("Consultar VIDaaS Connect") { model.listVIDaaS() }.disabled(model.busy)
-                Button("Usar certificado do Keychain") { model.listKeychain() }.disabled(model.busy)
-                hint("Do Keychain, aparecem só certificados ICP-Brasil com chave guardada neste Mac. Ao assinar, o macOS pede sua permissão.")
-                Picker("Titular", selection: $model.selectedID) {
-                    Text("Nenhum certificado selecionado").tag("")
-                    ForEach(model.choices) { Text($0.label).tag($0.id) }
+    private var placingBanner: some View {
+        HStack(spacing: 14) {
+            Label("Clique onde a assinatura deve ficar", systemImage: "cursorarrow.click")
+            Button("Assinar sem marca visual") { model.withoutMark() }.buttonStyle(.link)
+            Button("Cancelar") { model.cancelPlacing() }.keyboardShortcut(.cancelAction)
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 9)
+        .background(Color.accentColor.opacity(0.1))
+    }
+
+    private var bottomBar: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Button { model.choose() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.seal")
+                        Text(model.selected?.name ?? "Nenhum certificado escolhido")
+                        Text("· trocar").foregroundStyle(Color.accentColor)
+                    }
                 }
-                .disabled(model.choices.isEmpty || model.busy)
-            }
-            step("03 · ASSINATURA", "Posicione e assine") {
-                Picker("Tamanho", selection: $model.size) {
-                    ForEach(SignerModel.sizes, id: \.1) { Text($0.0).tag($0.1) }
+                .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                .disabled(model.busy || model.placing || model.signed != nil)
+                .help("Escolher outro certificado")
+                if let notice = model.selected?.expiryNotice { Text(notice).font(.caption).foregroundStyle(.orange) }
+                if !model.status.isEmpty {
+                    Text(model.status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                .pickerStyle(.segmented)
-                .disabled(model.busy || model.placing)
-                Button(model.placing ? "Cancelar posicionamento" : "Posicionar assinatura") { model.togglePlacing() }
-                    .disabled(!model.placing && !model.canPlace)
-                Button("Assinar sem marca visual") { model.withoutMark() }
-                    .buttonStyle(.link).disabled(!model.canPlace || model.placing)
-                    .opacity(model.canPlace && !model.placing ? 1 : 0.4)
-                Toggle("Revisei a prévia e autorizo a assinatura deste PDF", isOn: $model.authorized)
-                    .disabled(model.prepared == nil || model.busy)
-                Button { model.sign() } label: { Text("Assinar").frame(maxWidth: .infinity) }
+            }
+            Spacer(minLength: 12)
+            viewingControls
+            Spacer(minLength: 12)
+            if model.busy { ProgressView().controlSize(.small) }
+            if model.signed != nil, model.savedName == nil {
+                Button("Salvar PDF assinado…") { model.save() }.buttonStyle(.borderedProminent).controlSize(.large)
+            } else if model.signed != nil {
+                Button("Salvar de novo…") { model.save() }
+                Button("Assinar outro PDF…") { model.chooseFile() }.buttonStyle(.borderedProminent).controlSize(.large)
+            } else {
+                Button { model.assinar() } label: { Text("Assinar").frame(minWidth: 110) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!model.canSign)
-                    .opacity(model.canSign ? 1 : 0.45)
-                if model.signed != nil { Button("Salvar PDF assinado…") { model.save() } }
-                hint("Com VIDaaS, a autorização é feita no Connect. Com o Keychain, o macOS pede sua permissão. Se a operação falhar, posicione a assinatura de novo.")
             }
-            HStack(alignment: .top, spacing: 8) {
-                if model.busy { ProgressView().controlSize(.small) }
-                Text(model.status).font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+}
+
+extension ContentView {
+    /// Pages and zoom, in the middle of the bottom bar. Dragging the document pans it; pinch and scroll also work.
+    var viewingControls: some View {
+        HStack(spacing: 4) {
+            Button { model.previousPage() } label: { Image(systemName: "chevron.up").accessibilityLabel("Página anterior") }
+                .help("Página anterior (⌥↑)").keyboardShortcut(.upArrow, modifiers: .option)
+                .disabled(model.currentPage <= 1)
+            Text("\(model.currentPage) de \(model.pageCount)").monospacedDigit().frame(minWidth: 52)
+            Button { model.nextPage() } label: { Image(systemName: "chevron.down").accessibilityLabel("Próxima página") }
+                .help("Próxima página (⌥↓)").keyboardShortcut(.downArrow, modifiers: .option)
+                .disabled(model.currentPage >= model.pageCount)
+            Divider().frame(height: 16).padding(.horizontal, 6)
+            Button { model.zoomOut() } label: { Image(systemName: "minus.magnifyingglass").accessibilityLabel("Reduzir") }
+                .help("Reduzir (⌘−)").keyboardShortcut("-", modifiers: .command)
+            Text("\(model.zoomPercent)%").monospacedDigit().frame(minWidth: 44)
+            Button { model.zoomIn() } label: { Image(systemName: "plus.magnifyingglass").accessibilityLabel("Ampliar") }
+                .help("Ampliar (⌘+)").keyboardShortcut("+", modifiers: .command)
+            Button { model.fitPage() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").accessibilityLabel("Página inteira") }
+                .help("Página inteira (⌘0)").keyboardShortcut("0", modifiers: .command)
+        }
+        .buttonStyle(.borderless)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// The certificate sheet: one list, whatever holds the key (VIDaaS or the keychain).
+struct CertificatePicker: View {
+    @ObservedObject var model: SignerModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Escolha o certificado").font(.title3.weight(.semibold))
+            Text("Certificados ICP-Brasil disponíveis neste Mac.").foregroundStyle(.secondary)
+            List(selection: $model.pickerID) {
+                ForEach(model.choices) { choice in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(choice.name)
+                        Text(choice.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 3)
+                    .tag(Optional(choice.id))
+                }
+                if model.loadingChoices {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Procurando certificados…").foregroundStyle(.secondary) }
+                }
             }
-            .accessibilityElement(children: .combine)
+            .frame(minHeight: 150)
+            Toggle("Usar como padrão (não perguntar de novo)", isOn: $model.rememberAsDefault)
+            if let note = model.pickerNote {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Não encontrou o seu? Abra o VIDaaS Connect, ou importe o arquivo .pfx no Acesso às Chaves, e atualize a lista.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Atualizar lista") { model.reloadChoices() }.disabled(model.loadingChoices)
+                Spacer()
+                Button("Cancelar", role: .cancel) { model.cancelChoice() }.keyboardShortcut(.cancelAction)
+                Button("Continuar") { model.confirmChoice() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.pickerID == nil)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func step<Content: View>(_ label: String, _ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(1)
-            Text(title).font(.title3.weight(.semibold))
-            content()
-        }
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .padding(20)
+        .frame(width: 440)
     }
 }

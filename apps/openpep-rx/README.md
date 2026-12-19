@@ -75,10 +75,27 @@ geradores estão em `scripts/preparar-portal.mjs` e
 `npm run build:mac` gera `mac/build/OpenPEP Assinador.app`, um assinador de
 PDF avulso para macOS 15.2 ou posterior, sem terminal nem navegador. O binário
 é universal (arm64 e x86_64); os testes do app rodam só na arquitetura da
-máquina que compila. O app começa por uma área para soltar o PDF (também abre pelo Finder),
-lista certificados do VIDaaS Connect ou do Keychain, posiciona a assinatura com
-um clique e oferece salvar o PDF assinado onde o usuário escolher. Não faz
-receitas.
+máquina que compila. Não faz receitas.
+
+O fluxo é: soltar o PDF na janela (ou abrir pelo Finder), clicar em Assinar,
+clicar na página onde a assinatura deve ficar (ou escolher “Assinar sem marca
+visual”) e confirmar. A confirmação é a autorização: só depois dela o macOS
+pede a senha do certificado do Keychain ou o VIDaaS Connect pede a aprovação.
+Em seguida o app oferece salvar o PDF assinado onde o usuário escolher.
+Ao abrir, a primeira página aparece inteira; a barra inferior tem paginação
+(⌥↑ e ⌥↓), zoom (⌘−, ⌘+) e página inteira (⌘0), e arrastar o documento o move.
+
+Na primeira vez, Assinar abre a lista dos certificados ICP-Brasil com chave
+neste Mac, numa lista só: os do Keychain e os do VIDaaS Connect, consultados
+separadamente, o Keychain primeiro, para que um token sem resposta não segure
+os certificados do Keychain. A opção “Usar
+como padrão” vem marcada; depois que a assinatura dá certo, o app guarda nas
+preferências do Mac (UserDefaults) a impressão digital SHA-256 do certificado,
+a origem e o nome do titular sem CPF, nunca a chave, a senha ou o PDF. Ao abrir
+um PDF, consulta só essa origem e seleciona o padrão; se ele não aparecer, não
+seleciona outro e explica o que fazer. Os Ajustes (⌘,) mostram o padrão,
+permitem esquecê-lo e definem o tamanho da assinatura (pequeno por padrão). O
+app avisa quando o certificado vence em até 30 dias.
 
 A preparação do PDF é a mesma de `local/prepare-pdf.mjs`, executada num WebKit
 oculto, sem página carregada e com armazenamento não persistente. A assinatura
@@ -88,7 +105,9 @@ conferência ICP-Brasil (`mac/ICPBrasil.swift`) percorre a cadeia como
 ACs de objetos metrológicos. Ao fim da compilação, `tests/mac-app.test.js`
 compara o app com o Node: bytes da preparação, decisão ICP-Brasil com cadeias
 sintéticas e com cada AC intermediária embutida, e a posição da assinatura
-após um clique. A compilação local usa assinatura ad hoc.
+após um clique. Também confere a escolha do certificado padrão, com as
+preferências gravadas num domínio descartável, e que a primeira página cabe
+inteira na janela ao abrir. A compilação local usa assinatura ad hoc.
 
 `npm run build:mac -- --notarize <perfil>` usa o perfil do `notarytool`
 guardado no Keychain e o único certificado "Developer ID Application" do

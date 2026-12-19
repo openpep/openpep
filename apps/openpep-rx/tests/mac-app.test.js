@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {X509Certificate} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -149,4 +149,48 @@ test('swapping in the preview keeps the reader where they were', {skip}, async (
   const [bx, by, ax, ay] = run.stdout.trim().split(' ').map(Number);
   assert.ok(by > 100, `the check must start away from the top (offset ${by})`);
   assert.ok(Math.abs(ax - bx) < 0.5 && Math.abs(ay - by) < 0.5, `moved from ${bx},${by} to ${ax},${ay}`);
+});
+
+test('the default certificate is selected only when it is listed, and its preferences round-trip through new instances', {skip}, async () => {
+  const saved = {id: 'aaa', source: 'vidaas', name: 'MEDICA SINTETICA'};
+  const cases = {suite: 'br.com.openpep.assinador.selfcheck',
+    picks: [
+      {saved, source: 'vidaas', listed: ['bbb', 'aaa']},   // default listed: chosen even if not first
+      {saved, source: 'vidaas', listed: ['bbb']},          // default missing: nothing, never another holder
+      {saved, source: 'vidaas', listed: []},
+      {saved, source: 'keychain', listed: ['ccc', 'ddd']}, // another source queried on purpose: its first
+      {saved: null, source: 'keychain', listed: ['ccc']},  // no default yet: the first, as before
+      {saved: null, source: 'vidaas', listed: []},
+    ],
+    expiry: [
+      {notAfter: '2027-06-01T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+      {notAfter: '2027-01-08T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+      {notAfter: '2026-12-20T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+      {notAfter: '2026-12-01T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+    ]};
+  writeFileSync(join(dir, 'default.json'), JSON.stringify(cases));
+  const run = spawnSync(app, ['--check-default', join(dir, 'default.json')], {encoding: 'utf8', timeout: 60_000});
+  // The throwaway suite is emptied by the app; cfprefsd still leaves its empty file behind.
+  rmSync(join(homedir(), 'Library/Preferences', cases.suite + '.plist'), {force: true});
+  assert.equal(run.status, 0, run.stderr);
+  const got = JSON.parse(run.stdout);
+  assert.deepEqual(got.picks, ['aaa', null, null, 'ccc', 'ccc', null]);
+  assert.equal(got.expiry[0], null);
+  assert.equal(got.expiry[1], 'Este certificado vence em 20 dias, em 08/01/2027.');
+  assert.equal(got.expiry[2], 'Este certificado vence em 1 dia, em 20/12/2026.');
+  assert.match(got.expiry[3], /^Este certificado venceu em 01\/12\/2026\./);
+  assert.deepEqual(got.roundTrip, {startsEmpty: true, kept: true, forgotten: true, sizeKept: true});
+});
+
+test('right after opening, the whole first page is in view', {skip}, async () => {
+  for (const [label, pdf, w, h] of [['portrait page, wide window', await samplePDF(), 1100, 640], ['portrait page, tall window', await samplePDF(), 600, 900],
+    ['rotated page', await samplePDF({rotate: 90}), 1100, 640]]) {
+    const file = join(dir, 'fit.pdf');
+    writeFileSync(file, pdf);
+    const run = spawnSync(app, ['--check-fit', file, String(w), String(h)], {encoding: 'utf8', timeout: 60_000});
+    assert.equal(run.status, 0, `${label}: ${run.stderr}`);
+    const got = JSON.parse(run.stdout);
+    assert.equal(got.inside, true, `${label}: the page does not fit in the view`);
+    assert.ok(got.fill > 0.85, `${label}: the page fills only ${got.fill} of the view`);
+  }
 });

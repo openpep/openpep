@@ -10,7 +10,10 @@ import Security
 ///   --check-icp <cases.json>                            one line, true or false, per chain
 ///   --check-placement <cases.json>                      one JSON line per simulated click
 ///   --check-keep-position <in.pdf>                       scroll offsets before and after swapping the document
+///   --check-fit <in.pdf> <width> <height>               whole first page in view after opening, as the app does
+///   --check-default <cases.json>                         default certificate choice, expiry notices, saved preferences
 /// Only synthetic files and the public embedded CAs are passed; no keychain, token or network is used.
+/// Preferences are read and written in a throwaway suite, never in the app's own.
 enum SelfCheck {
     static func run(_ arguments: [String]) -> Never {
         switch (arguments[1], arguments.count) {
@@ -86,6 +89,54 @@ enum SelfCheck {
                 guard let before, let after else { exit(1) }
                 print("\(before.x) \(before.y) \(after.x) \(after.y)")
             }
+            exit(0)
+        case ("--check-fit", 5):
+            // An off-screen window of the given size: after the fit, the first page must lie entirely inside the view.
+            MainActor.assumeIsolated {
+                _ = NSApplication.shared
+                guard let width = Double(arguments[3]), let height = Double(arguments[4]) else { exit(1) }
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+                let view = PlacementView(frame: window.contentLayoutRect)
+                window.contentView = view
+                view.displayMode = .singlePageContinuous
+                view.autoScales = true
+                view.document = PDFDocument(url: URL(fileURLWithPath: arguments[2]))
+                view.layoutSubtreeIfNeeded()
+                guard let page = view.document?.page(at: 0), PDFNavigation.fitPage(view, page: page) else { exit(1) }
+                view.layoutDocumentView()
+                let frame = view.convert(page.bounds(for: .cropBox), from: page), bounds = view.bounds
+                let inside = bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame)
+                let fill = max(frame.width / bounds.width, frame.height / bounds.height)
+                print("{\"inside\":\(inside),\"fill\":\(fill)}")
+            }
+            exit(0)
+        case ("--check-default", 3):
+            struct Pick: Decodable { let saved: DefaultCertificate?; let source: String; let listed: [String] }
+            struct Expiry: Decodable { let notAfter: Date; let now: Date }
+            struct Cases: Decodable { let picks: [Pick]; let expiry: [Expiry]; let suite: String }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let cases = try? decoder.decode(Cases.self, from: data),
+                  cases.suite.hasSuffix(".selfcheck") else { exit(1) }
+            let picks = cases.picks.map { DefaultCertificate.pick($0.saved, source: $0.source, listed: $0.listed) as Any? ?? NSNull() }
+            let expiry = cases.expiry.map { DefaultCertificate.expiryNotice($0.notAfter, now: $0.now) as Any? ?? NSNull() }
+            // Round trip: remember, read back in a new instance, change the size, forget, read back again.
+            let trip: [String: Bool] = MainActor.assumeIsolated {
+                guard let store = UserDefaults(suiteName: cases.suite) else { exit(1) }
+                store.removePersistentDomain(forName: cases.suite)
+                defer { store.removePersistentDomain(forName: cases.suite) }
+                let first = Preferences(store)
+                let empty = first.certificate == nil && first.size == 140
+                first.remember(DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA"))
+                first.size = 230
+                let second = Preferences(store)
+                let kept = second.certificate == DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA") && second.size == 230
+                second.forget()
+                let third = Preferences(store)
+                return ["startsEmpty": empty, "kept": kept, "forgotten": third.certificate == nil, "sizeKept": third.size == 230]
+            }
+            let out = try! JSONSerialization.data(withJSONObject: ["picks": picks, "expiry": expiry, "roundTrip": trip])
+            print(String(decoding: out, as: UTF8.self))
             exit(0)
         default:
             exit(64)
