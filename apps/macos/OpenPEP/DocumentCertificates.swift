@@ -32,17 +32,25 @@ struct DocumentCertificate: Identifiable, Sendable {
 
     /// From the keychain only ICP-Brasil certificates are offered, as in the OpenPEP Assinador; VIDaaS lists all of its own.
     static func list(_ source: LocalPDFSigner.Source, anchors: ICPBrasil.Anchors) async throws -> [DocumentCertificate] {
-        try await Task.detached(priority: .userInitiated) {
-            try LocalPDFSigner.identities(from: source).map { identity in
-                let chain = LocalPDFSigner.chain(of: identity.certificate)
-                return DocumentCertificate(identity: identity, source: source,
-                    icp: ICPBrasil.chains(identity.certificate, extra: Array(chain.dropFirst()), anchors: anchors))
-            }.filter { source == .vidaas || $0.icp }
-        }.value
+        try await Task.detached(priority: .userInitiated) { try listNow(source, anchors: anchors) }.value
     }
 
-    /// Every certificate with a usable key, VIDaaS first, for screens that only show or pick names.
-    static func allIdentities() throws -> [LocalPDFSigner.Identity] {
-        try LocalPDFSigner.identities(from: .vidaas) + LocalPDFSigner.identities(from: .keychain)
+    private static func listNow(_ source: LocalPDFSigner.Source, anchors: ICPBrasil.Anchors) throws -> [DocumentCertificate] {
+        try LocalPDFSigner.identities(from: source).map { identity in
+            let chain = LocalPDFSigner.chain(of: identity.certificate)
+            return DocumentCertificate(identity: identity, source: source,
+                icp: ICPBrasil.chains(identity.certificate, extra: Array(chain.dropFirst()), anchors: anchors))
+        }.filter { source == .vidaas || $0.icp }
+    }
+
+    /// The certificates of both sources, VIDaaS first, for screens that only show or pick names. Each source is
+    /// read on its own: a keychain that cannot be read never hides VIDaaS, and the VIDaaS error is shown only
+    /// when nothing at all is found.
+    static func allIdentities(bundle: Bundle = .main) throws -> [LocalPDFSigner.Identity] {
+        let vidaas = Result { try LocalPDFSigner.identities(from: .vidaas) }
+        let keychain = Result { try listNow(.keychain, anchors: anchors(bundle: bundle)).map(\.identity) }
+        let found = ((try? vidaas.get()) ?? []) + ((try? keychain.get()) ?? [])
+        if found.isEmpty, case .failure(let error) = vidaas { throw error }
+        return found
     }
 }
