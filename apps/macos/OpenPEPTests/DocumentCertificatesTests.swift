@@ -32,9 +32,9 @@ struct DocumentCertificatesTests {
         #expect(!ICPBrasil.chains(der, extra: [], anchors: anchors))
     }
 
-    /// The test host is the sandboxed app, so this reads the keychain under the same entitlements. Only listing:
-    /// signing with a real A1 is left to a manual test.
-    @Test func theKeychainCanBeListedInsideTheSandboxAndOffersOnlyICPBrasil() async throws {
+    /// Run signed (with the development team), the test host is the sandboxed app and this reads the keychain under
+    /// its entitlements; the unsigned gate runs it without the sandbox. Signing with a real A1 is a manual test.
+    @Test func listingTheKeychainDoesNotFailAndOffersOnlyICPBrasil() async throws {
         let certificates = try await DocumentCertificate.list(.keychain, anchors: DocumentCertificate.anchors())
         #expect(certificates.allSatisfy { $0.icp && $0.source == .keychain })
     }

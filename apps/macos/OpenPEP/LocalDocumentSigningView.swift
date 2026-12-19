@@ -160,7 +160,6 @@ struct LocalDocumentSigningView: View {
     private func sign() {
         guard let preparation, let choice else { return }
         busy = true; error = nil
-        pdfView.clearPlaced()
         let (id, source) = (choice.id, choice.source)
         Task { @MainActor in
             do {
@@ -170,6 +169,7 @@ struct LocalDocumentSigningView: View {
                 try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
                 signed = try PreparedClinicalDocument(title: document.title, data: data, sourceText: document.sourceText,
                     professional: document.professional, doctorIdentity: document.doctorIdentity, createdAt: document.createdAt)
+                pdfView.clearPlaced()
                 show(data)
                 hint = nil
                 busy = false; save()

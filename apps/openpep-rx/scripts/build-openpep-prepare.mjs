@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Writes the PDF preparation used by the OpenPEP app (apps/macos) to place a visible signature: the same bundle as
 // the OpenPEP Assinador's prepare.js, with the license texts of the npm packages inside it. With --check, fails
-// when the committed files differ from a fresh build (tests/openpep-prepare.test.js).
+// when the committed files differ from a fresh build, as the OpenPEP-Rx job of .github/workflows/foundation.yml does.
+// Runs only in the monorepo: it writes into apps/macos and reads tools/cockpit-pdf.
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {bundlePrepare, packageLicenses, root} from './bundle-prepare.mjs';
@@ -25,6 +26,6 @@ for (const [name, bytes] of [['assinatura-pdf.js', Buffer.from(code)], ['assinat
   if (check) {
     let current;
     try { current = readFileSync(path); } catch { current = Buffer.alloc(0); }
-    if (!current.equals(bytes)) throw Error(`${name} está desatualizado; execute npm run build:openpep-prepare em apps/openpep-rx.`);
+    if (!current.equals(bytes)) throw Error(`${name} está desatualizado; execute node scripts/build-openpep-prepare.mjs em apps/openpep-rx.`);
   } else writeFileSync(path, bytes);
 }
