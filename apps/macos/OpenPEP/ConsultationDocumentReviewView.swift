@@ -56,11 +56,14 @@ final class ConsultationReviewPDFModel: ObservableObject {
         let number: Int
         let thumbnail: NSImage
     }
-    let pdf: PDFDocument
-    private let sourcePDFs: [PDFDocument]
-    let pages: [Page]
+    @Published private(set) var pdf = PDFDocument()
+    private var sourcePDFs: [PDFDocument] = []
+    @Published private(set) var pages: [Page] = []
     @Published var selectedPage = 0
-    init(documents: [ConsultationDocumentPreview]) {
+    init(documents: [ConsultationDocumentPreview]) { show(documents) }
+
+    /// Shows these documents' pages; after a signature, the signed bytes that were kept.
+    func show(_ documents: [ConsultationDocumentPreview]) {
         let combined = PDFDocument()
         var pages: [Page] = []
         var sources: [PDFDocument] = []
@@ -76,6 +79,7 @@ final class ConsultationReviewPDFModel: ObservableObject {
             }
         }
         pdf = combined; self.pages = pages; sourcePDFs = sources
+        selectedPage = min(selectedPage, max(pages.count - 1, 0))
     }
 }
 
@@ -93,6 +97,10 @@ private struct ConsultationReviewPDFCanvas: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: PDFView, context: Context) {
+        if view.document !== model.pdf {
+            view.document = model.pdf
+            context.coordinator.lastSelection = -1
+        }
         if context.coordinator.lastSelection != model.selectedPage,
            let page = model.pdf.page(at: model.selectedPage) {
             context.coordinator.lastSelection = model.selectedPage
@@ -220,6 +228,7 @@ struct ConsultationDocumentReviewView: View {
                 _ = try await onApprove([updated])
                 signedDocuments[selected.section] = updated
                 storedFiles[selected.section] = nil
+                pdfModel.show(documents.map { signedDocuments[$0.section] ?? $0 })
             }, onClose: { signingDocument = nil })
         }
         .sheet(item: $delivery, onDismiss: {

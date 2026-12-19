@@ -76,6 +76,19 @@ struct DocumentCertificatesTests {
         #expect(signed.count == prepared.pdf.count)
         #expect(signed.prefix(start) == prepared.pdf.prefix(start) && signed.suffix(from: end) == prepared.pdf.suffix(from: end))
         #expect(DocumentStamp.logo(icp: true) != nil && DocumentStamp.logo(icp: false) != nil)
+
+        // The stamp is drawn on the page itself, and the review shows the signed pages once the signature is kept.
+        let stampText = "Assinado digitalmente por"
+        #expect(PDFDocument(data: signed)?.page(at: 0)?.string?.contains(stampText) == true)
+        let prepared0 = try PreparedClinicalDocument(title: "Atestado sintético", data: pdf, sourceText: text,
+            professional: "", doctorIdentity: nil, createdAt: Date())
+        let unsigned = ConsultationDocumentPreview(section: .certificate, title: "Atestado sintético", data: pdf,
+            sourceText: text, fingerprint: "sintetico", prepared: prepared0)
+        let review = ConsultationReviewPDFModel(documents: [unsigned])
+        #expect(review.pdf.page(at: 0)?.string?.contains(stampText) == false)
+        review.show([ConsultationDocumentPreview(section: .certificate, title: unsigned.title, data: signed,
+            sourceText: text, fingerprint: unsigned.fingerprint, prepared: prepared0)])
+        #expect(review.pages.count == 1 && review.pdf.page(at: 0)?.string?.contains(stampText) == true)
     }
 
     private static func syntheticIdentity() throws -> LocalPDFSigner.Identity {
