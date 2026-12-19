@@ -21,7 +21,7 @@ Um prontuário ambulatorial brasileiro de código aberto, com transcrição, int
 - **Voz e IA na consulta:** transcrição local ou pela OpenAI, resumo revisável e assistente contextual. Serviços externos são opcionais e exigem autorização; recursos locais dependem da disponibilidade no Mac.
 - **Prontuário legível:** notas em Markdown, metadados YAML, anexos locais e visão IPS com fontes e revisão profissional. PDFs, imagens e textos podem ser importados para o paciente. A wiki de cada paciente aparece na tela como **Resumo completo**, um assunto por página com as fontes citadas, e as páginas de conceitos como **Outros pacientes com…** e **Por condição**.
 - **Agenda e Google Meet:** agenda local e criação de salas do Meet após conectar uma conta Google. Na alfa, a conexão requer importar um JSON OAuth de aplicativo Desktop; as instruções estão nas configurações. A chamada abre no navegador.
-- **Receitas e documentos:** composição e geração local de PDFs, integração com o SNCR para numeração e assinatura com certificado disponível no Mac. Homologação é o padrão do SNCR; produção exige escolha explícita e autorização própria.
+- **Receitas e documentos:** composição e geração local de PDFs, integração com o SNCR para numeração e assinatura com VIDaaS Connect ou certificado A1 do Keychain, com carimbo visível opcional nos documentos. Homologação é o padrão do SNCR; produção exige escolha explícita e autorização própria.
 - **Controle dos registros:** rascunhos com salvamento automático, finalização com autenticação do Mac, correção da nota final por adendo e da wiki e do IPS por nota complementar, exportação, backup e restauração em uma nova pasta.
 
 ## O prontuário é uma pasta
@@ -89,7 +89,7 @@ O repositório também inclui o [módulo independente de prescrição](apps/open
 
 ## Limites
 
-A IA produz propostas que exigem revisão. O registro de auditoria guarda o hash de cada nota final ao lado dela, sem encadeamento nem assinatura. Ele detecta alterações acidentais, mas quem pode escrever na pasta consegue alterar a nota e o registro juntos sem que o aplicativo perceba. Proteção contra adulteração deliberada ainda não existe. A assinatura atual verifica integridade CMS, mas não valida conformidade ICP-Brasil/PAdES ou revogação. O catálogo CID-10 DATASUS V2008 é histórico e segue os termos descritos em [LICENSING.md](LICENSING.md#catálogo-cid-10-de-terceiros).
+A IA produz propostas que exigem revisão. O registro de auditoria guarda o hash de cada nota final ao lado dela, sem encadeamento nem assinatura. Ele detecta alterações acidentais, mas quem pode escrever na pasta consegue alterar a nota e o registro juntos sem que o aplicativo perceba. Proteção contra adulteração deliberada ainda não existe. A assinatura atual verifica integridade CMS e confere, sem rede, se a cadeia do certificado chega a uma AC Raiz ICP-Brasil embutida, mas não valida conformidade PAdES, política de assinatura ou revogação. O catálogo CID-10 DATASUS V2008 é histórico e segue os termos descritos em [LICENSING.md](LICENSING.md#catálogo-cid-10-de-terceiros).
 
 Antes da distribuição, faltam a revisão final da candidata, repetir a finalização com senha após a correção do crash e validar o instalador em outro Mac. Notarização Apple não representa validação clínica. Veja o [aviso de saúde](DISCLAIMER-SAUDE.md).
 
