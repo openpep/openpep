@@ -325,7 +325,7 @@ struct ContentView: View {
     @State private var looseSigning: LoosePDFSigning?
     /// The signed copy waiting for the import once the signing sheet closes, in its private temporary folder.
     @State private var pendingSignedImport: SignedPDFImport?
-    @State private var signedImportFolder: URL?
+    @State private var signedImportFile: URL?
     @State private var documentImportError: String?
     @State private var isImportingDocuments = false
     @State private var patientImportReceipts: [String: String] = [:]
@@ -4799,26 +4799,19 @@ struct ContentView: View {
         panel.allowedContentTypes = [.pdf]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let data = try? Data(contentsOf: url), data.count <= 20 * 1_024 * 1_024, data.starts(with: Data("%PDF-".utf8)) else {
-            errorMessage = "Escolha um PDF de até 20 MB."
-            return
-        }
+        guard let data = try? Data(contentsOf: url) else { errorMessage = "Não foi possível ler o PDF escolhido."; return }
+        if let refusal = LoosePDFSigning.refusal(for: data) { errorMessage = refusal; return }
         looseSigning = LoosePDFSigning(patient: patient, encounterID: encounterID, name: url.lastPathComponent, data: data)
     }
 
     /// Writes the signed copy to a private temporary folder; the import starts when the signing sheet closes.
     private func stageSignedPDF(_ signed: Data, for signing: LoosePDFSigning) throws {
-        guard summary?.writingAllowed == true, !isImportingDocuments, documentImportContext == nil, signedImportFolder == nil else {
+        guard summary?.writingAllowed == true, !isImportingDocuments, documentImportContext == nil, signedImportFile == nil else {
             throw VaultValidationIssue(rule: "document_import.busy", path: signing.patient.patientID,
                 message: "Há uma importação em andamento. Conclua-a antes de guardar o PDF assinado.")
         }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "openpep-assinado-" + UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let base = (signing.name as NSString).deletingPathExtension
-        let file = folder.appending(path: (base.isEmpty ? "documento" : base) + "-assinado.pdf")
-        do { try signed.write(to: file, options: [.withoutOverwriting]) }
-        catch { try? FileManager.default.removeItem(at: folder); throw error }
-        signedImportFolder = folder
+        let file = try SignedPDFStaging.stage(signed, originalName: signing.name)
+        signedImportFile = file
         pendingSignedImport = SignedPDFImport(file: file, patient: signing.patient, encounterID: signing.encounterID)
     }
 
@@ -4834,10 +4827,10 @@ struct ContentView: View {
 
     /// The temporary signed copy goes away once the import ended, succeeded or was abandoned.
     private func removeSignedImportIfDone(force: Bool = false) {
-        guard let folder = signedImportFolder,
+        guard let file = signedImportFile,
               force || (!isImportingDocuments && documentImportContext == nil && pendingSignedImport == nil) else { return }
-        try? FileManager.default.removeItem(at: folder)
-        signedImportFolder = nil
+        SignedPDFStaging.remove(file)
+        signedImportFile = nil
     }
 
     private func documentImportActions(for patient: PatientSummary, encounterID: String? = nil) -> some View {
@@ -6509,20 +6502,4 @@ private struct PatientCardActionStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator.opacity(0.7)))
             .contentShape(RoundedRectangle(cornerRadius: 8))
     }
-}
-
-/// A PDF from outside the record waiting to be signed for a patient.
-struct LoosePDFSigning: Identifiable {
-    let id = UUID()
-    let patient: PatientSummary
-    let encounterID: String?
-    let name: String
-    let data: Data
-}
-
-/// The signed copy of a loose PDF, imported once the signing sheet closes.
-struct SignedPDFImport {
-    let file: URL
-    let patient: PatientSummary
-    let encounterID: String?
 }
