@@ -75,19 +75,25 @@ geradores estão em `scripts/preparar-portal.mjs` e
 `npm run build:mac` gera `mac/build/OpenPEP Assinador.app`, um assinador de
 PDF avulso para macOS 15.2 ou posterior, sem terminal nem navegador. O binário
 é universal (arm64 e x86_64); os testes do app rodam só na arquitetura da
-máquina que compila. O app começa por uma área para soltar o PDF (também abre pelo Finder),
-lista certificados do VIDaaS Connect ou do Keychain, posiciona a assinatura com
-um clique e oferece salvar o PDF assinado onde o usuário escolher. Não faz
-receitas.
+máquina que compila. Não faz receitas.
 
-Na primeira assinatura, a opção “Usar como certificado padrão neste Mac” vem
-marcada; depois que a assinatura dá certo, o app guarda nas preferências do Mac
-(UserDefaults) a impressão digital SHA-256 do certificado, a origem (VIDaaS ou
-Keychain) e o nome do titular sem CPF, nunca a chave, a senha ou o PDF. Ao
-abrir um PDF, consulta só essa origem e seleciona o certificado padrão; se ele
-não aparecer, não seleciona outro e explica o que fazer. Os Ajustes (⌘,)
-mostram o padrão, permitem esquecê-lo e definem o tamanho padrão da
-assinatura. O app avisa quando o certificado escolhido vence em até 30 dias.
+O fluxo é: soltar o PDF na janela (ou abrir pelo Finder), clicar em Assinar,
+clicar na página onde a assinatura deve ficar (ou escolher “Assinar sem marca
+visual”) e confirmar. A confirmação é a autorização: só depois dela o macOS
+pede a senha do certificado do Keychain ou o VIDaaS Connect pede a aprovação.
+Em seguida o app oferece salvar o PDF assinado onde o usuário escolher.
+
+Na primeira vez, Assinar abre a lista dos certificados ICP-Brasil com chave
+neste Mac, numa lista só: os do Keychain e os do VIDaaS Connect, consultados
+separadamente, o Keychain primeiro, para que um token sem resposta não segure
+os certificados do Keychain. A opção “Usar
+como padrão” vem marcada; depois que a assinatura dá certo, o app guarda nas
+preferências do Mac (UserDefaults) a impressão digital SHA-256 do certificado,
+a origem e o nome do titular sem CPF, nunca a chave, a senha ou o PDF. Ao abrir
+um PDF, consulta só essa origem e seleciona o padrão; se ele não aparecer, não
+seleciona outro e explica o que fazer. Os Ajustes (⌘,) mostram o padrão,
+permitem esquecê-lo e definem o tamanho da assinatura (pequeno por padrão). O
+app avisa quando o certificado vence em até 30 dias.
 
 A preparação do PDF é a mesma de `local/prepare-pdf.mjs`, executada num WebKit
 oculto, sem página carregada e com armazenamento não persistente. A assinatura

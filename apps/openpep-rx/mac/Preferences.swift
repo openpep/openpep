@@ -61,7 +61,7 @@ struct DefaultCertificate: Codable, Equatable, Sendable {
     }
 }
 
-/// ⌘, : the default certificate and stamp size. Choosing another certificate happens in the main window.
+/// ⌘, : the default certificate and stamp size (the window itself has no size choice). Choosing another certificate happens in the main window.
 struct SettingsView: View {
     @ObservedObject var preferences = Preferences.shared
 
@@ -73,10 +73,10 @@ struct SettingsView: View {
                     LabeledContent("Origem", value: DefaultCertificate.label(saved.source))
                     Button("Esquecer certificado padrão", role: .destructive) { preferences.forget() }
                 } else {
-                    Text("Nenhum. Na próxima assinatura, marque “Usar como certificado padrão neste Mac”.")
+                    Text("Nenhum. Na próxima assinatura, o app pede o certificado e oferece guardá-lo como padrão.")
                         .foregroundStyle(.secondary)
                 }
-                Text("Para trocar, escolha outro certificado na janela principal e marque “Usar como certificado padrão neste Mac”. "
+                Text("Para trocar, clique em “trocar” ao lado do certificado, na janela principal. "
                      + "Fica guardado só neste Mac: o nome do titular, a origem e a impressão digital do certificado; nunca a chave ou a senha.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
