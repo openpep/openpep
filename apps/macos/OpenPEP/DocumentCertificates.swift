@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import Foundation
+import AppKit
 
 // LocalPDFSigner.swift and ICPBrasil.swift come from apps/openpep-rx (local/ and mac/), shared with the
 // OpenPEP Assinador; the ICP-Brasil roots and intermediates come from apps/openpep-rx/assets/icp-brasil.
@@ -52,5 +52,33 @@ struct DocumentCertificate: Identifiable, Sendable {
         let found = ((try? vidaas.get()) ?? []) + ((try? keychain.get()) ?? [])
         if found.isEmpty, case .failure(let error) = vidaas { throw error }
         return found
+    }
+}
+
+/// The visible signature of apps/openpep-rx (PDFPreparer.swift, PlacementView.swift and the bundle written by
+/// apps/openpep-rx/scripts/build-openpep-prepare.mjs), with OpenPEP's flat resources: the Inter fonts are the
+/// PDF renderer's own files, identical to those of the OpenPEP-Rx.
+enum DocumentStamp {
+    static let size: CGFloat = 160
+    static let files = ["assets/fonts/pdf/inter-400-latin.ttf": "inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf": "inter-500-latin.ttf",
+                        "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png": "icp-brasil/ICP-Brasil_Vertical_Positiva.png",
+                        "assets/openpep-mark.png": "openpep-mark.png"]
+
+    @MainActor static func preparer(bundle: Bundle = .main) throws -> PDFPreparer {
+        guard let resources = bundle.resourceURL,
+              FileManager.default.fileExists(atPath: resources.appendingPathComponent("assinatura-pdf.js").path) else {
+            throw LocalSignerError.message("A assinatura visível está ausente do aplicativo.")
+        }
+        return PDFPreparer(script: resources.appendingPathComponent("assinatura-pdf.js"),
+                           assets: files.mapValues { resources.appendingPathComponent($0) })
+    }
+
+    /// The ICP-Brasil mark only when the chain was checked; otherwise the OpenPEP mark.
+    static func logo(icp: Bool, bundle: Bundle = .main) -> NSImage? {
+        bundle.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent(icp ? "icp-brasil/ICP-Brasil_Vertical_Positiva.png" : "openpep-mark.png")) }
+    }
+
+    static func brand(_ source: LocalPDFSigner.Source) -> String {
+        (source == .vidaas ? "VIDaaS" : "Certificado A1") + " · OpenPEP"
     }
 }

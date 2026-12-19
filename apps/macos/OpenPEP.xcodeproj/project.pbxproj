@@ -11,6 +11,9 @@
 		0E9A11A13050000100000001 /* LocalPDFSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E9A11B13050000100000001 /* LocalPDFSigner.swift */; };
 		0E9A11A23050000100000001 /* ICPBrasil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E9A11B23050000100000001 /* ICPBrasil.swift */; };
 		0E9A11A33050000100000001 /* icp-brasil in Resources */ = {isa = PBXBuildFile; fileRef = 0E9A11B33050000100000001 /* icp-brasil */; };
+		0E9A11A43050000100000001 /* PDFPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E9A11B43050000100000001 /* PDFPreparer.swift */; };
+		0E9A11A53050000100000001 /* PlacementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E9A11B53050000100000001 /* PlacementView.swift */; };
+		0E9A11A63050000100000001 /* openpep-mark.png in Resources */ = {isa = PBXBuildFile; fileRef = 0E9A11B63050000100000001 /* openpep-mark.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,6 +32,9 @@
 		0E9A11B13050000100000001 /* LocalPDFSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalPDFSigner.swift; path = ../openpep-rx/local/LocalPDFSigner.swift; sourceTree = "<group>"; };
 		0E9A11B23050000100000001 /* ICPBrasil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ICPBrasil.swift; path = ../openpep-rx/mac/ICPBrasil.swift; sourceTree = "<group>"; };
 		0E9A11B33050000100000001 /* icp-brasil */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "icp-brasil"; path = "../openpep-rx/assets/icp-brasil"; sourceTree = "<group>"; };
+		0E9A11B43050000100000001 /* PDFPreparer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PDFPreparer.swift; path = ../openpep-rx/mac/PDFPreparer.swift; sourceTree = "<group>"; };
+		0E9A11B53050000100000001 /* PlacementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlacementView.swift; path = ../openpep-rx/mac/PlacementView.swift; sourceTree = "<group>"; };
+		0E9A11B63050000100000001 /* openpep-mark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "openpep-mark.png"; path = "../openpep-rx/assets/openpep-mark.png"; sourceTree = "<group>"; };
 		55BB75703044CE00009E0623 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -90,6 +96,9 @@
 				0E9A11B13050000100000001 /* LocalPDFSigner.swift */,
 				0E9A11B23050000100000001 /* ICPBrasil.swift */,
 				0E9A11B33050000100000001 /* icp-brasil */,
+				0E9A11B43050000100000001 /* PDFPreparer.swift */,
+				0E9A11B53050000100000001 /* PlacementView.swift */,
+				0E9A11B63050000100000001 /* openpep-mark.png */,
 			);
 			name = "OpenPEP-Rx";
 			sourceTree = "<group>";
@@ -196,6 +205,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0E9A11A33050000100000001 /* icp-brasil in Resources */,
+				0E9A11A63050000100000001 /* openpep-mark.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -215,6 +225,8 @@
 			files = (
 				0E9A11A13050000100000001 /* LocalPDFSigner.swift in Sources */,
 				0E9A11A23050000100000001 /* ICPBrasil.swift in Sources */,
+				0E9A11A43050000100000001 /* PDFPreparer.swift in Sources */,
+				0E9A11A53050000100000001 /* PlacementView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

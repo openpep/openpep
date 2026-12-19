@@ -28,3 +28,10 @@ AC Raiz and intermediate CA certificates from apps/openpep-rx/assets/icp-brasil.
 These come from ITI unchanged; origin, hashes and terms are in
 apps/openpep-rx/assets/icp-brasil/PROVENANCE.md. Their presence does not mean
 homologation or endorsement of OpenPEP by ITI.
+
+To place a visible signature, the macOS app also compiles
+apps/openpep-rx/mac/PDFPreparer.swift and PlacementView.swift and bundles
+apps/macos/OpenPEP/Resources/AssinaturaPDF/assinatura-pdf.js, generated from
+apps/openpep-rx/local/prepare-pdf.mjs by
+apps/openpep-rx/scripts/build-openpep-prepare.mjs; the licenses of the npm
+packages inside it are in assinatura-pdf-NOTICES.txt next to it.

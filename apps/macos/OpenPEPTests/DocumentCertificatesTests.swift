@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import PDFKit
 import Security
 import Testing
 @testable import OpenPEP
@@ -49,5 +50,55 @@ struct DocumentCertificatesTests {
     @Test func sharedSignerErrorsReadAsMessages() {
         #expect(LocalSignerError.invalidPDF.localizedDescription == CockpitError.invalidPDF.errorDescription)
         #expect(LocalSignerError.message("Texto sintético.").localizedDescription == "Texto sintético.")
+    }
+
+    /// A document made by the app gets a visible stamp from the bundled assinatura-pdf.js in the app's WebKit,
+    /// and is signed and verified with a synthetic certificate held only in memory.
+    @MainActor @Test func aClinicalDocumentGetsAVisibleStampAndASignature() async throws {
+        let text = "Texto sintético de documento.\n\nSem recomendação clínica."
+        let pdf = try ClinicalDocumentPDF.make(title: "Atestado sintético", patientName: "Paciente Sintético", professional: "", body: text, date: Date())
+        let preparer = try DocumentStamp.preparer()
+        // The stamp keeps local/appearance.mjs's 200 × 52 proportion, at the size the signing view places it.
+        let page = try #require(PDFDocument(data: pdf)?.page(at: 0)?.bounds(for: .cropBox))
+        let (width, height) = (DocumentStamp.size / page.width, DocumentStamp.size * 52 / 200 / page.height)
+        let appearance = PDFPreparer.Appearance(page: 1, x: 0.55, y: 0.75, width: width, height: height,
+            name: "Médico Sintético:52998224725", icp: true, brand: DocumentStamp.brand(.keychain))
+        let prepared = try await preparer.prepare(pdf, appearance: appearance)
+        let preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
+        let stamped = try #require(PDFDocument(data: prepared.pdf))
+        #expect(stamped.pageCount == PDFDocument(data: pdf)?.pageCount)
+        #expect(stamped.page(at: 0)?.annotations.contains { $0.fieldName != nil || $0.widgetFieldType == .signature } == true)
+
+        let identity = try Self.syntheticIdentity()
+        let signed = try LocalPDFSigner.sign(preparation, with: identity)
+        try LocalPDFSigner.verifyPDF(signed, certificate: identity.certificate)
+        let (start, end) = (prepared.range[1], prepared.range[2])
+        #expect(signed.count == prepared.pdf.count)
+        #expect(signed.prefix(start) == prepared.pdf.prefix(start) && signed.suffix(from: end) == prepared.pdf.suffix(from: end))
+        #expect(DocumentStamp.logo(icp: true) != nil && DocumentStamp.logo(icp: false) != nil)
+    }
+
+    private static func syntheticIdentity() throws -> LocalPDFSigner.Identity {
+        let root = FileManager.default.temporaryDirectory.appending(path: "openpep-stamp-test-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        for arguments in [["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "1", "-subj", "/CN=OpenPEP Synthetic Certificate"],
+                          ["pkcs12", "-export", "-inkey", "key.pem", "-in", "cert.pem", "-out", "synthetic.p12", "-passout", "pass:synthetic-test-only"]] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+            process.arguments = arguments
+            process.currentDirectoryURL = root
+            process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
+            try process.run(); process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+        }
+        var items: CFArray?
+        #expect(SecPKCS12Import(try Data(contentsOf: root.appending(path: "synthetic.p12")) as CFData,
+            [kSecImportExportPassphrase: "synthetic-test-only", kSecImportToMemoryOnly: true] as CFDictionary, &items) == errSecSuccess)
+        let imported = try #require((items as? [[String: Any]])?.first)
+        let identity = try #require(imported[kSecImportItemIdentity as String]) as! SecIdentity
+        var certificate: SecCertificate?
+        #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
+        return .init(reference: identity, certificate: SecCertificateCopyData(try #require(certificate)) as Data, name: "Synthetic")
     }
 }

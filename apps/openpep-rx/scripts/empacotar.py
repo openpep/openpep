@@ -27,7 +27,7 @@ assets/fonts/pdf/README.md assets/fonts/pdf/inter-400-latin.ttf assets/fonts/pdf
 assets/fonts/pdf/inter-600-latin.ttf assets/fonts/pdf/inter-700-latin.ttf
 fixtures/assinatura-local.pdf fixtures/documento.pdf
 scripts/demo.mjs scripts/preview.mjs scripts/empacotar.py scripts/gerar-amostras.mjs
-scripts/build-signer.mjs scripts/build-mac.mjs scripts/test-public.mjs scripts/preparar-documentos.mjs scripts/configurar-documentos.mjs scripts/preparar-portal.mjs scripts/gerar-chave-portal.mjs
+scripts/build-signer.mjs scripts/build-mac.mjs scripts/bundle-prepare.mjs scripts/test-public.mjs scripts/preparar-documentos.mjs scripts/configurar-documentos.mjs scripts/preparar-portal.mjs scripts/gerar-chave-portal.mjs
 integracao/openpep/clinical-web.patch integracao/openpep/README.md
 qa/receita-local-server.mjs qa/sncr-local-server.mjs
 local/LocalPDFSigner.swift local/VIDaaSSigner.swift local/appearance.mjs local/prepare-pdf.mjs local/native.mjs local/server.mjs

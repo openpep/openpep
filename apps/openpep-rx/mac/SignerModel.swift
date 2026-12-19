@@ -229,8 +229,3 @@ import UniformTypeIdentifiers
         return "Não foi possível concluir. Não houve nova tentativa automática."
     }
 }
-
-/// The CPF after the colon stays out of the stamp, as in local/appearance.mjs.
-func certificateName(_ name: String) -> String {
-    name.replacingOccurrences(of: #":\s*\d{11,14}\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-}
