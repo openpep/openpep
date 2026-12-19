@@ -50,8 +50,6 @@ struct PDFHost: NSViewRepresentable {
 struct ContentView: View {
     @StateObject private var model = SignerModel()
     @ObservedObject private var preferences = Preferences.shared
-    /// The default certificate is selected and shown in one line until the user asks to change it.
-    @State private var choosing = false
 
     @State private var dropping = false
 
@@ -60,7 +58,7 @@ struct ContentView: View {
             if model.fileName == nil { welcome } else { workspace }
         }
         .frame(minWidth: 860, minHeight: 600)
-        .onChange(of: preferences.certificate) { choosing = false }
+        .onChange(of: preferences.certificate) { model.defaultChanged() }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.openFile)) { note in
             if let url = note.object as? URL { model.open(url) }
         }
@@ -109,12 +107,16 @@ struct ContentView: View {
                 Button("Trocar PDF…") { model.chooseFile() }.disabled(model.busy)
                 hint("Também é possível arrastar outro PDF para a janela.")
             }
-            if model.selectedIsDefault && !choosing, let selected = model.selected {
+            if model.selectedIsDefault && !model.choosing, let selected = model.selected {
                 step("02 · CERTIFICADO", "Certificado padrão") {
                     Text(certificateName(selected.identity.name)).font(.callout.weight(.medium))
-                    hint(DefaultCertificate.label(DefaultCertificate.key(selected.source)) + " · altere ou esqueça em Ajustes (⌘,).")
+                    hint(DefaultCertificate.label(DefaultCertificate.key(selected.source)) + ". Para deixar de usá-lo como padrão, use Ajustes (⌘,).")
                     if let notice = selected.expiryNotice { Text(notice).font(.caption).foregroundStyle(.orange) }
-                    Button("Trocar certificado") { choosing = true }.disabled(model.busy || model.placing)
+                    HStack {
+                        Button("Consultar de novo") { model.listAgain() }
+                        Button("Trocar certificado") { model.choosing = true }
+                    }
+                    .disabled(model.busy || model.placing)
                 }
             } else {
                 step("02 · CERTIFICADO", "Escolha o certificado") {

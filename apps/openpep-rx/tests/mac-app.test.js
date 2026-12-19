@@ -151,7 +151,7 @@ test('swapping in the preview keeps the reader where they were', {skip}, async (
   assert.ok(Math.abs(ax - bx) < 0.5 && Math.abs(ay - by) < 0.5, `moved from ${bx},${by} to ${ax},${ay}`);
 });
 
-test('the default certificate is selected only when it is listed, and its preferences survive a relaunch', {skip}, async () => {
+test('the default certificate is selected only when it is listed, and its preferences round-trip through new instances', {skip}, async () => {
   const saved = {id: 'aaa', source: 'vidaas', name: 'MEDICA SINTETICA'};
   const cases = {suite: 'br.com.openpep.assinador.selfcheck',
     picks: [

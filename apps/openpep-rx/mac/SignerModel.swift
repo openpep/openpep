@@ -26,6 +26,8 @@ import UniformTypeIdentifiers
     @Published var size: Double { didSet { if size != oldValue { resetReview() } } }
     /// Saved as default only once a signature with it succeeds.
     @Published var rememberAsDefault: Bool
+    /// The default certificate is shown in one line until the user asks to change it, for this document.
+    @Published var choosing = false
     @Published var authorized = false
     static let initialStatus = "Abra um PDF para começar."
     @Published private(set) var status = SignerModel.initialStatus
@@ -74,6 +76,7 @@ import UniformTypeIdentifiers
         original = data; fileURL = url; fileName = url.lastPathComponent
         signed = nil
         size = preferences.size
+        choosing = false
         resetReview()
         pdfView.document = document
         status = selected == nil ? "Escolha o certificado." : "Posicione a assinatura no documento."
@@ -85,6 +88,13 @@ import UniformTypeIdentifiers
 
     func listVIDaaS() { list(.vidaas) }
     func listKeychain() { list(.keychain) }
+    func listAgain() { if let selected { list(selected.source) } }
+
+    /// After “Esquecer” in Ajustes, the next signature offers to save a default again.
+    func defaultChanged() {
+        choosing = false
+        if preferences.certificate == nil { rememberAsDefault = true }
+    }
 
     private func list(_ source: LocalPDFSigner.Source) {
         guard !busy, let anchors else { if anchors == nil { status = "Cadeias ICP-Brasil ausentes do aplicativo." }; return }
@@ -103,7 +113,9 @@ import UniformTypeIdentifiers
                 let listed = found.filter { source == .vidaas || $0.1 }.map { Choice(identity: $0.0, source: source, icp: $0.1) }
                 choices = choices.filter { $0.source != source } + listed
                 let saved = preferences.certificate.flatMap { $0.source == DefaultCertificate.key(source) ? $0 : nil }
-                selectedID = DefaultCertificate.pick(preferences.certificate, source: DefaultCertificate.key(source), listed: listed.map(\.id)) ?? ""
+                // A missing default clears the selection; an empty query of another source keeps the current one.
+                let picked = DefaultCertificate.pick(preferences.certificate, source: DefaultCertificate.key(source), listed: listed.map(\.id))
+                if saved != nil || picked != nil { selectedID = picked ?? "" }
                 if let saved, selected == nil {
                     status = source == .vidaas
                         ? "O certificado padrão (\(saved.name)) não apareceu no VIDaaS Connect. Abra e autentique o Connect; se ele já estiver aberto, reinicie os certificados no Connect e consulte de novo."
