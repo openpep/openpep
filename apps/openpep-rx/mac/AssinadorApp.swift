@@ -37,6 +37,7 @@ struct AssinadorApp: App {
         }
             .defaultSize(width: 1100, height: 760)
             .commands { CommandGroup(replacing: .newItem) {} }
+        Settings { SettingsView() }
     }
 }
 
@@ -48,6 +49,9 @@ struct PDFHost: NSViewRepresentable {
 
 struct ContentView: View {
     @StateObject private var model = SignerModel()
+    @ObservedObject private var preferences = Preferences.shared
+    /// The default certificate is selected and shown in one line until the user asks to change it.
+    @State private var choosing = false
 
     @State private var dropping = false
 
@@ -56,6 +60,7 @@ struct ContentView: View {
             if model.fileName == nil { welcome } else { workspace }
         }
         .frame(minWidth: 860, minHeight: 600)
+        .onChange(of: preferences.certificate) { choosing = false }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.openFile)) { note in
             if let url = note.object as? URL { model.open(url) }
         }
@@ -104,15 +109,31 @@ struct ContentView: View {
                 Button("Trocar PDF…") { model.chooseFile() }.disabled(model.busy)
                 hint("Também é possível arrastar outro PDF para a janela.")
             }
-            step("02 · CERTIFICADO", "Escolha o certificado") {
-                Button("Consultar VIDaaS Connect") { model.listVIDaaS() }.disabled(model.busy)
-                Button("Usar certificado do Keychain") { model.listKeychain() }.disabled(model.busy)
-                hint("Do Keychain, aparecem só certificados ICP-Brasil com chave guardada neste Mac. Ao assinar, o macOS pede sua permissão.")
-                Picker("Titular", selection: $model.selectedID) {
-                    Text("Nenhum certificado selecionado").tag("")
-                    ForEach(model.choices) { Text($0.label).tag($0.id) }
+            if model.selectedIsDefault && !choosing, let selected = model.selected {
+                step("02 · CERTIFICADO", "Certificado padrão") {
+                    Text(certificateName(selected.identity.name)).font(.callout.weight(.medium))
+                    hint(DefaultCertificate.label(DefaultCertificate.key(selected.source)) + " · altere ou esqueça em Ajustes (⌘,).")
+                    if let notice = selected.expiryNotice { Text(notice).font(.caption).foregroundStyle(.orange) }
+                    Button("Trocar certificado") { choosing = true }.disabled(model.busy || model.placing)
                 }
-                .disabled(model.choices.isEmpty || model.busy)
+            } else {
+                step("02 · CERTIFICADO", "Escolha o certificado") {
+                    Button("Consultar VIDaaS Connect") { model.listVIDaaS() }.disabled(model.busy)
+                    Button("Usar certificado do Keychain") { model.listKeychain() }.disabled(model.busy)
+                    hint("Do Keychain, aparecem só certificados ICP-Brasil com chave guardada neste Mac. Ao assinar, o macOS pede sua permissão.")
+                    Picker("Titular", selection: $model.selectedID) {
+                        Text("Nenhum certificado selecionado").tag("")
+                        ForEach(model.choices) { Text($0.label).tag($0.id) }
+                    }
+                    .disabled(model.choices.isEmpty || model.busy)
+                    if let selected = model.selected {
+                        if let notice = selected.expiryNotice { Text(notice).font(.caption).foregroundStyle(.orange) }
+                        if !model.selectedIsDefault {
+                            Toggle("Usar como certificado padrão neste Mac", isOn: $model.rememberAsDefault).disabled(model.busy)
+                            hint("Fica guardado depois da primeira assinatura: nas próximas, o app já abre com ele.")
+                        }
+                    }
+                }
             }
             step("03 · ASSINATURA", "Posicione e assine") {
                 Picker("Tamanho", selection: $model.size) {

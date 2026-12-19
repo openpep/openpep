@@ -4,8 +4,9 @@ import AppKit
 import PDFKit
 import UniformTypeIdentifiers
 
-/// One document, one certificate, one signature attempt. Nothing is stored: the signed PDF goes only
-/// where the user saves it, and a signature is never retried on its own.
+/// One document, one certificate, one signature attempt. The signed PDF goes only where the user saves
+/// it, and a signature is never retried on its own. The only thing kept is the default certificate's
+/// reference and the stamp size (Preferences), after a successful signature with the box checked.
 @MainActor final class SignerModel: ObservableObject {
     struct Choice: Identifiable {
         let identity: LocalPDFSigner.Identity
@@ -14,13 +15,17 @@ import UniformTypeIdentifiers
         var id: String { identity.id }
         var label: String { identity.name + (source == .keychain ? " (Keychain)" : "") }
         var brand: String { source == .vidaas ? "VIDaaS · OpenPEP Assinador" : "Certificado A1 · OpenPEP Assinador" }
+        var expiryNotice: String? { ICPBrasil.Certificate(identity.certificate).flatMap { DefaultCertificate.expiryNotice($0.notAfter) } }
+        var asDefault: DefaultCertificate { DefaultCertificate(id: id, source: DefaultCertificate.key(source), name: certificateName(identity.name)) }
     }
-    static let sizes: [(String, Double)] = [("Pequena", 140), ("Média", 180), ("Grande", 230)]
+    static let sizes = Preferences.sizes
 
     @Published private(set) var fileName: String?
     @Published private(set) var choices: [Choice] = []
-    @Published var selectedID = "" { didSet { if selectedID != oldValue { resetReview() } } }
-    @Published var size: Double = 140 { didSet { if size != oldValue { resetReview() } } }
+    @Published var selectedID = "" { didSet { if selectedID != oldValue { resetReview(); rememberAsDefault = preferences.certificate == nil } } }
+    @Published var size: Double { didSet { if size != oldValue { resetReview() } } }
+    /// Saved as default only once a signature with it succeeds.
+    @Published var rememberAsDefault: Bool
     @Published var authorized = false
     static let initialStatus = "Abra um PDF para começar."
     @Published private(set) var status = SignerModel.initialStatus
@@ -30,19 +35,24 @@ import UniformTypeIdentifiers
     @Published private(set) var signed: Data?
 
     let pdfView = PlacementView()
+    let preferences: Preferences
     private var original: Data?
     private var fileURL: URL?
     private let resources = Bundle.main.resourceURL!
     private lazy var preparer = PDFPreparer(resources: resources)
     private lazy var anchors = try? ICPBrasil.load(from: resources)
 
-    init() {
+    init(preferences: Preferences = .shared) {
+        self.preferences = preferences
+        size = preferences.size
+        rememberAsDefault = preferences.certificate == nil
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.backgroundColor = NSColor(red: 0.95, green: 0.96, blue: 0.97, alpha: 1)
     }
 
     var selected: Choice? { choices.first { $0.id == selectedID } }
+    var selectedIsDefault: Bool { selected != nil && selected?.id == preferences.certificate?.id }
     var canPlace: Bool { original != nil && selected != nil && !busy && signed == nil }
     var canSign: Bool { prepared != nil && authorized && selected != nil && !busy }
 
@@ -63,9 +73,12 @@ import UniformTypeIdentifiers
         }
         original = data; fileURL = url; fileName = url.lastPathComponent
         signed = nil
+        size = preferences.size
         resetReview()
         pdfView.document = document
         status = selected == nil ? "Escolha o certificado." : "Posicione a assinatura no documento."
+        // With a default, its source is queried here (not at launch, which would drop a PDF opened from the Finder).
+        if selected == nil, let saved = preferences.certificate { list(saved.source == "vidaas" ? .vidaas : .keychain) }
     }
 
     // MARK: Certificates
@@ -89,12 +102,18 @@ import UniformTypeIdentifiers
                 // From the keychain, only ICP-Brasil certificates are offered.
                 let listed = found.filter { source == .vidaas || $0.1 }.map { Choice(identity: $0.0, source: source, icp: $0.1) }
                 choices = choices.filter { $0.source != source } + listed
-                if let first = listed.first { selectedID = first.id }
-                if listed.isEmpty {
-                    status = source == .vidaas ? "Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect."
+                let saved = preferences.certificate.flatMap { $0.source == DefaultCertificate.key(source) ? $0 : nil }
+                selectedID = DefaultCertificate.pick(preferences.certificate, source: DefaultCertificate.key(source), listed: listed.map(\.id)) ?? ""
+                if let saved, selected == nil {
+                    status = source == .vidaas
+                        ? "O certificado padrão (\(saved.name)) não apareceu no VIDaaS Connect. Abra e autentique o Connect; se ele já estiver aberto, reinicie os certificados no Connect e consulte de novo."
+                        : "O certificado padrão (\(saved.name)) não está no Keychain deste Mac."
+                    if !listed.isEmpty { status += " Para assinar com outro, escolha na lista." }
+                } else if listed.isEmpty {
+                    status = source == .vidaas ? "Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect; se ele já estiver aberto, reinicie os certificados no Connect."
                         : "Nenhum certificado ICP-Brasil com chave no Keychain deste Mac."
                 } else {
-                    status = (listed.first!.icp ? "Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação. " : "")
+                    status = (selected?.icp == true ? "Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação. " : "")
                         + (original == nil ? "Abra um PDF." : "Posicione a assinatura no documento.")
                 }
             } catch { status = message(error) }
@@ -202,6 +221,7 @@ import UniformTypeIdentifiers
                 signed = result
                 pdfView.replaceKeepingPosition(PDFDocument(data: result))
                 status = "PDF assinado. Integridade e certificado signatário conferidos neste computador."
+                if rememberAsDefault, !selectedIsDefault { preferences.remember(selected.asDefault); rememberAsDefault = false }
                 save()
             } catch {
                 status = message(error) + " Para tentar de novo, posicione a assinatura outra vez."

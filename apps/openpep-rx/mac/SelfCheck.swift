@@ -10,7 +10,9 @@ import Security
 ///   --check-icp <cases.json>                            one line, true or false, per chain
 ///   --check-placement <cases.json>                      one JSON line per simulated click
 ///   --check-keep-position <in.pdf>                       scroll offsets before and after swapping the document
+///   --check-default <cases.json>                         default certificate choice, expiry notices, saved preferences
 /// Only synthetic files and the public embedded CAs are passed; no keychain, token or network is used.
+/// Preferences are read and written in a throwaway suite, never in the app's own.
 enum SelfCheck {
     static func run(_ arguments: [String]) -> Never {
         switch (arguments[1], arguments.count) {
@@ -86,6 +88,34 @@ enum SelfCheck {
                 guard let before, let after else { exit(1) }
                 print("\(before.x) \(before.y) \(after.x) \(after.y)")
             }
+            exit(0)
+        case ("--check-default", 3):
+            struct Pick: Decodable { let saved: DefaultCertificate?; let source: String; let listed: [String] }
+            struct Expiry: Decodable { let notAfter: Date; let now: Date }
+            struct Cases: Decodable { let picks: [Pick]; let expiry: [Expiry]; let suite: String }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let cases = try? decoder.decode(Cases.self, from: data),
+                  cases.suite.hasSuffix(".selfcheck") else { exit(1) }
+            let picks = cases.picks.map { DefaultCertificate.pick($0.saved, source: $0.source, listed: $0.listed) as Any? ?? NSNull() }
+            let expiry = cases.expiry.map { DefaultCertificate.expiryNotice($0.notAfter, now: $0.now) as Any? ?? NSNull() }
+            // Round trip: remember, read back in a new instance, change the size, forget, read back again.
+            let trip: [String: Bool] = MainActor.assumeIsolated {
+                guard let store = UserDefaults(suiteName: cases.suite) else { exit(1) }
+                store.removePersistentDomain(forName: cases.suite)
+                defer { store.removePersistentDomain(forName: cases.suite) }
+                let first = Preferences(store)
+                let empty = first.certificate == nil && first.size == 140
+                first.remember(DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA"))
+                first.size = 230
+                let second = Preferences(store)
+                let kept = second.certificate == DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA") && second.size == 230
+                second.forget()
+                let third = Preferences(store)
+                return ["startsEmpty": empty, "kept": kept, "forgotten": third.certificate == nil, "sizeKept": third.size == 230]
+            }
+            let out = try! JSONSerialization.data(withJSONObject: ["picks": picks, "expiry": expiry, "roundTrip": trip])
+            print(String(decoding: out, as: UTF8.self))
             exit(0)
         default:
             exit(64)

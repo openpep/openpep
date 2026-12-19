@@ -80,6 +80,15 @@ lista certificados do VIDaaS Connect ou do Keychain, posiciona a assinatura com
 um clique e oferece salvar o PDF assinado onde o usuário escolher. Não faz
 receitas.
 
+Na primeira assinatura, a opção “Usar como certificado padrão neste Mac” vem
+marcada; depois que a assinatura dá certo, o app guarda nas preferências do Mac
+(UserDefaults) a impressão digital SHA-256 do certificado, a origem (VIDaaS ou
+Keychain) e o nome do titular sem CPF, nunca a chave, a senha ou o PDF. Ao
+abrir um PDF, consulta só essa origem e seleciona o certificado padrão; se ele
+não aparecer, não seleciona outro e explica o que fazer. Os Ajustes (⌘,)
+mostram o padrão, permitem esquecê-lo e definem o tamanho padrão da
+assinatura. O app avisa quando o certificado escolhido vence em até 30 dias.
+
 A preparação do PDF é a mesma de `local/prepare-pdf.mjs`, executada num WebKit
 oculto, sem página carregada e com armazenamento não persistente. A assinatura
 usa `local/LocalPDFSigner.swift`, o mesmo núcleo do assinador do VIDaaS. A
@@ -88,7 +97,8 @@ conferência ICP-Brasil (`mac/ICPBrasil.swift`) percorre a cadeia como
 ACs de objetos metrológicos. Ao fim da compilação, `tests/mac-app.test.js`
 compara o app com o Node: bytes da preparação, decisão ICP-Brasil com cadeias
 sintéticas e com cada AC intermediária embutida, e a posição da assinatura
-após um clique. A compilação local usa assinatura ad hoc.
+após um clique. Também confere a escolha do certificado padrão, com as
+preferências gravadas num domínio descartável. A compilação local usa assinatura ad hoc.
 
 `npm run build:mac -- --notarize <perfil>` usa o perfil do `notarytool`
 guardado no Keychain e o único certificado "Developer ID Application" do
