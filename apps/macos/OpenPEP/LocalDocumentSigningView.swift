@@ -39,6 +39,8 @@ struct LocalDocumentSigningView: View {
     @State private var certificate: DocumentCertificate?
     @State private var picking = false
     @State private var afterPicking: PendingAction?
+    /// A certificate was chosen in the picker: its stamp and pending action run once the picker is gone.
+    @State private var changed = false
     @State private var signed: Data?
     @State private var confirming = false
     @State private var busy = false
@@ -91,11 +93,11 @@ struct LocalDocumentSigningView: View {
             } catch { self.error = error.localizedDescription }
         }
         .onDisappear { pdfView.stopPlacing(); pdfView.clearPlaced() }
-        .sheet(isPresented: $picking) {
+        .sheet(isPresented: $picking, onDismiss: afterPicker) {
             SigningCertificatePicker(onChoose: { chosen, asPreferred in
-                picking = false
                 use(chosen, asPreferred: asPreferred)
-            }, onCancel: { picking = false; afterPicking = nil })
+                picking = false
+            }, onCancel: { picking = false; afterPicking = nil; changed = false })
         }
         .confirmationDialog("Fechar sem guardar o PDF assinado?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
             Button("Descartar esta cópia", role: .destructive, action: onClose)
@@ -127,8 +129,14 @@ struct LocalDocumentSigningView: View {
         memory.use(SigningCertificateChoice(chosen), asPreferred: asPreferred)
         certificate = chosen
         error = nil
+        changed = true
+    }
+    /// Runs from the picker's dismissal: a dialog presented while a sheet closes can be lost.
+    private func afterPicker() {
         let action = afterPicking
         afterPicking = nil
+        guard changed, let chosen = certificate else { return }
+        changed = false
         Task { @MainActor in
             // The stamp carries the certificate's name and mark: prepared again in the same spot.
             if let placement {

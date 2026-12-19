@@ -13,13 +13,14 @@ struct SigningCertificateChoice: Codable, Equatable, Sendable {
 
     init(id: String, vidaas: Bool, name: String) { self.id = id; self.vidaas = vidaas; self.name = name }
     init(_ certificate: DocumentCertificate) {
-        self.init(id: certificate.id, vidaas: certificate.source == .vidaas, name: certificate.identity.name)
+        // ICP-Brasil names end with the CPF: only the name is kept.
+        self.init(id: certificate.id, vidaas: certificate.source == .vidaas, name: certificateName(certificate.identity.name))
     }
 }
 
-/// The certificate is asked at the first signature and kept until the app quits (the session), or kept in
-/// Ajustes as the preferred one. One that stops answering, such as an ended VIDaaS session or a removed or
-/// expired A1, is asked again.
+/// The certificate is asked at the first signature and kept for the session: until the app quits, or the screen
+/// locks or the Mac sleeps, as the app's authentication session. It can also be kept in Ajustes as the preferred
+/// one. One that stops answering, such as an ended VIDaaS session or a removed or expired A1, is asked again.
 @MainActor final class SigningCertificateMemory {
     static let shared = SigningCertificateMemory()
     static let preferredKey = "documentSigning.preferredCertificate"
@@ -42,6 +43,7 @@ struct SigningCertificateChoice: Codable, Equatable, Sendable {
         session = choice
         if asPreferred { preferred = choice }
     }
+    func endSession() { session = nil }
     /// The certificate did not answer: the session forgets it. A preferred one stays in Ajustes and is tried
     /// again next time, for instance once VIDaaS Connect is authenticated again.
     func didNotAnswer(_ choice: SigningCertificateChoice) {
@@ -89,7 +91,7 @@ struct SigningCertificatePicker: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(settingPreferred ? "Certificado preferido" : "Certificado para assinar").font(.title2)
             Text(settingPreferred ? "Usado sem perguntar a cada sessão; na hora de assinar ainda dá para trocar."
-                : "VIDaaS Connect ou certificado A1 do Keychain. A escolha vale até fechar o OpenPEP.")
+                : "VIDaaS Connect ou certificado A1 do Keychain. A escolha vale até fechar o OpenPEP ou bloquear a tela.")
                 .foregroundStyle(.secondary)
             if loading { ProgressView("Consultando os certificados…").controlSize(.small) }
             Picker("Certificado", selection: $selected) {

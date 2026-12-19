@@ -30,6 +30,14 @@ import Testing
         #expect(memory.current == keychain)
     }
 
+    @Test func lockingTheScreenEndsTheSessionChoiceButNotThePreferredOne() throws {
+        let memory = SigningCertificateMemory(defaults: try defaults())
+        memory.use(keychain, asPreferred: true)
+        memory.use(vidaas)
+        memory.endSession()
+        #expect(memory.session == nil && memory.current == keychain)
+    }
+
     @Test func onlyThePreferredCertificateOutlivesTheSessionAndOnlyItsIdentificationIsKept() throws {
         let store = try defaults()
         let first = SigningCertificateMemory(defaults: store)
@@ -40,6 +48,12 @@ import Testing
         let kept = try #require(store.data(forKey: SigningCertificateMemory.preferredKey))
         let fields = try #require(JSONSerialization.jsonObject(with: kept) as? [String: Any])
         #expect(Set(fields.keys) == ["id", "vidaas", "name"])
+        // ICP-Brasil names end with the CPF, which is not kept.
+        let synthetic = try DocumentCertificatesTests.syntheticIdentity()
+        let identity = LocalPDFSigner.Identity(reference: synthetic.reference, certificate: synthetic.certificate, name: "MEDICO SINTETICO:52998224725")
+        let chosen = SigningCertificateChoice(DocumentCertificate(identity: identity, source: .vidaas, icp: false))
+        #expect(chosen.name == "MEDICO SINTETICO")
+        #expect(!String(decoding: try JSONEncoder().encode(chosen), as: UTF8.self).contains("52998224725"))
         next.preferred = nil
         #expect(store.data(forKey: SigningCertificateMemory.preferredKey) == nil && SigningCertificateMemory(defaults: store).current == nil)
     }

@@ -578,6 +578,7 @@ struct ContentView: View {
             assistant.close(restoreFocus: false)
             assistant.resetAll()
             authenticationSession.clear()
+            SigningCertificateMemory.shared.endSession()
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(
             for: NSWorkspace.willSleepNotification
@@ -585,6 +586,7 @@ struct ContentView: View {
             assistant.close(restoreFocus: false)
             assistant.resetAll()
             authenticationSession.clear()
+            SigningCertificateMemory.shared.endSession()
         }
         // Locking the screen or starting the screen saver also ends the finalization session,
         // so a long working session does not outlive the clinician leaving the Mac.
@@ -594,6 +596,7 @@ struct ContentView: View {
             assistant.close(restoreFocus: false)
             assistant.resetAll()
             authenticationSession.clear()
+            SigningCertificateMemory.shared.endSession()
         }
         .onReceive(DistributedNotificationCenter.default().publisher(
             for: Notification.Name("com.apple.screensaver.didstart")
@@ -601,6 +604,7 @@ struct ContentView: View {
             assistant.close(restoreFocus: false)
             assistant.resetAll()
             authenticationSession.clear()
+            SigningCertificateMemory.shared.endSession()
         }
         .onReceive(NotificationCenter.default.publisher(
             for: NSApplication.willTerminateNotification
