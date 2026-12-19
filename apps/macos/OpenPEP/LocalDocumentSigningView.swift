@@ -65,8 +65,11 @@ struct LocalDocumentSigningView: View {
             stampPreparer = try? DocumentStamp.preparer()
             do {
                 anchors = try DocumentCertificate.anchors()
-                invisible = try await renderer.prepareSignature(document.data)
-                preparation = invisible
+                let prepared = try await renderer.prepareSignature(document.data)
+                invisible = prepared
+                preparation = prepared
+                // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.
+                show(prepared.pdf)
                 hint = "Sem posicionamento, a assinatura não aparece na página."
                 list(.vidaas)
             } catch { self.error = error.localizedDescription }
@@ -151,7 +154,7 @@ struct LocalDocumentSigningView: View {
     private func resetStamp() {
         if placing { pdfView.stopPlacing(); placing = false }
         pdfView.clearPlaced()
-        if stamped || preparation == nil { show(document.data) }
+        if stamped || preparation == nil { show(invisible?.pdf ?? document.data) }
         stamped = false
         preparation = invisible
         hint = invisible == nil ? nil : "Sem posicionamento, a assinatura não aparece na página."
