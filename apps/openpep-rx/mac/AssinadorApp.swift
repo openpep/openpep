@@ -49,6 +49,7 @@ struct PDFHost: NSViewRepresentable {
 
 struct ContentView: View {
     @StateObject private var model = SignerModel()
+    @ObservedObject private var preferences = Preferences.shared
     @State private var dropping = false
 
     var body: some View {
@@ -63,6 +64,7 @@ struct ContentView: View {
             guard let url = urls.first, url.pathExtension.lowercased() == "pdf" else { return false }
             model.open(url); return true
         } isTargeted: { dropping = $0 }
+        .onChange(of: preferences.certificate) { model.defaultChanged() }
         .sheet(isPresented: $model.picking) { CertificatePicker(model: model) }
         .alert("Assinar \(model.fileName ?? "o PDF")?", isPresented: $model.confirming) {
             Button("Assinar") { model.confirmAndSign() }.keyboardShortcut(.defaultAction)
@@ -143,7 +145,9 @@ struct ContentView: View {
             }
             Spacer(minLength: 12)
             if model.busy { ProgressView().controlSize(.small) }
-            if model.signed != nil {
+            if model.signed != nil, model.savedName == nil {
+                Button("Salvar PDF assinado…") { model.save() }.buttonStyle(.borderedProminent).controlSize(.large)
+            } else if model.signed != nil {
                 Button("Salvar de novo…") { model.save() }
                 Button("Assinar outro PDF…") { model.chooseFile() }.buttonStyle(.borderedProminent).controlSize(.large)
             } else {
@@ -187,7 +191,7 @@ struct CertificatePicker: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Atualizar lista") { model.choose(forSigning: true) }.disabled(model.loadingChoices)
+                Button("Atualizar lista") { model.reloadChoices() }.disabled(model.loadingChoices)
                 Spacer()
                 Button("Cancelar", role: .cancel) { model.cancelChoice() }.keyboardShortcut(.cancelAction)
                 Button("Continuar") { model.confirmChoice() }

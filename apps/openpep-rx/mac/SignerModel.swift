@@ -34,6 +34,7 @@ import UniformTypeIdentifiers
     @Published private(set) var busy = false
     @Published private(set) var placing = false
     @Published private(set) var signed: Data?
+    @Published private(set) var savedName: String?
     // Certificate sheet.
     @Published var picking = false
     @Published var pickerID: String?
@@ -76,18 +77,33 @@ import UniformTypeIdentifiers
 
     func open(_ url: URL) {
         guard !busy, !picking, !confirming else { return }
+        if signed != nil, savedName == nil, !discardUnsaved() { return }
         guard let data = try? Data(contentsOf: url), data.count <= 20 * 1024 * 1024 else { status = "Escolha um PDF de até 20 MB."; return }
         guard let document = PDFDocument(data: data), document.pageCount > 0, document.pageCount <= 50, !document.isEncrypted else {
             status = "PDF não aceito. Use um PDF sem senha, com até 50 páginas."; return
         }
         if placing { pdfView.stopPlacing(); placing = false }
         original = data; fileURL = url; fileName = url.lastPathComponent
-        signed = nil; prepared = nil; previewShown = false
+        signed = nil; savedName = nil; prepared = nil; previewShown = false
         pdfView.clearPlaced()
         pdfView.document = document
         status = ""
         // With a default, only its source is queried, here and not at launch (which would drop a PDF opened from the Finder).
-        if selected == nil, let saved = preferences.certificate { restore(saved) }
+        if selected == nil, let saved = preferences.certificate { Task { await restore(saved) } }
+    }
+
+    private func discardUnsaved() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "O PDF assinado ainda não foi salvo."
+        alert.informativeText = "Se abrir outro PDF agora, a assinatura feita será descartada."
+        alert.addButton(withTitle: "Salvar…")
+        alert.addButton(withTitle: "Descartar")
+        alert.addButton(withTitle: "Cancelar")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: save(); return savedName != nil
+        case .alertSecondButtonReturn: return true
+        default: return false
+        }
     }
 
     // MARK: Certificates
@@ -104,34 +120,52 @@ import UniformTypeIdentifiers
         choices = choices.filter { $0.source != source } + found.map { Choice(identity: $0, source: source) }
     }
 
-    private func restore(_ saved: DefaultCertificate) {
-        guard let anchors else { status = "Cadeias ICP-Brasil ausentes do aplicativo."; return }
+    /// Queries only the default's source and selects it. Returns false when it is missing.
+    @discardableResult private func restore(_ saved: DefaultCertificate) async -> Bool {
+        guard let anchors else { status = "Cadeias ICP-Brasil ausentes do aplicativo."; return false }
         let source: LocalPDFSigner.Source = saved.source == "vidaas" ? .vidaas : .keychain
         busy = true
-        Task {
-            defer { busy = false }
-            let found = (try? await Task.detached { try Self.icpCertificates(from: source, anchors: anchors) }.value) ?? []
-            merge(found, from: source)
-            if let id = DefaultCertificate.pick(saved, source: saved.source, listed: found.map(\.id)) {
-                selectedID = id
-            } else {
-                // Another holder is never selected in place of the default.
-                status = source == .vidaas
-                    ? "O certificado padrão não apareceu no VIDaaS Connect. Abra e autentique o Connect (se já estiver aberto, reinicie os certificados nele) e clique em Assinar."
-                    : "O certificado padrão não está no Keychain deste Mac. Clique em Assinar para escolher outro."
-            }
+        status = source == .vidaas ? "Procurando o certificado padrão no VIDaaS Connect…" : "Procurando o certificado padrão…"
+        defer { busy = false }
+        let found = (try? await Task.detached { try Self.icpCertificates(from: source, anchors: anchors) }.value) ?? []
+        merge(found, from: source)
+        if let id = DefaultCertificate.pick(saved, source: saved.source, listed: found.map(\.id)) {
+            selectedID = id
+            status = ""
+            return true
         }
+        // Another holder is never selected in place of the default.
+        status = source == .vidaas
+            ? "O certificado padrão não apareceu no VIDaaS Connect. Abra e autentique o Connect (se já estiver aberto, reinicie os certificados nele) e clique em Assinar."
+            : "O certificado padrão não está no Keychain deste Mac. Clique em Assinar para escolher outro."
+        return false
+    }
+
+    /// After “Esquecer” in Ajustes, the next Assinar asks for the certificate again.
+    func defaultChanged() {
+        guard preferences.certificate == nil else { return }
+        rememberAsDefault = true
+        if !busy, !placing, !confirming, !picking { selectedID = "" }
     }
 
     /// The certificate sheet: every ICP-Brasil certificate on this Mac, keychain first, then VIDaaS.
+    /// With a saved default that did not answer, nothing is preselected and “usar como padrão” starts unchecked,
+    /// so Return cannot replace the default by accident.
     func choose(forSigning: Bool = false) {
         guard !busy, !placing else { return }
-        guard let anchors else { status = "Cadeias ICP-Brasil ausentes do aplicativo."; return }
+        let defaultMissing = preferences.certificate != nil && selected == nil
         pickerOpenedForSigning = forSigning
-        rememberAsDefault = true
-        pickerNote = nil
+        rememberAsDefault = !defaultMissing
         pickerID = selectedID.isEmpty ? nil : selectedID
         picking = true
+        reloadChoices()
+    }
+
+    /// “Atualizar lista”: reloads without touching the choice or the checkbox.
+    func reloadChoices() {
+        guard let anchors else { pickerNote = "Cadeias ICP-Brasil ausentes do aplicativo."; return }
+        guard !loadingChoices else { return }
+        pickerNote = nil
         loadingChoices = true
         Task {
             defer { loadingChoices = false }
@@ -140,7 +174,8 @@ import UniformTypeIdentifiers
                 do { merge(try await Task.detached { try Self.icpCertificates(from: source, anchors: anchors) }.value, from: source) }
                 catch { problems.append(message(error)) }
                 if pickerID == nil || !choices.contains(where: { $0.id == pickerID }) {
-                    pickerID = choices.first { $0.id == preferences.certificate?.id }?.id ?? choices.first?.id
+                    // With a saved default, only the default is ever preselected; without one, the first.
+                    pickerID = preferences.certificate.map { saved in choices.first { $0.id == saved.id }?.id } ?? choices.first?.id
                 }
             }
             pickerNote = choices.isEmpty
@@ -164,7 +199,10 @@ import UniformTypeIdentifiers
     /// The Assinar button: the certificate sheet when there is none, otherwise straight to placing.
     func assinar() {
         guard canSign else { return }
-        if selected == nil { choose(forSigning: true) } else { startPlacing() }
+        if selected != nil { startPlacing(); return }
+        guard let saved = preferences.certificate else { choose(forSigning: true); return }
+        // The default may be back (Connect reopened): look for it again before asking.
+        Task { if await restore(saved) { startPlacing() } else { choose(forSigning: true) } }
     }
 
     private func startPlacing() {
@@ -279,6 +317,7 @@ import UniformTypeIdentifiers
         guard panel.runModal() == .OK, let url = panel.url else { status = "Assinado, ainda não salvo."; return }
         do {
             try signed.write(to: url, options: .atomic)
+            savedName = url.lastPathComponent
             status = "Assinado e salvo como \(url.lastPathComponent)."
         } catch { status = "Não foi possível salvar o PDF assinado." }
     }
