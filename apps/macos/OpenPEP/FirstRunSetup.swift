@@ -469,7 +469,7 @@ struct FirstRunSetupView: View {
 
     private func checkCertificates() {
         certificateIssue = nil
-        do { certificates = try LocalPDFSigner.identities().map(\.name) }
+        do { certificates = try DocumentCertificate.allIdentities().map(\.name) }
         catch { certificates = nil; certificateIssue = error.localizedDescription }
     }
 }
