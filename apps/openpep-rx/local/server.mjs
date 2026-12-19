@@ -354,6 +354,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const database = new LocalDatabase(directory); database.recoverInterrupted();
   process.on('exit', unlock);
   for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {database.close(); unlock(); process.exit(0);});
+  // Started by the Mac app: stdin is a pipe the app never writes to; when the app quits or crashes it closes, and the service stops with it.
+  if (process.env.OPENPEP_RX_EXIT_WITH_PARENT === '1') process.stdin.on('end', () => {database.close(); unlock(); process.exit(0);}).resume();
   if (process.env.OPENPEP_RX_SNCR_ENV || process.env.OPENPEP_RX_SNCR_ENABLED) database.setSetting('sncr', sncrConfig({environment:process.env.OPENPEP_RX_SNCR_ENV || 'prd', enabled:process.env.OPENPEP_RX_SNCR_ENABLED === 'true', confirmProduction:true, cnpj:process.env.SNCR_PLATFORM_CNPJ || ''}));
   const server = createLocalServer({database});
   server.listen(port, '127.0.0.1', () => {

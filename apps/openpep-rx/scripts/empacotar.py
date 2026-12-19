@@ -27,12 +27,13 @@ assets/fonts/pdf/README.md assets/fonts/pdf/inter-400-latin.ttf assets/fonts/pdf
 assets/fonts/pdf/inter-600-latin.ttf assets/fonts/pdf/inter-700-latin.ttf
 fixtures/assinatura-local.pdf fixtures/documento.pdf
 scripts/demo.mjs scripts/preview.mjs scripts/empacotar.py scripts/gerar-amostras.mjs
-scripts/build-signer.mjs scripts/build-mac.mjs scripts/test-public.mjs scripts/preparar-documentos.mjs scripts/configurar-documentos.mjs scripts/preparar-portal.mjs scripts/gerar-chave-portal.mjs
+scripts/build-signer.mjs scripts/build-mac.mjs scripts/build-mac-rx.mjs scripts/test-public.mjs scripts/preparar-documentos.mjs scripts/configurar-documentos.mjs scripts/preparar-portal.mjs scripts/gerar-chave-portal.mjs
 integracao/openpep/clinical-web.patch integracao/openpep/README.md
 qa/receita-local-server.mjs qa/sncr-local-server.mjs
 local/LocalPDFSigner.swift local/VIDaaSSigner.swift local/appearance.mjs local/prepare-pdf.mjs local/native.mjs local/server.mjs
 local/der.mjs local/pkcs12.mjs local/cades.mjs local/icp-brasil.mjs
 mac/Info.plist mac/prepare-entry.mjs mac/AssinadorApp.swift mac/ICPBrasil.swift mac/PDFPreparer.swift mac/PlacementView.swift mac/SelfCheck.swift mac/SignerModel.swift
+mac-rx/Info.plist mac-rx/RxApp.swift mac-rx/RxSelfCheck.swift mac-rx/RxService.swift
 hosted/relay.mjs hosted/exports.mjs hosted/worker.mjs hosted/schema.sql hosted/build-site.mjs hosted/db-schema.ts
 local/lots.mjs integracao/sncr-lote.mjs integracao/sncr-portal-keys.json tests/d1-fixture.mjs
 documentos/worker.mjs documentos/schema.sql documentos/db-schema.ts documentos/build-site.mjs documentos/index.html documentos/documentos.js documentos/documentos.css hosted/documents.mjs local/publications.mjs local/backup.mjs
@@ -41,7 +42,7 @@ local/web-bridge.mjs local/database.mjs local/runtime-lock.mjs local/schema.sql 
 
 # Explicit list: the publication contains only the local signing runtime,
 # synthetic prescription demo, and the SNCR adapter and its migrations.
-PUBLIC_TESTS = 'client-syntax documento domain ledger medicamentos origin openpep-module rce receita retencao sncr-numbers sncr-producao sncr-current-format sncr termo local-signature a1-signature icp-brasil mac-app local-prescription hosted-relay sncr-transfer documents-publication cep-contatos'.split()
+PUBLIC_TESTS = 'client-syntax documento domain ledger medicamentos origin openpep-module rce receita retencao sncr-numbers sncr-producao sncr-current-format sncr termo local-signature a1-signature icp-brasil mac-app mac-rx-app local-prescription hosted-relay sncr-transfer documents-publication cep-contatos'.split()
 GROUPS = {
     'references/anvisa-modelos': 'notificacao-de-receita-a-eletronica.pdf notificacao-de-receita-b-eletronica.pdf notificacao-de-receita-b2-eletronica.pdf notificacao-de-receita-retinoides-eletronica.pdf notificacao-de-receita-talidomida-eletronica.pdf receita-de-controle-especial-eletronica.pdf',
     'api': 'cep.mjs http-utils.mjs db.mjs documento.mjs entry-oidc.mjs entry-proof.mjs ledger.mjs origin.mjs receita-doc.mjs receita.mjs sncr-callback-edge.mjs sncr-numbers.mjs sncr-probe-edge.mjs sncr-probe.mjs sncr-return.mjs sncr.mjs store.mjs termo-doc.mjs',
