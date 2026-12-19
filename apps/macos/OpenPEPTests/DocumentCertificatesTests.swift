@@ -89,6 +89,14 @@ struct DocumentCertificatesTests {
         review.show([ConsultationDocumentPreview(section: .certificate, title: unsigned.title, data: signed,
             sourceText: text, fingerprint: unsigned.fingerprint, prepared: prepared0)])
         #expect(review.pages.count == 1 && review.pdf.page(at: 0)?.string?.contains(stampText) == true)
+        // Printing combines the signed pages; sending writes the signed bytes themselves.
+        let signedPreview = ConsultationDocumentPreview(section: .certificate, title: unsigned.title, data: signed,
+            sourceText: text, fingerprint: unsigned.fingerprint, prepared: prepared0)
+        let printed = try #require(ConsultationDocumentReviewView.combinedPDF([signedPreview]))
+        #expect(PDFDocument(data: printed)?.page(at: 0)?.string?.contains(stampText) == true)
+        // Reopened for the same content, the review starts from the signed document.
+        let reopened = ConsultationDocumentReviewView.reviewed([unsigned], signed: [unsigned.fingerprint: signedPreview])
+        #expect(reopened.map(\.data) == [signed])
     }
 
     private static func syntheticIdentity() throws -> LocalPDFSigner.Identity {
