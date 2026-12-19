@@ -25,6 +25,8 @@
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>OpenPEPAssinador</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>br.com.openpep.assinador</string>
 	<key>CFBundleInfoDictionaryVersion</key>
