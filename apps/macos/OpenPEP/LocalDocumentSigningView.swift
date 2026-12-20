@@ -119,7 +119,7 @@ struct LocalDocumentSigningView: View {
         placing = true; error = nil
         hint = "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
         pdfView.startPlacing(size: DocumentStamp.size, name: certificateName(choice.identity.name), brand: DocumentStamp.brand(choice.source),
-            logo: DocumentStamp.logo(icp: choice.icp), icp: choice.icp,
+            time: nil, logo: DocumentStamp.logo(icp: choice.icp), icp: choice.icp,
             onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
     }
     private func place(_ placement: PlacementView.Placement) {
