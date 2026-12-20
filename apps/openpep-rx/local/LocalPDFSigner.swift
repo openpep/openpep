@@ -107,12 +107,14 @@ enum LocalPDFSigner {
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], !chain.isEmpty else { return [certificate] }
         return chain.prefix(10).map { SecCertificateCopyData($0) as Data }
     }
-    static func sign(_ prepared: LocalPDFSignaturePreparation, with identity: Identity) throws -> Data {
+    /// `signingTime` adds the CMS signing-time attribute: this Mac's clock, declared by the signer, not a timestamp from a TSA.
+    static func sign(_ prepared: LocalPDFSignaturePreparation, with identity: Identity, signingTime: Bool = false) throws -> Data {
         var encoder: CMSEncoder?
         try check(CMSEncoderCreate(&encoder))
         guard let encoder else { throw LocalSignerError.invalidPDF }
         try check(CMSEncoderSetSignerAlgorithm(encoder, kCMSEncoderDigestAlgorithmSHA256))
         try check(CMSEncoderAddSigners(encoder, identity.reference))
+        if signingTime { try check(CMSEncoderAddSignedAttributes(encoder, .attrSigningTime)) }
         try check(CMSEncoderSetHasDetachedContent(encoder, true))
         try check(CMSEncoderSetCertificateChainMode(encoder, .chainWithRoot))
         let content = prepared.content

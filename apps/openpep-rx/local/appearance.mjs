@@ -21,7 +21,9 @@ export const ICP_MIN_STAMP_WIDTH = 200 * ICP_MIN_MARK / ICP_MAX_MARK_WIDTH;
 // Fractions refer to the visible, rotated crop box, as displayed by PDF.js.
 // Paint BEFORE reserving the cryptographic signature; never change signed bytes.
 export async function drawAppearance(doc, appearance) {
-  const {page: number,x,y,width,height,name,brand='VIDaaS · OpenPEP-Rx'} = appearance, icp = appearance.icp === true;
+  const {page: number,x,y,width,height,name,brand='VIDaaS · OpenPEP-Rx',time} = appearance, icp = appearance.icp === true;
+  // Optional line under the name with the signing date, already formatted by the caller (e.g. "em 16/12/2026 às 09:00 (UTC-3)").
+  if (time !== undefined && (typeof time !== 'string' || !/^[0-9A-Za-zÀ-ÿ :\/().,+-]{1,40}$/.test(time))) throw Error('Data da assinatura inválida.');
   if (!Number.isInteger(number) || number < 1 || number > doc.getPageCount() || ![x,y,width,height].every(Number.isFinite) ||
       x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 1.000001 || y + height > 1.000001 || !certificateName(name)) throw Error('Posição da assinatura inválida.');
   const page = doc.getPage(number - 1), media = page.getMediaBox(), crop = page.getCropBox();
@@ -51,14 +53,15 @@ export async function drawAppearance(doc, appearance) {
   const fits=(size,max)=>{const lines=wrap(size);return lines.length<=max && lines.every(line=>strong.widthOfTextAtSize(line,size*k)<=tw) ? {size,lines} : null;};
   const text=fits(8,2)||fits(6.8,2)||fits(6,3);
   if (!text) throw Error('Nome do certificado excede o espaço da assinatura.');
-  // Label, name and brand form one block, centred beside the mark (cap height ≈ 0.73 em).
+  // Label, name, the optional date and brand form one block, centred beside the mark (cap height ≈ 0.73 em).
   const small=5.8, lead=text.size*1.2, gap=3.6;
-  const blockHeight=small*.73+gap+text.size*.73+(text.lines.length-1)*lead+gap+small*.73;
+  const blockHeight=small*.73+gap+text.size*.73+(text.lines.length-1)*lead+gap+small*.73+(time ? gap+small*.73 : 0);
   let base=(H+blockHeight)/2-small*.73;
   page.drawText('Assinado digitalmente por',{x:tx,y:sy+base*k,size:small*k,font:regular,color:muted});
   base-=gap+text.size*.73;
   text.lines.forEach((line,i)=>page.drawText(line,{x:tx,y:sy+(base-i*lead)*k,size:text.size*k,font:strong,color:ink}));
   base-=(text.lines.length-1)*lead+gap+small*.73;
+  if (time) { page.drawText(time,{x:tx,y:sy+base*k,size:small*k,font:regular,color:muted}); base-=gap+small*.73; }
   page.drawText(brand,{x:tx,y:sy+base*k,size:small*k,font:regular,color:muted});
   page.pushOperators(popGraphicsState());
   return page;
