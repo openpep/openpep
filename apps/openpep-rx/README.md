@@ -87,7 +87,7 @@ configuração em `.env.example`.
 ## OpenPEP Assinador para Mac
 
 **Baixar:** [OpenPEP Assinador 0.1.0](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0)
-(ZIP notarizado pela Apple, com o SHA-256 e as instruções de instalação).
+(DMG notarizado pela Apple, com o SHA-256 e as instruções de instalação).
 Assina PDFs avulsos, não receitas, no macOS 15.2 ou posterior, sem terminal nem
 navegador. O binário é universal (arm64 e x86_64).
 
@@ -140,8 +140,10 @@ Keychain (ou `OPENPEP_MAC_SIGN_IDENTITY`). Assina com hardened runtime, roda os
 mesmos testes, envia à Apple e só aceita o status `Accepted`. Grampeia o
 comprovante, confere com `stapler validate`, `codesign --verify --strict` e
 `spctl`. Depois põe o app grampeado em `mac/build/OpenPEP-Assinador-<versão>.dmg`,
-com um atalho para Aplicativos, e assina, notariza, grampeia e confere o DMG do
-mesmo modo, inclusive o app montado a partir dele. A identidade e o perfil ficam
+com um atalho para Aplicativos e um fundo com seta e o bem-te-vi
+(`scripts/mac-dmg-background.swift`), dispostos pelo Finder; na primeira vez o
+macOS pede para o terminal controlar o Finder. Assina, notariza, grampeia e
+confere o DMG do mesmo modo, inclusive o app montado a partir dele. A identidade e o perfil ficam
 fora do repositório.
 
 `npm run release:mac` faz o mesmo com o perfil `openpep-notary` (ou

@@ -4,17 +4,18 @@
 // Node helper (tests/mac-app.test.js). Uses only synthetic files; never reads a real certificate.
 // Signs ad hoc by default. `--notarize <notarytool profile>` signs with the Keychain's only
 // "Developer ID Application" identity (or OPENPEP_MAC_SIGN_IDENTITY) and hardened runtime, notarizes,
-// staples, verifies with stapler, codesign and spctl, then puts the stapled app in a DMG that is signed,
-// notarized, stapled and checked the same way, and writes the DMG's SHA-256 and the release notes, ready
-// for `gh release create` (printed, never run here: publishing is a person's call).
+// staples, verifies with stapler, codesign and spctl, then puts the stapled app in a DMG (scripts/mac-dmg.mjs)
+// that is signed, notarized, stapled and checked the same way, and writes the DMG's SHA-256 and the release
+// notes, ready for `gh release create` (printed, never run here: publishing is a person's call).
 import {cp, mkdir, mkdtemp, readdir, rm} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
+import {makeDMG} from './mac-dmg.mjs';
 if (process.platform !== 'darwin') throw Error('O aplicativo para Mac requer macOS e Xcode Command Line Tools.');
 const flag = process.argv.indexOf('--notarize'), profile = flag < 0 ? null : process.argv[flag + 1];
 if (flag >= 0 && !profile) throw Error('Informe o perfil do notarytool: npm run build:mac -- --notarize <perfil>.');
@@ -120,14 +121,9 @@ execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, uploa
 try { notarize(upload, app); } finally { rmSync(upload, {force: true}); }
 execFileSync('codesign', ['--verify', '--strict', '--deep', '-vv', app], {stdio: 'inherit'});
 gatekeeper('exec', app);
-// The DMG opens as a window with the app and a link to Applications, to drag one onto the other.
-const stage = await mkdtemp(join(tmpdir(), 'openpep-mac-dmg-')), mount = await mkdtemp(join(tmpdir(), 'openpep-mac-mount-'));
-try {
-  execFileSync('ditto', [app, join(stage, 'OpenPEP Assinador.app')], {stdio: 'inherit'});
-  symlinkSync('/Applications', join(stage, 'Aplicativos'));
-  rmSync(dmg, {force: true});
-  execFileSync('hdiutil', ['create', '-volname', 'OpenPEP Assinador', '-srcfolder', stage, '-format', 'UDZO', '-fs', 'HFS+', dmg], {stdio: 'inherit'});
-} finally { await rm(stage, {recursive: true, force: true}); }
+// The DMG opens as a window with the app, a link to Applications and an arrow between them (scripts/mac-dmg.mjs).
+await makeDMG(app, dmg);
+const mount = await mkdtemp(join(tmpdir(), 'openpep-mac-mount-'));
 execFileSync('codesign', ['--force', '--sign', identity, '--timestamp', dmg], {stdio: 'inherit'});
 const submission = notarize(dmg);
 execFileSync('codesign', ['--verify', '--strict', '-vv', dmg], {stdio: 'inherit'});
