@@ -139,11 +139,13 @@ guardado no Keychain e o único certificado "Developer ID Application" do
 Keychain (ou `OPENPEP_MAC_SIGN_IDENTITY`). Assina com hardened runtime, roda os
 mesmos testes, envia à Apple e só aceita o status `Accepted`. Grampeia o
 comprovante, confere com `stapler validate`, `codesign --verify --strict` e
-`spctl`, e grava `mac/build/OpenPEP-Assinador-<versão>.zip`. A identidade e o
-perfil ficam fora do repositório.
+`spctl`. Depois põe o app grampeado em `mac/build/OpenPEP-Assinador-<versão>.dmg`,
+com um atalho para Aplicativos, e assina, notariza, grampeia e confere o DMG do
+mesmo modo, inclusive o app montado a partir dele. A identidade e o perfil ficam
+fora do repositório.
 
 `npm run release:mac` faz o mesmo com o perfil `openpep-notary` (ou
-`OPENPEP_NOTARY_PROFILE`) e grava ao lado do ZIP o `.sha256` e as notas da
+`OPENPEP_NOTARY_PROFILE`) e grava ao lado do DMG o `.sha256` e as notas da
 versão. O script só imprime o comando `gh release create`, com a tag
 `assinador-mac-v<versão>` no commit compilado; publicar o release é uma decisão
 de quem mantém o projeto, assim como atualizar o link acima e o do site para a
