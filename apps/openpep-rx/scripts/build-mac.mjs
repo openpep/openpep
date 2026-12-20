@@ -4,11 +4,12 @@
 // Node helper (tests/mac-app.test.js). Uses only synthetic files; never reads a real certificate.
 // Signs ad hoc by default. `--notarize <notarytool profile>` signs with the Keychain's only
 // "Developer ID Application" identity (or OPENPEP_MAC_SIGN_IDENTITY) and hardened runtime, notarizes,
-// staples, verifies with stapler, codesign and spctl, and writes the stapled app as a ZIP, its SHA-256
-// and the release notes, ready for `gh release create` (printed, never run here: publishing is a person's call).
+// staples, verifies with stapler, codesign and spctl, then puts the stapled app in a DMG that is signed,
+// notarized, stapled and checked the same way, and writes the DMG's SHA-256 and the release notes, ready
+// for `gh release create` (printed, never run here: publishing is a person's call).
 import {cp, mkdir, mkdtemp, readdir, rm} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -94,33 +95,57 @@ execFileSync(process.execPath, ['--test', join(root, 'tests/mac-app.test.js')], 
 if (!profile) { console.log(`Aplicativo pronto (assinatura ad hoc, não notarizado): ${app}`); process.exit(0); }
 
 const version = readFileSync(join(root, 'mac/Info.plist'), 'utf8').match(/CFBundleShortVersionString<\/key>\s*<string>([^<]+)/)[1];
-const upload = join(root, 'mac/build/notarize-upload.zip'), zip = join(root, `mac/build/OpenPEP-Assinador-${version}.zip`);
-const ditto = out => { rmSync(out, {force: true}); execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, out], {stdio: 'inherit'}); };
-ditto(upload);
+const name = `OpenPEP-Assinador-${version}.dmg`, tag = `assinador-mac-v${version}`, dmg = join(root, 'mac/build', name);
 // notarytool can exit 0 on a rejected submission, so the decision comes from the JSON status.
-const submit = spawnSync('xcrun', ['notarytool', 'submit', upload, '--keychain-profile', profile, '--wait', '--output-format', 'json'], {encoding: 'utf8'});
-rmSync(upload, {force: true});
-let result = {};
-try { result = JSON.parse(submit.stdout); } catch {}
-if (result.status !== 'Accepted') {
-  if (result.id) execFileSync('xcrun', ['notarytool', 'log', result.id, '--keychain-profile', profile], {stdio: 'inherit'});
-  throw Error(`Notarização não aceita (${result.status ?? 'sem resposta'}): ${submit.stderr || submit.stdout}`.trim());
+function notarize(file, staple = file) {
+  const submit = spawnSync('xcrun', ['notarytool', 'submit', file, '--keychain-profile', profile, '--wait', '--output-format', 'json'], {encoding: 'utf8'});
+  let result = {};
+  try { result = JSON.parse(submit.stdout); } catch {}
+  if (result.status !== 'Accepted') {
+    if (result.id) execFileSync('xcrun', ['notarytool', 'log', result.id, '--keychain-profile', profile], {stdio: 'inherit'});
+    throw Error(`Notarização não aceita (${result.status ?? 'sem resposta'}): ${submit.stderr || submit.stdout}`.trim());
+  }
+  execFileSync('xcrun', ['stapler', 'staple', staple], {stdio: 'inherit'});
+  execFileSync('xcrun', ['stapler', 'validate', staple], {stdio: 'inherit'});
+  return result.id;
 }
-execFileSync('xcrun', ['stapler', 'staple', app], {stdio: 'inherit'});
-execFileSync('xcrun', ['stapler', 'validate', app], {stdio: 'inherit'});
+function gatekeeper(type, file) {
+  const check = spawnSync('spctl', ['--assess', '-vv', '--type', type, ...(type === 'open' ? ['--context', 'context:primary-signature'] : []), file], {encoding: 'utf8'});
+  if (check.status !== 0 || !/source=Notarized Developer ID/.test(check.stderr)) throw Error(`O Gatekeeper não aceitou ${file}: ${check.stderr}`);
+}
+// The app is notarized and stapled first, so it still opens offline once copied out of the DMG.
+const upload = join(root, 'mac/build/notarize-upload.zip');
+rmSync(upload, {force: true});
+execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, upload], {stdio: 'inherit'});
+try { notarize(upload, app); } finally { rmSync(upload, {force: true}); }
 execFileSync('codesign', ['--verify', '--strict', '--deep', '-vv', app], {stdio: 'inherit'});
-const gatekeeper = spawnSync('spctl', ['--assess', '-vv', '--type', 'exec', app], {encoding: 'utf8'});
-if (gatekeeper.status !== 0 || !/source=Notarized Developer ID/.test(gatekeeper.stderr)) throw Error(`O Gatekeeper não aceitou o app: ${gatekeeper.stderr}`);
-ditto(zip);
-const name = `OpenPEP-Assinador-${version}.zip`, tag = `assinador-mac-v${version}`;
-const sha256 = createHash('sha256').update(readFileSync(zip)).digest('hex');
-writeFileSync(`${zip}.sha256`, `${sha256}  ${name}\n`);
+gatekeeper('exec', app);
+// The DMG opens as a window with the app and a link to Applications, to drag one onto the other.
+const stage = await mkdtemp(join(tmpdir(), 'openpep-mac-dmg-')), mount = await mkdtemp(join(tmpdir(), 'openpep-mac-mount-'));
+try {
+  execFileSync('ditto', [app, join(stage, 'OpenPEP Assinador.app')], {stdio: 'inherit'});
+  symlinkSync('/Applications', join(stage, 'Aplicativos'));
+  rmSync(dmg, {force: true});
+  execFileSync('hdiutil', ['create', '-volname', 'OpenPEP Assinador', '-srcfolder', stage, '-format', 'UDZO', '-fs', 'HFS+', dmg], {stdio: 'inherit'});
+} finally { await rm(stage, {recursive: true, force: true}); }
+execFileSync('codesign', ['--force', '--sign', identity, '--timestamp', dmg], {stdio: 'inherit'});
+const submission = notarize(dmg);
+execFileSync('codesign', ['--verify', '--strict', '-vv', dmg], {stdio: 'inherit'});
+gatekeeper('open', dmg);
+// What the person gets after mounting: the same stapled app, accepted by the Gatekeeper.
+execFileSync('hdiutil', ['attach', dmg, '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mount], {stdio: 'inherit'});
+try {
+  execFileSync('xcrun', ['stapler', 'validate', join(mount, 'OpenPEP Assinador.app')], {stdio: 'inherit'});
+  gatekeeper('exec', join(mount, 'OpenPEP Assinador.app'));
+} finally { execFileSync('hdiutil', ['detach', mount, '-quiet']); await rm(mount, {recursive: true, force: true}); }
+const sha256 = createHash('sha256').update(readFileSync(dmg)).digest('hex');
+writeFileSync(`${dmg}.sha256`, `${sha256}  ${name}\n`);
 const notes = join(root, 'mac/build/release-notes.md');
 writeFileSync(notes, `Assinador de PDF com certificado ICP-Brasil para macOS ${readFileSync(join(root, 'mac/Info.plist'), 'utf8')
   .match(/LSMinimumSystemVersion<\/key>\s*<string>([^<]+)/)[1]} ou posterior: o A1 importado no Acesso às Chaves ou o VIDaaS, pelo VIDaaS Connect.
 Solte o PDF na janela, clique em Assinar, clique onde a assinatura deve ficar e confirme. O PDF não sai do Mac; com o VIDaaS, só o resumo a assinar passa pelo VIDaaS Connect.
 
-**Instalar:** baixe \`${name}\`, abra o ZIP e arraste **OpenPEP Assinador** para Aplicativos. O app é assinado com Developer ID e notarizado pela Apple; na primeira abertura, o macOS só confirma que ele veio da internet.
+**Instalar:** baixe \`${name}\`, abra o arquivo e arraste **OpenPEP Assinador** para Aplicativos. O app é assinado com Developer ID e notarizado pela Apple; na primeira abertura, o macOS só confirma que ele veio da internet.
 
 **Conferir o download:** \`shasum -a 256 ${name}\` deve mostrar \`${sha256}\`.
 
@@ -132,7 +157,7 @@ Código-fonte, licença (AGPL-3.0-or-later) e avisos de terceiros: [\`apps/openp
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).trim();
 const dirty = execFileSync('git', ['status', '--porcelain', '--', '.', '../../assets/brand'], {cwd: root, encoding: 'utf8'}).trim();
 const pushed = spawnSync('git', ['branch', '-r', '--contains', commit], {cwd: root, encoding: 'utf8'}).stdout.trim();
-console.log(`Aplicativo notarizado (envio ${result.id}): ${zip}\nSHA-256: ${sha256}\nPara publicar, depois de conferir:\n  gh release create ${tag} --target ${commit} '${zip}' '${zip}.sha256' --title 'OpenPEP Assinador ${version} para Mac' --notes-file '${notes}'`);
+console.log(`DMG notarizado (envio ${submission}): ${dmg}\nSHA-256: ${sha256}\nPara publicar, depois de conferir:\n  gh release create ${tag} --target ${commit} '${dmg}' '${dmg}.sha256' --title 'OpenPEP Assinador ${version} para Mac' --notes-file '${notes}'`);
 const links = ['README.md', '../../website/rx/index.html'].filter(file => !readFileSync(join(root, file), 'utf8').includes(`/releases/download/${tag}/${name}`) && !readFileSync(join(root, file), 'utf8').includes(`/releases/tag/${tag}`));
 if (links.length) console.log(`Atenção: ${links.join(' e ')} ainda não apontam para ${tag}.`);
 if (dirty) console.log(`Atenção: há mudanças não commitadas em apps/openpep-rx; o release não corresponderia a ${commit.slice(0, 7)}.`);
