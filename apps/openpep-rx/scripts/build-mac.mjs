@@ -4,8 +4,10 @@
 // Node helper (tests/mac-app.test.js). Uses only synthetic files; never reads a real certificate.
 // Signs ad hoc by default. `--notarize <notarytool profile>` signs with the Keychain's only
 // "Developer ID Application" identity (or OPENPEP_MAC_SIGN_IDENTITY) and hardened runtime, notarizes,
-// staples, verifies with stapler, codesign and spctl, and writes the stapled app as a ZIP.
+// staples, verifies with stapler, codesign and spctl, and writes the stapled app as a ZIP, its SHA-256
+// and the release notes, ready for `gh release create` (printed, never run here: publishing is a person's call).
 import {cp, mkdir, mkdtemp, readdir, rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -55,6 +57,11 @@ try {
     slices.push(out);
   }
   execFileSync('xcrun', ['lipo', '-create', ...slices, '-output', join(contents, 'MacOS/OpenPEPAssinador')], {stdio: 'inherit'});
+  // The icon is drawn from the OpenPEP mark at build time (scripts/mac-icon.swift), so no binary icon is kept in git.
+  const iconTool = join(cache, 'mac-icon'), iconset = join(cache, 'AppIcon.iconset');
+  execFileSync('xcrun', ['swiftc', '-O', '-module-cache-path', cache, join(root, 'scripts/mac-icon.swift'), '-o', iconTool], {stdio: 'inherit'});
+  execFileSync(iconTool, [join(root, '../../assets/brand/openpep-logo.png'), iconset], {stdio: 'inherit'});
+  execFileSync('iconutil', ['-c', 'icns', iconset, '-o', join(resources, 'AppIcon.icns')], {stdio: 'inherit'});
 } finally { await rm(cache, {recursive: true, force: true}); }
 
 await cp(join(root, 'mac/Info.plist'), join(contents, 'Info.plist'));
@@ -105,4 +112,28 @@ execFileSync('codesign', ['--verify', '--strict', '--deep', '-vv', app], {stdio:
 const gatekeeper = spawnSync('spctl', ['--assess', '-vv', '--type', 'exec', app], {encoding: 'utf8'});
 if (gatekeeper.status !== 0 || !/source=Notarized Developer ID/.test(gatekeeper.stderr)) throw Error(`O Gatekeeper não aceitou o app: ${gatekeeper.stderr}`);
 ditto(zip);
-console.log(`Aplicativo notarizado (envio ${result.id}): ${zip}`);
+const name = `OpenPEP-Assinador-${version}.zip`, tag = `assinador-mac-v${version}`;
+const sha256 = createHash('sha256').update(readFileSync(zip)).digest('hex');
+writeFileSync(`${zip}.sha256`, `${sha256}  ${name}\n`);
+const notes = join(root, 'mac/build/release-notes.md');
+writeFileSync(notes, `Assinador de PDF com certificado ICP-Brasil para macOS ${readFileSync(join(root, 'mac/Info.plist'), 'utf8')
+  .match(/LSMinimumSystemVersion<\/key>\s*<string>([^<]+)/)[1]} ou posterior: o A1 importado no Acesso às Chaves ou o VIDaaS, pelo VIDaaS Connect.
+Solte o PDF na janela, clique em Assinar, clique onde a assinatura deve ficar e confirme. O PDF não sai do Mac; com o VIDaaS, só o resumo a assinar passa pelo VIDaaS Connect.
+
+**Instalar:** baixe \`${name}\`, abra o ZIP e arraste **OpenPEP Assinador** para Aplicativos. O app é assinado com Developer ID e notarizado pela Apple; na primeira abertura, o macOS só confirma que ele veio da internet.
+
+**Conferir o download:** \`shasum -a 256 ${name}\` deve mostrar \`${sha256}\`.
+
+Binário universal; testado em Apple Silicon, ainda não em Mac com Intel. Não atualiza sozinho: versões novas saem nesta página.
+
+Código-fonte, licença (AGPL-3.0-or-later) e avisos de terceiros: [\`apps/openpep-rx\`](https://github.com/openpep/openpep/tree/${tag}/apps/openpep-rx); os textos também vão dentro do app, em Contents/Resources/LICENSES.
+`);
+// The tag goes on the commit the app was built from, which must be clean and pushed, so the source link matches the binary.
+const commit = execFileSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).trim();
+const dirty = execFileSync('git', ['status', '--porcelain', '--', '.', '../../assets/brand'], {cwd: root, encoding: 'utf8'}).trim();
+const pushed = spawnSync('git', ['branch', '-r', '--contains', commit], {cwd: root, encoding: 'utf8'}).stdout.trim();
+console.log(`Aplicativo notarizado (envio ${result.id}): ${zip}\nSHA-256: ${sha256}\nPara publicar, depois de conferir:\n  gh release create ${tag} --target ${commit} '${zip}' '${zip}.sha256' --title 'OpenPEP Assinador ${version} para Mac' --notes-file '${notes}'`);
+const links = ['README.md', '../../website/rx/index.html'].filter(file => !readFileSync(join(root, file), 'utf8').includes(`/releases/download/${tag}/${name}`) && !readFileSync(join(root, file), 'utf8').includes(`/releases/tag/${tag}`));
+if (links.length) console.log(`Atenção: ${links.join(' e ')} ainda não apontam para ${tag}.`);
+if (dirty) console.log(`Atenção: há mudanças não commitadas em apps/openpep-rx; o release não corresponderia a ${commit.slice(0, 7)}.`);
+if (!pushed) console.log(`Atenção: ${commit.slice(0, 7)} ainda não está no GitHub; faça push antes de publicar.`);

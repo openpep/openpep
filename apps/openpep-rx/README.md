@@ -72,6 +72,9 @@ geradores estão em `scripts/preparar-portal.mjs` e
 
 ## Aplicativo para Mac
 
+**Baixar:** [OpenPEP Assinador 0.1.0 para Mac](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0)
+(ZIP notarizado pela Apple, com o SHA-256 e as instruções de instalação).
+
 `npm run build:mac` gera `mac/build/OpenPEP Assinador.app`, um assinador de
 PDF avulso para macOS 15.2 ou posterior, sem terminal nem navegador. O binário
 é universal (arm64 e x86_64); os testes do app rodam só na arquitetura da
@@ -115,7 +118,14 @@ Keychain (ou `OPENPEP_MAC_SIGN_IDENTITY`). Assina com hardened runtime, roda os
 mesmos testes, envia à Apple e só aceita o status `Accepted`. Grampeia o
 comprovante, confere com `stapler validate`, `codesign --verify --strict` e
 `spctl`, e grava `mac/build/OpenPEP-Assinador-<versão>.zip`. A identidade e o
-perfil ficam fora do repositório.
+perfil ficam fora do repositório. O ícone é desenhado no build a partir da
+marca do OpenPEP (`scripts/mac-icon.swift`).
+
+`npm run release:mac` faz o mesmo com o perfil `openpep-notary` (ou
+`OPENPEP_NOTARY_PROFILE`) e grava ao lado do ZIP o `.sha256` e as notas da
+versão. O script só imprime o comando `gh release create`; publicar o release
+`assinador-mac-v<versão>` é uma decisão de quem mantém o projeto, assim como
+atualizar o link acima e o do site para a versão nova.
 
 ## Verificar
 
