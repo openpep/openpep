@@ -5,7 +5,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Assinador section: signs any PDF, personal documents included, with no patient. Nothing is written to the
-/// record; the signed copy is saved only where the doctor chooses. The limits are those of the OpenPEP Assinador.
+/// record; the signed copy is saved only where the doctor chooses. It follows the OpenPEP Assinador: the whole area
+/// takes a dropped PDF, then the document fills it with one bar below. The limits are the Assinador's.
 struct PDFSignerView: View {
     private struct Chosen: Identifiable {
         let id = UUID()
@@ -13,47 +14,66 @@ struct PDFSignerView: View {
         let data: Data
     }
     @State private var chosen: Chosen?
-    @State private var saved: URL?
     @State private var error: String?
-    @State private var dropTargeted = false
+    @State private var dropping = false
+
+    private var memory = SigningCertificateMemory.shared
+
+    init() {}
+    #if DEBUG
+    /// Opens a synthetic PDF for hosting tests, as if it had been dropped, with their own certificate memory.
+    init(previewName: String, previewPDF: Data, memory: SigningCertificateMemory) {
+        _chosen = State(initialValue: Chosen(name: previewName, data: previewPDF))
+        self.memory = memory
+    }
+    #endif
 
     var body: some View {
-        if let chosen {
-            LocalDocumentSigningView(title: chosen.name, pdf: chosen.data,
-                subtitle: "VIDaaS Connect ou certificado A1 do Keychain · nada é gravado no prontuário",
-                retryTitle: "Baixar PDF assinado…",
-                onSigned: { signed in saved = try Self.download(signed, originalName: chosen.name) },
-                onClose: { self.chosen = nil })
-            .id(chosen.id)
-        } else {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Assinador").font(.largeTitle.weight(.semibold))
-                Text("Assine qualquer PDF, inclusive documentos pessoais, com VIDaaS Connect ou certificado A1 do Keychain. Nada é ligado a um paciente nem gravado no prontuário: no fim, o PDF assinado é baixado para a pasta que você escolher.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 12) {
-                    Image(systemName: "signature").font(.system(size: 40)).foregroundStyle(.secondary)
-                    Button("Escolher PDF…", action: choose).buttonStyle(.borderedProminent)
-                    Text("ou arraste um PDF para cá · até 20 MB e 50 páginas, sem senha").font(.callout).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, minHeight: 220)
-                .background(RoundedRectangle(cornerRadius: 12).strokeBorder(dropTargeted ? Color.accentColor : .secondary.opacity(0.35),
-                    style: StrokeStyle(lineWidth: 2, dash: [6])))
-                .dropDestination(for: URL.self) { urls, _ in
-                    guard let url = urls.first else { return false }
-                    open(url)
-                    return true
-                } isTargeted: { dropTargeted = $0 }
-                if let saved {
-                    HStack {
-                        Label("PDF assinado salvo: " + saved.lastPathComponent, systemImage: "checkmark.seal")
-                        Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
-                    }
-                }
-                if let error { Text(error).foregroundStyle(.red) }
-                Spacer()
+        Group {
+            if let chosen {
+                workspace(chosen).id(chosen.id)
+            } else {
+                welcome
             }
-            .padding(32).frame(maxWidth: 820, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func workspace(_ chosen: Chosen) -> LocalDocumentSigningView {
+        var view = LocalDocumentSigningView(title: chosen.name, pdf: chosen.data, layout: .workspace,
+            onSigned: { signed in _ = try Self.download(signed, originalName: chosen.name) },
+            onClose: { self.chosen = nil }, onAnother: choose)
+        view.memory = memory
+        return view
+    }
+
+    /// The whole area is the drop target; the steps appear once a PDF is open.
+    private var welcome: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "doc.badge.arrow.up").font(.system(size: 52, weight: .light)).foregroundStyle(.secondary)
+            Text("Arraste um PDF para cá").font(.title2.weight(.semibold))
+            Text("Para qualquer documento, inclusive pessoal. Nada é ligado a um paciente nem gravado no prontuário.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+            Button("Escolher arquivo…", action: choose).controlSize(.large).padding(.top, 4)
+            Text("Até 20 MB e 50 páginas, sem senha. PDFs já assinados não são aceitos.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380).padding(.top, 6)
+            if let error {
+                Text(error).font(.callout).foregroundStyle(.red).multilineTextAlignment(.center).frame(maxWidth: 420)
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(dropping ? Color.accentColor : Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .background(RoundedRectangle(cornerRadius: 18).fill(dropping ? Color.accentColor.opacity(0.08) : .clear))
+                .padding(24)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, url.pathExtension.lowercased() == "pdf" else { return false }
+            open(url)
+            return true
+        } isTargeted: { dropping = $0 }
     }
 
     private func choose() {
@@ -73,19 +93,23 @@ struct PDFSignerView: View {
             guard size <= LoosePDFSigning.maximumBytes else { throw LocalSignerError.message("Escolha um PDF de até 20 MB.") }
             let data = try Data(contentsOf: url)
             if let refusal = LoosePDFSigning.refusal(for: data) { throw LocalSignerError.message(refusal) }
-            error = nil; saved = nil
+            error = nil
             chosen = Chosen(name: url.lastPathComponent, data: data)
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            // A refused file replaces nothing: the open document, if any, stays.
+            if chosen == nil { self.error = error.localizedDescription }
+            else { NSAlert(error: error).runModal() }
+        }
     }
 
-    /// Asks where to save the signed copy, Downloads first. Cancelling keeps the copy in the signing view.
+    /// Asks where to save the signed copy, Downloads first. Cancelling keeps the copy on screen to save later.
     @MainActor static func download(_ signed: Data, originalName: String) throws -> URL {
         let panel = NSSavePanel()
-        panel.title = "Baixar PDF assinado"
+        panel.title = "Salvar PDF assinado"
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = SignedPDFStaging.signedName(for: originalName)
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        guard panel.runModal() == .OK, let url = panel.url else { throw LocalSignerError.message("O PDF assinado ainda não foi baixado.") }
+        guard panel.runModal() == .OK, let url = panel.url else { throw LocalSignerError.message("Salve quando quiser.") }
         try signed.write(to: url, options: .atomic)
         return url
     }

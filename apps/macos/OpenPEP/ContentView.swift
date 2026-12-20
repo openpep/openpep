@@ -371,6 +371,27 @@ struct ContentView: View {
         }
         _didAttemptVaultRestore = State(initialValue: true)
     }
+    /// The Assinador with a synthetic PDF already open, for hosting tests.
+    private var previewSigner: PDFSignerView?
+    init(previewVault: VaultSummary?, previewSigner: PDFSignerView) {
+        self.init(previewVault: previewVault, previewSelection: .signer)
+        self.previewSigner = previewSigner
+    }
+    /// Opens the window on one section; with no vault, as before a record is chosen.
+    init(previewVault: VaultSummary?, previewSelection: AppSelection) {
+        if let previewVault {
+            self.init(previewVault: previewVault, previewPatientID: nil)
+        } else {
+            self.init()
+            _googleMeetController = StateObject(wrappedValue: GoogleMeetIntegrationController(
+                service: GoogleMeetService(credentials: GoogleMeetCredentialAccess(
+                    read: { _ in nil }, save: { _, _ in }, delete: { _ in }
+                ))
+            ))
+            _didAttemptVaultRestore = State(initialValue: true)
+        }
+        _selection = State(initialValue: previewSelection)
+    }
     init(previewVault: VaultSummary, previewPatientID: String?, previewExpandedPatientID: String? = nil,
          previewAssistantOpen: Bool) {
         self.init(previewVault: previewVault, previewPatientID: previewPatientID,
@@ -1188,6 +1209,13 @@ struct ContentView: View {
         }
     }
 
+    private var signerView: PDFSignerView {
+        #if DEBUG
+        if let previewSigner { return previewSigner }
+        #endif
+        return PDFSignerView()
+    }
+
     @ViewBuilder
     private var detail: some View {
         // The Assinador needs no record: it never reads or writes one.
@@ -1225,7 +1253,8 @@ struct ContentView: View {
             )
             .id(summary?.manifest.vaultID)
         case .signer:
-            PDFSignerView()
+            // The Assinador's own bar sits at the bottom: kept above the window's footer, as the assistant panel is.
+            signerView.padding(.bottom, bottomBarHeight)
         case .settings:
             settingsView
         case let .settingsTopic(topic):

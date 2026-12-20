@@ -16,10 +16,16 @@ struct LocalDocumentSigningView: View {
     var retryTitle = "Tentar guardar PDF"
     let onSigned: (Data) async throws -> Void
     let onClose: () -> Void
+    /// A sheet over the record, or the Assinador's workspace: the document fills the area, as in the OpenPEP Assinador.
+    enum Layout { case sheet, workspace }
+    var layout = Layout.sheet
+    /// Workspace only: opens another PDF in place of this one.
+    var onAnother: (() -> Void)?
 
-    init(title: String, pdf: Data, subtitle: String? = nil, retryTitle: String? = nil,
-         onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void) {
+    init(title: String, pdf: Data, subtitle: String? = nil, retryTitle: String? = nil, layout: Layout = .sheet,
+         onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void, onAnother: (() -> Void)? = nil) {
         self.title = title; self.pdf = pdf; self.onSigned = onSigned; self.onClose = onClose
+        self.layout = layout; self.onAnother = onAnother
         if let subtitle { self.subtitle = subtitle }
         if let retryTitle { self.retryTitle = retryTitle }
     }
@@ -53,10 +59,75 @@ struct LocalDocumentSigningView: View {
     @State private var confirmsDiscard = false
     @State private var hint: String?
     @State private var error: String?
+    /// Workspace: the stamp (or no mark) is prepared and waits for the confirmation that authorizes the signature.
+    @State private var reviewing = false
+    /// Workspace: the signed copy was saved at least once.
+    @State private var saved = false
+    @State private var currentPage = 1
+    @State private var pageCount = 1
+    @State private var zoomPercent = 100
     private enum PendingAction { case place, sign }
-    private var memory: SigningCertificateMemory { .shared }
+    /// The session's and preferred certificate; tests pass an empty one.
+    var memory = SigningCertificateMemory.shared
 
     var body: some View {
+        Group {
+            switch layout {
+            case .sheet: sheet
+            case .workspace: workspace
+            }
+        }
+        .task {
+            pdfView.autoScales = true
+            pdfView.displayMode = .singlePageContinuous
+            pdfView.document = PDFDocument(data: pdf)
+            if layout == .workspace {
+                // The whole page first; the view may still have no size right after appearing.
+                var tries = 0
+                while !fitPage(), tries < 20 { tries += 1; try? await Task.sleep(for: .milliseconds(50)) }
+            }
+            stampPreparer = try? DocumentStamp.preparer()
+            do {
+                anchors = try DocumentCertificate.anchors()
+                let prepared = try await renderer.prepareSignature(pdf)
+                invisible = prepared
+                preparation = prepared
+                // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.
+                show(prepared.pdf)
+                // Fitted again: the area may have settled to its final size meanwhile.
+                if layout == .workspace { fitPage() }
+                hint = layout == .sheet ? "Sem posicionamento, a assinatura não aparece na página." : nil
+                await useRemembered()
+            } catch { self.error = error.localizedDescription }
+        }
+        .onDisappear { pdfView.stopPlacing(); pdfView.clearPlaced() }
+        .sheet(isPresented: $picking, onDismiss: afterPicker) {
+            SigningCertificatePicker(onChoose: { chosen, asPreferred in
+                use(chosen, asPreferred: asPreferred)
+                picking = false
+            }, onCancel: { picking = false; afterPicking = nil; changed = false })
+        }
+        .confirmationDialog(layout == .sheet ? "Fechar sem guardar o PDF assinado?" : "Abrir outro PDF sem salvar este?",
+                            isPresented: $confirmsDiscard, titleVisibility: .visible) {
+            Button("Descartar esta cópia", role: .destructive) { if layout == .sheet { onClose() } else { onAnother?() } }
+        } message: {
+            Text(layout == .sheet
+                ? "A guarda não foi concluída. Fechar descarta esta cópia da assinatura; você pode continuar e tentar guardar novamente."
+                : "O PDF assinado ainda não foi salvo. Abrir outro descarta esta cópia.")
+        }
+        .confirmationDialog("Assinar o PDF exibido com " + (certificate.map { certificateName($0.identity.name) } ?? "o certificado") + "?",
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button("Confirmar assinatura") { sign() }
+        } message: { Text("O VIDaaS ou o macOS podem solicitar autorização. A operação não será repetida automaticamente.") }
+        .alert("Assinar \(title)?", isPresented: $reviewing) {
+            Button("Assinar") { sign() }.keyboardShortcut(.defaultAction)
+            Button("Mudar posição") { startPlacing() }
+            Button("Cancelar", role: .cancel) { resetStamp() }
+        } message: { Text(reviewMessage) }
+    }
+
+    /// The sheet over the record: title, preview, certificate, placement and Assinar.
+    private var sheet: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("Assinar · " + title).font(.title2); Spacer(); Button("Fechar") { if signed == nil { onClose() } else { confirmsDiscard = true } }.disabled(busy) }
             Text(subtitle).foregroundStyle(.secondary)
@@ -82,37 +153,139 @@ struct LocalDocumentSigningView: View {
             if let error { Text(error).foregroundStyle(.red) }
         }.padding(24).frame(minWidth: 600, idealWidth: 800, minHeight: 700)
         .interactiveDismissDisabled(busy || signed != nil)
-        .task {
-            pdfView.autoScales = true
-            pdfView.displayMode = .singlePageContinuous
-            pdfView.document = PDFDocument(data: pdf)
-            stampPreparer = try? DocumentStamp.preparer()
-            do {
-                anchors = try DocumentCertificate.anchors()
-                let prepared = try await renderer.prepareSignature(pdf)
-                invisible = prepared
-                preparation = prepared
-                // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.
-                show(prepared.pdf)
-                hint = "Sem posicionamento, a assinatura não aparece na página."
-                await useRemembered()
-            } catch { self.error = error.localizedDescription }
-        }
-        .onDisappear { pdfView.stopPlacing(); pdfView.clearPlaced() }
-        .sheet(isPresented: $picking, onDismiss: afterPicker) {
-            SigningCertificatePicker(onChoose: { chosen, asPreferred in
-                use(chosen, asPreferred: asPreferred)
-                picking = false
-            }, onCancel: { picking = false; afterPicking = nil; changed = false })
-        }
-        .confirmationDialog("Fechar sem guardar o PDF assinado?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
-            Button("Descartar esta cópia", role: .destructive, action: onClose)
-        } message: { Text("A guarda não foi concluída. Fechar descarta esta cópia da assinatura; você pode continuar e tentar guardar novamente.") }
-        .confirmationDialog("Assinar o PDF exibido com " + (certificate.map { certificateName($0.identity.name) } ?? "o certificado") + "?",
-                            isPresented: $confirming, titleVisibility: .visible) {
-            Button("Confirmar assinatura") { sign() }
-        } message: { Text("O VIDaaS ou o macOS podem solicitar autorização. A operação não será repetida automaticamente.") }
     }
+
+    /// The Assinador: the document fills the area, one bar below with the certificate (discreet) and Assinar.
+    /// Assinar asks where the stamp goes; the confirmation shows it and offers to move it, as in the OpenPEP Assinador.
+    private var workspace: some View {
+        VStack(spacing: 0) {
+            // Above the document, not over it: while placing, every click inside the PDF places the stamp.
+            if placing {
+                HStack(spacing: 14) {
+                    Label("Clique onde a assinatura deve ficar", systemImage: "cursorarrow.click")
+                    Button("Assinar sem marca visual") { withoutMark() }.buttonStyle(.link)
+                    Button("Cancelar") { pdfView.stopPlacing(); placing = false; hint = nil }.keyboardShortcut(.cancelAction)
+                }
+                .font(.callout).frame(maxWidth: .infinity).padding(.vertical, 9)
+                .background(Color.accentColor.opacity(0.1))
+                Divider()
+            }
+            PDFHost(view: pdfView).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Button { pick(then: nil) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.seal")
+                            Text(certificate.map { SigningCertificateChoice($0).label } ?? "Nenhum certificado escolhido")
+                                .lineLimit(1).truncationMode(.middle)
+                            Text(certificate == nil ? "· escolher" : "· trocar").foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                    .disabled(busy || placing || signed != nil)
+                    .help("Escolher outro certificado")
+                    if let hint { Text(hint).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    if let error { Text(error).font(.caption).foregroundStyle(.red).lineLimit(3) }
+                }
+                // In a narrow window the certificate line truncates first, then zoom and pages step aside.
+                .frame(minWidth: 140, alignment: .leading).layoutPriority(-1)
+                Spacer(minLength: 8)
+                ViewThatFits(in: .horizontal) {
+                    viewingControls(zoom: true)
+                    viewingControls(zoom: false)
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                Spacer(minLength: 8)
+                if busy { ProgressView().controlSize(.small) }
+                if signed != nil, !saved {
+                    Button("Salvar PDF assinado…") { save() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(busy)
+                } else if signed != nil {
+                    Button("Salvar de novo…") { save() }.disabled(busy)
+                    Button("Assinar outro PDF…") { onAnother?() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(busy)
+                } else {
+                    Button { assinar() } label: { Text("Assinar").frame(minWidth: 110) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(busy || placing || invisible == nil || stampPreparer == nil)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem {
+                Button("Abrir outro PDF…") { if signed != nil && !saved { confirmsDiscard = true } else { onAnother?() } }
+                    .disabled(busy || placing)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: pdfView)) { _ in updatePosition() }
+        .onReceive(NotificationCenter.default.publisher(for: .PDFViewDocumentChanged, object: pdfView)) { _ in updatePosition() }
+        .onReceive(NotificationCenter.default.publisher(for: .PDFViewScaleChanged, object: pdfView)) { _ in updatePosition() }
+    }
+
+    /// Pages and zoom, in the middle of the bottom bar.
+    private func viewingControls(zoom showsZoom: Bool) -> some View {
+        HStack(spacing: 4) {
+            Button { pdfView.goToPreviousPage(nil) } label: { Image(systemName: "chevron.up").accessibilityLabel("Página anterior") }
+                .help("Página anterior").disabled(currentPage <= 1)
+            Text("\(currentPage) de \(pageCount)").monospacedDigit().frame(minWidth: 52)
+            Button { pdfView.goToNextPage(nil) } label: { Image(systemName: "chevron.down").accessibilityLabel("Próxima página") }
+                .help("Próxima página").disabled(currentPage >= pageCount)
+            if showsZoom {
+                Divider().frame(height: 16).padding(.horizontal, 6)
+                Button { zoom(up: false) } label: { Image(systemName: "minus.magnifyingglass").accessibilityLabel("Reduzir") }
+                    .help("Reduzir")
+                Text("\(zoomPercent)%").monospacedDigit().frame(minWidth: 44)
+                Button { zoom(up: true) } label: { Image(systemName: "plus.magnifyingglass").accessibilityLabel("Ampliar") }
+                    .help("Ampliar")
+                Button { fitPage() } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").accessibilityLabel("Página inteira")
+                }.help("Página inteira")
+            }
+        }
+        .buttonStyle(.borderless).font(.callout).foregroundStyle(.secondary).fixedSize()
+    }
+    /// The whole current page in view, with a small margin, as the OpenPEP Assinador opens it.
+    @discardableResult private func fitPage() -> Bool {
+        guard let page = pdfView.currentPage ?? pdfView.document?.page(at: 0) else { return false }
+        let box = page.bounds(for: pdfView.displayBox)
+        let (w, h) = page.rotation % 180 != 0 ? (box.height, box.width) : (box.width, box.height)
+        let size = pdfView.bounds.size
+        guard w > 0, h > 0, size.width > 60, size.height > 60 else { return false }
+        pdfView.autoScales = false
+        pdfView.scaleFactor = min((size.width - 28) / w, (size.height - 28) / h)
+        pdfView.layoutDocumentView()
+        pdfView.go(to: PDFDestination(page: page, at: NSPoint(x: 0, y: box.maxY)))
+        return true
+    }
+    private func zoom(up: Bool) {
+        let steps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4]
+        let current = pdfView.scaleFactor
+        guard let next = up ? steps.first(where: { $0 > current * 1.01 }) : steps.last(where: { $0 < current * 0.99 }) else { return }
+        pdfView.autoScales = false
+        pdfView.scaleFactor = next
+    }
+    private func updatePosition() {
+        guard let document = pdfView.document else { return }
+        pageCount = max(document.pageCount, 1)
+        if let page = pdfView.currentPage { currentPage = document.index(for: page) + 1 }
+        zoomPercent = Int((pdfView.scaleFactor * 100).rounded())
+    }
+    private var reviewMessage: String {
+        let name = certificate.map { certificateName($0.identity.name) } ?? "o certificado escolhido"
+        return "Como \(name), " + (stamped ? "com a marca na página \(placement.map { "\($0.page)" } ?? "escolhida")." : "sem marca visual.")
+            + " O VIDaaS ou o macOS podem pedir autorização. A assinatura não pode ser desfeita."
+    }
+    /// Workspace: Assinar first asks where the stamp goes, after the certificate when there is none yet.
+    private func assinar() {
+        if certificate == nil { pick(then: .place) } else { startPlacing() }
+    }
+    private func withoutMark() {
+        resetStamp()
+        reviewing = true
+    }
+
     private func show(_ data: Data) { pdfView.replaceKeepingPosition(PDFDocument(data: data)) }
 
     // MARK: Certificate
@@ -152,7 +325,7 @@ struct LocalDocumentSigningView: View {
             }
             switch action {
             case .place: startPlacing()
-            case .sign: confirming = true
+            case .sign: if layout == .workspace { reviewing = true } else { confirming = true }
             case nil: break
             }
         }
@@ -167,7 +340,8 @@ struct LocalDocumentSigningView: View {
         guard let certificate else { return }
         resetStamp()
         placing = true; error = nil
-        hint = "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
+        // The workspace says it in the banner above the document.
+        hint = layout == .workspace ? nil : "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
         pdfView.startPlacing(size: DocumentStamp.size, name: certificateName(certificate.identity.name), brand: DocumentStamp.brand(certificate.source),
             logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
             onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
@@ -175,7 +349,10 @@ struct LocalDocumentSigningView: View {
     private func place(_ placement: PlacementView.Placement) {
         placing = false
         self.placement = placement
-        Task { @MainActor in _ = await prepareStamp(at: placement) }
+        Task { @MainActor in
+            // The Assinador asks for the confirmation as soon as the stamp is shown.
+            if await prepareStamp(at: placement), layout == .workspace { reviewing = true }
+        }
     }
     /// Prepares the stamp of the current certificate at this placement and shows the bytes that will be signed.
     private func prepareStamp(at placement: PlacementView.Placement) async -> Bool {
@@ -213,7 +390,7 @@ struct LocalDocumentSigningView: View {
         stamped = false
         placement = nil
         preparation = invisible
-        hint = invisible == nil ? nil : "Sem posicionamento, a assinatura não aparece na página."
+        hint = invisible == nil || layout == .workspace ? nil : "Sem posicionamento, a assinatura não aparece na página."
     }
 
     // MARK: Signing
@@ -254,6 +431,12 @@ struct LocalDocumentSigningView: View {
         busy = true; error = nil
         Task { @MainActor in
             defer { busy = false }
+            if layout == .workspace {
+                // The Assinador keeps the signed document on screen, to save it again or sign another.
+                do { try await onSigned(signed); saved = true; hint = "Assinado e salvo." }
+                catch { hint = "Assinado, ainda não salvo. " + error.localizedDescription }
+                return
+            }
             do { try await onSigned(signed); onClose() }
             catch { self.error = "O PDF assinado permanece nesta janela. Tente guardar novamente. " + error.localizedDescription }
         }
