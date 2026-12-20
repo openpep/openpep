@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {X509Certificate} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -31,6 +31,8 @@ test('the app prepares exactly the bytes the Node helper prepares', {skip}, asyn
     ['bem-te-vi', await samplePDF(), {appearance: stamp(595, 842, {icp: false, brand: 'VIDaaS · OpenPEP Assinador'})}],
     ['rotated page', await samplePDF({rotate: 90}), {appearance: stamp(842, 595, {icp: true, brand: 'Certificado A1 · OpenPEP Assinador'})}],
     ['without mark', await samplePDF(), {}],
+    ['with date', await samplePDF(), {signingTime: true, appearance: stamp(595, 842, {icp: true, brand: 'Certificado A1 · OpenPEP Assinador', time: 'em 16/12/2026 às 09:00 (UTC-3)'})}],
+    ['date without mark', await samplePDF(), {signingTime: true}],
   ];
   for (const [label, pdf, extra] of cases) {
     const options = {format: 'pkcs7', date: '2026-12-16T12:00:00.000Z', ...extra};
@@ -149,4 +151,76 @@ test('swapping in the preview keeps the reader where they were', {skip}, async (
   const [bx, by, ax, ay] = run.stdout.trim().split(' ').map(Number);
   assert.ok(by > 100, `the check must start away from the top (offset ${by})`);
   assert.ok(Math.abs(ax - bx) < 0.5 && Math.abs(ay - by) < 0.5, `moved from ${bx},${by} to ${ax},${ay}`);
+});
+
+test('the default certificate is selected only when it is listed, and its preferences round-trip through new instances', {skip}, async () => {
+  const saved = {id: 'aaa', source: 'vidaas', name: 'MEDICA SINTETICA'};
+  const cases = {suite: 'br.com.openpep.assinador.selfcheck',
+    picks: [
+      {saved, source: 'vidaas', listed: ['bbb', 'aaa']},   // default listed: chosen even if not first
+      {saved, source: 'vidaas', listed: ['bbb']},          // default missing: nothing, never another holder
+      {saved, source: 'vidaas', listed: []},
+      {saved, source: 'keychain', listed: ['ccc', 'ddd']}, // another source queried on purpose: its first
+      {saved: null, source: 'keychain', listed: ['ccc']},  // no default yet: the first, as before
+      {saved: null, source: 'vidaas', listed: []},
+    ],
+    expiry: [
+      {notAfter: '2027-06-01T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+      {notAfter: '2027-01-08T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+      {notAfter: '2026-12-20T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+      {notAfter: '2026-12-01T15:00:00Z', now: '2026-12-19T15:00:00Z'},
+    ],
+    stamps: [
+      {date: '2026-12-16T12:00:00Z', zone: 'America/Sao_Paulo'},
+      {date: '2026-12-16T12:00:00Z', zone: 'America/Manaus'},
+      {date: '2026-12-16T12:00:00Z', zone: 'UTC'},
+      {date: '2026-12-16T12:00:00Z', zone: 'Asia/Kolkata'},
+    ]};
+  writeFileSync(join(dir, 'default.json'), JSON.stringify(cases));
+  const run = spawnSync(app, ['--check-default', join(dir, 'default.json')], {encoding: 'utf8', timeout: 60_000});
+  // The throwaway suite is emptied by the app; cfprefsd still leaves its empty file behind.
+  rmSync(join(homedir(), 'Library/Preferences', cases.suite + '.plist'), {force: true});
+  assert.equal(run.status, 0, run.stderr);
+  const got = JSON.parse(run.stdout);
+  assert.deepEqual(got.picks, ['aaa', null, null, 'ccc', 'ccc', null]);
+  assert.equal(got.expiry[0], null);
+  assert.equal(got.expiry[1], 'Este certificado vence em 20 dias, em 08/01/2027.');
+  assert.equal(got.expiry[2], 'Este certificado vence em 1 dia, em 20/12/2026.');
+  assert.match(got.expiry[3], /^Este certificado venceu em 01\/12\/2026\./);
+  assert.deepEqual(got.stamps, ['em 16/12/2026 às 09:00 (UTC-3)', 'em 16/12/2026 às 08:00 (UTC-4)', 'em 16/12/2026 às 12:00 (UTC)',
+    'em 16/12/2026 às 17:30 (UTC+5:30)']);
+  assert.deepEqual(got.roundTrip, {startsEmpty: true, kept: true, forgotten: true, sizeKept: true, timeOffKept: true});
+});
+
+test('with the date option the signature carries the signing time and the PDF its /M; without it, neither', {skip}, async () => {
+  const ok = (...args) => { const r = spawnSync('openssl', args, {cwd: dir, encoding: 'latin1'}); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  ok('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'signer.key', '-out', 'signer.pem', '-days', '30', '-subj', '/CN=TITULAR SINTETICO:00000000000');
+  ok('pkcs12', '-export', '-inkey', 'signer.key', '-in', 'signer.pem', '-out', 'signer.p12', '-passout', 'pass:sintetica');
+  writeFileSync(join(dir, 'sign-in.pdf'), await samplePDF());
+  for (const dated of [true, false]) {
+    const options = {format: 'pkcs7', date: new Date().toISOString(), signingTime: dated,
+      appearance: stamp(595, 842, {icp: true, brand: 'Certificado A1 · OpenPEP Assinador', ...(dated ? {time: 'em 16/12/2026 às 09:00 (UTC-3)'} : {})})};
+    const output = join(dir, `signed-${dated}.pdf`);
+    const run = spawnSync(app, ['--check-sign', join(dir, 'sign-in.pdf'), output, JSON.stringify(options), join(dir, 'signer.p12'), 'sintetica'], {encoding: 'utf8', timeout: 60_000});
+    assert.equal(run.status, 0, run.stderr);
+    const pdf = readFileSync(output), text = pdf.toString('latin1');
+    const hex = text.match(/\/Contents <([0-9a-fA-F]+)>/)[1];
+    writeFileSync(join(dir, 'sig.der'), Buffer.from(hex.length % 2 ? hex + '0' : hex, 'hex'));
+    const printed = ok('cms', '-cmsout', '-print', '-inform', 'DER', '-in', 'sig.der');
+    assert.equal(/signingTime/.test(printed), dated, `signingTime ${dated ? 'missing' : 'present'}`);
+    assert.equal(/\/M \(D:\d{14}/.test(text), dated, `/M ${dated ? 'missing' : 'present'}`);
+  }
+});
+
+test('right after opening, the whole first page is in view', {skip}, async () => {
+  for (const [label, pdf, w, h] of [['portrait page, wide window', await samplePDF(), 1100, 640], ['portrait page, tall window', await samplePDF(), 600, 900],
+    ['rotated page', await samplePDF({rotate: 90}), 1100, 640]]) {
+    const file = join(dir, 'fit.pdf');
+    writeFileSync(file, pdf);
+    const run = spawnSync(app, ['--check-fit', file, String(w), String(h)], {encoding: 'utf8', timeout: 60_000});
+    assert.equal(run.status, 0, `${label}: ${run.stderr}`);
+    const got = JSON.parse(run.stdout);
+    assert.equal(got.inside, true, `${label}: the page does not fit in the view`);
+    assert.ok(got.fill > 0.85, `${label}: the page fills only ${got.fill} of the view`);
+  }
 });

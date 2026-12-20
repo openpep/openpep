@@ -14,6 +14,18 @@ import WebKit
         let name: String
         let icp: Bool
         let brand: String
+        /// The date line under the name (Self.stampTime), or nil without the date.
+        var time: String? = nil
+    }
+    /// "em 16/12/2026 às 09:00 (UTC-3)": the time as this Mac's clock reads it, with its offset from UTC.
+    nonisolated static func stampTime(_ date: Date, zone: TimeZone = .current) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "pt_BR")
+        format.timeZone = zone
+        format.dateFormat = "dd/MM/yyyy 'às' HH:mm"
+        let offset = zone.secondsFromGMT(for: date) / 60, hours = abs(offset) / 60, minutes = abs(offset) % 60
+        let utc = offset == 0 ? "UTC" : "UTC" + (offset < 0 ? "-" : "+") + String(hours) + (minutes == 0 ? "" : String(format: ":%02d", minutes))
+        return "em \(format.string(from: date)) (\(utc))"
     }
     struct Prepared: Sendable {
         let pdf: Data
@@ -56,8 +68,9 @@ import WebKit
         loaded = true
     }
 
-    func prepare(_ pdf: Data, appearance: Appearance?) async throws -> Prepared {
-        var options: [String: Any] = ["format": "pkcs7", "date": ISO8601DateFormatter().string(from: Date())]
+    /// With `dated`, the PDF's signature dictionary gets /M (the same instant as the stamp's date line).
+    func prepare(_ pdf: Data, appearance: Appearance?, date: Date = Date(), dated: Bool = false) async throws -> Prepared {
+        var options: [String: Any] = ["format": "pkcs7", "date": ISO8601DateFormatter().string(from: date), "signingTime": dated]
         if let appearance { options["appearance"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(appearance)) }
         return try await prepare(pdf, options: String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self))
     }

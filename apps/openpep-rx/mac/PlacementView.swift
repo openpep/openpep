@@ -18,11 +18,11 @@ final class PlacementView: PDFView {
     private var onCancel: (() -> Void)?
     var isPlacing: Bool { monitor != nil }
 
-    func startPlacing(size: CGFloat, name: String, brand: String, logo: NSImage?, icp: Bool,
+    func startPlacing(size: CGFloat, name: String, brand: String, time: String?, logo: NSImage?, icp: Bool,
                       onPlace: @escaping (Placement) -> Void, onCancel: @escaping () -> Void) {
         stopPlacing()
         self.size = size; self.onPlace = onPlace; self.onCancel = onCancel
-        marker.configure(name: name, brand: brand, logo: logo, icp: icp)
+        marker.configure(name: name, brand: brand, time: time, logo: logo, icp: icp)
         marker.isHidden = true
         addSubview(marker)
         window?.acceptsMouseMovedEvents = true
@@ -218,10 +218,10 @@ private struct EventBox: @unchecked Sendable { let event: NSEvent? }
 
 /// Preview of the stamp while it follows the pointer. The real stamp, drawn by appearance.mjs, appears after the click.
 final class StampMarker: NSView {
-    private var name = "", brand = "", logo: NSImage?, icp = false
+    private var name = "", brand = "", time: String?, logo: NSImage?, icp = false
 
-    func configure(name: String, brand: String, logo: NSImage?, icp: Bool) {
-        self.name = name; self.brand = brand; self.logo = logo; self.icp = icp
+    func configure(name: String, brand: String, time: String?, logo: NSImage?, icp: Bool) {
+        self.name = name; self.brand = brand; self.time = time; self.logo = logo; self.icp = icp
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -241,8 +241,8 @@ final class StampMarker: NSView {
         let left = (7 + mark + 14) * k, muted = NSColor(red: 0.52, green: 0.57, blue: 0.61, alpha: 1)
         let small = NSFont.systemFont(ofSize: 5.8 * k), strong = NSFont.systemFont(ofSize: 8 * k, weight: .medium)
         let lines: [(String, NSFont, NSColor)] = [("Assinado digitalmente por", small, muted),
-            (name, strong, NSColor(red: 0.24, green: 0.3, blue: 0.35, alpha: 1)), (brand, small, muted)]
-        var y = (52 + 26) / 2 * k
+            (name, strong, NSColor(red: 0.24, green: 0.3, blue: 0.35, alpha: 1))] + (time.map { [($0, small, muted)] } ?? []) + [(brand, small, muted)]
+        var y = (52 + (time == nil ? 26 : 34)) / 2 * k
         for (text, font, color) in lines {
             y -= font.pointSize * 1.35
             NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
