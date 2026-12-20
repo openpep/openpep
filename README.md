@@ -87,6 +87,10 @@ O site openpep.com.br, incluindo a página do OpenPEP-Rx em `website/rx/`, está
 
 O repositório também inclui o [módulo independente de prescrição](apps/openpep-rx/README.md), com interface no navegador, serviço local, SQLite e assinatura via VIDaaS Connect. Ele tem instalação própria e não substitui o aplicativo nativo.
 
+## OpenPEP Assinador
+
+Aplicativo para Mac que assina qualquer PDF com certificado ICP-Brasil (A1 do Acesso às Chaves ou VIDaaS). [Baixe a versão 0.1.0](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0), notarizada pela Apple. O código está em [`apps/openpep-rx/mac`](apps/openpep-rx/mac) e usa o mesmo núcleo de assinatura do OpenPEP-Rx; compilação e publicação estão no [README do módulo](apps/openpep-rx/README.md#aplicativo-para-mac).
+
 ## Limites
 
 A IA produz propostas que exigem revisão. O registro de auditoria guarda o hash de cada nota final ao lado dela, sem encadeamento nem assinatura. Ele detecta alterações acidentais, mas quem pode escrever na pasta consegue alterar a nota e o registro juntos sem que o aplicativo perceba. Proteção contra adulteração deliberada ainda não existe. A assinatura atual verifica integridade CMS, mas não valida conformidade ICP-Brasil/PAdES ou revogação. O catálogo CID-10 DATASUS V2008 é histórico e segue os termos descritos em [LICENSING.md](LICENSING.md#catálogo-cid-10-de-terceiros).
