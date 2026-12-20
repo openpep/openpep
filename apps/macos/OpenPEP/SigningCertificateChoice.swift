@@ -36,6 +36,13 @@ struct SigningCertificateChoice: Codable, Equatable, Sendable {
             else { defaults.removeObject(forKey: Self.preferredKey) }
         }
     }
+    static let includesTimeKey = "documentSigning.assinadorIncludesTime"
+    /// The Assinador's signatures carry this Mac's date and time (CMS signing time, the PDF's /M and the stamp line). On by default,
+    /// as in the OpenPEP Assinador; the record's documents are signed without it.
+    var includesTime: Bool {
+        get { defaults.object(forKey: Self.includesTimeKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Self.includesTimeKey) }
+    }
     /// The session's choice first, then the preferred one.
     var current: SigningCertificateChoice? { session ?? preferred }
 
@@ -152,6 +159,7 @@ struct SigningCertificatePicker: View {
 struct PreferredCertificateSettings: View {
     @State private var preferred = SigningCertificateMemory.shared.preferred
     @State private var picking = false
+    @State private var includesTime = SigningCertificateMemory.shared.includesTime
 
     var body: some View {
         GroupBox {
@@ -168,6 +176,13 @@ struct PreferredCertificateSettings: View {
                     }
                 }
                 Text("Fica guardada neste Mac só a identificação do certificado. Cada assinatura continua sendo confirmada, e o VIDaaS ou o macOS podem pedir autorização.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Divider()
+                Toggle("Incluir data e hora nas assinaturas do Assinador", isOn: $includesTime)
+                    .onChange(of: includesTime) { _, on in SigningCertificateMemory.shared.includesTime = on }
+                Text("Usa o relógio deste Mac: fica gravada na assinatura e aparece no selo, como “em 16/12/2026 às 09:00 (UTC-3)”. "
+                     + "É a hora declarada por quem assina, não um carimbo do tempo de uma autoridade certificadora. "
+                     + "Vale para o Assinador da barra lateral; os documentos do prontuário seguem como antes.")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }

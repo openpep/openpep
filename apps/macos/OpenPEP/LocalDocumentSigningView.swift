@@ -66,9 +66,17 @@ struct LocalDocumentSigningView: View {
     @State private var currentPage = 1
     @State private var pageCount = 1
     @State private var zoomPercent = 100
+    /// Whether the bytes awaiting the signature were prepared with date and time; the CMS then carries the signing time too.
+    @State private var preparedDated = false
+    @State private var panning: PanByDragging?
+    /// A PDF dropped over the open one, waiting for the answer about the unsaved signed copy.
+    @State private var pendingDrop: URL?
+    @State private var dropping = false
     private enum PendingAction { case place, sign }
     /// The session's and preferred certificate; tests pass an empty one.
     var memory = SigningCertificateMemory.shared
+    /// Workspace: a PDF dropped over the document opens in its place.
+    var onOpen: ((URL) -> Void)?
 
     var body: some View {
         Group {
@@ -85,6 +93,8 @@ struct LocalDocumentSigningView: View {
                 // The whole page first; the view may still have no size right after appearing.
                 var tries = 0
                 while !fitPage(), tries < 20 { tries += 1; try? await Task.sleep(for: .milliseconds(50)) }
+                // Dragging the document moves it, as in the OpenPEP Assinador.
+                panning = PanByDragging(pdfView)
             }
             stampPreparer = try? DocumentStamp.preparer()
             do {
@@ -100,7 +110,7 @@ struct LocalDocumentSigningView: View {
                 await useRemembered()
             } catch { self.error = error.localizedDescription }
         }
-        .onDisappear { pdfView.stopPlacing(); pdfView.clearPlaced() }
+        .onDisappear { pdfView.stopPlacing(); pdfView.clearPlaced(); panning?.stop(); panning = nil }
         .sheet(isPresented: $picking, onDismiss: afterPicker) {
             SigningCertificatePicker(onChoose: { chosen, asPreferred in
                 use(chosen, asPreferred: asPreferred)
@@ -109,7 +119,11 @@ struct LocalDocumentSigningView: View {
         }
         .confirmationDialog(layout == .sheet ? "Fechar sem guardar o PDF assinado?" : "Abrir outro PDF sem salvar este?",
                             isPresented: $confirmsDiscard, titleVisibility: .visible) {
-            Button("Descartar esta cópia", role: .destructive) { if layout == .sheet { onClose() } else { onAnother?() } }
+            Button("Descartar esta cópia", role: .destructive) {
+                if layout == .sheet { onClose() }
+                else if let url = pendingDrop { pendingDrop = nil; onOpen?(url) }
+                else { onAnother?() }
+            }
         } message: {
             Text(layout == .sheet
                 ? "A guarda não foi concluída. Fechar descarta esta cópia da assinatura; você pode continuar e tentar guardar novamente."
@@ -222,50 +236,57 @@ struct LocalDocumentSigningView: View {
         .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: pdfView)) { _ in updatePosition() }
         .onReceive(NotificationCenter.default.publisher(for: .PDFViewDocumentChanged, object: pdfView)) { _ in updatePosition() }
         .onReceive(NotificationCenter.default.publisher(for: .PDFViewScaleChanged, object: pdfView)) { _ in updatePosition() }
+        .onChange(of: confirmsDiscard) { _, shown in if !shown { pendingDrop = nil } }
+        .dropDestination(for: URL.self) { urls, _ in drop(urls) } isTargeted: { dropping = $0 }
+        .overlay { if dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 3).allowsHitTesting(false) } }
+        .background { shortcuts }
+    }
+
+    /// Page and zoom keys, as in the OpenPEP Assinador. Kept apart from the bar, so they work while a narrow bar hides zoom.
+    private var shortcuts: some View {
+        ZStack {
+            Button("") { pdfView.goToPreviousPage(nil) }.keyboardShortcut(.upArrow, modifiers: .option)
+            Button("") { pdfView.goToNextPage(nil) }.keyboardShortcut(.downArrow, modifiers: .option)
+            Button("") { zoom(up: false) }.keyboardShortcut("-", modifiers: .command)
+            Button("") { zoom(up: true) }.keyboardShortcut("+", modifiers: .command)
+            Button("") { zoom(up: true) }.keyboardShortcut("=", modifiers: .command)
+            Button("") { fitPage() }.keyboardShortcut("0", modifiers: .command)
+        }
+        .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+    }
+    /// A PDF dropped over the open one replaces it, after the same question as "Abrir outro PDF…" when the signed copy was not saved.
+    private func drop(_ urls: [URL]) -> Bool {
+        guard let onOpen, let url = urls.first(where: { $0.pathExtension.lowercased() == "pdf" }),
+              !busy, !placing, !reviewing else { return false }
+        if signed != nil && !saved { pendingDrop = url; confirmsDiscard = true } else { onOpen(url) }
+        return true
     }
 
     /// Pages and zoom, in the middle of the bottom bar.
     private func viewingControls(zoom showsZoom: Bool) -> some View {
         HStack(spacing: 4) {
             Button { pdfView.goToPreviousPage(nil) } label: { Image(systemName: "chevron.up").accessibilityLabel("Página anterior") }
-                .help("Página anterior").disabled(currentPage <= 1)
+                .help("Página anterior (⌥↑)").disabled(currentPage <= 1)
             Text("\(currentPage) de \(pageCount)").monospacedDigit().frame(minWidth: 52)
             Button { pdfView.goToNextPage(nil) } label: { Image(systemName: "chevron.down").accessibilityLabel("Próxima página") }
-                .help("Próxima página").disabled(currentPage >= pageCount)
+                .help("Próxima página (⌥↓)").disabled(currentPage >= pageCount)
             if showsZoom {
                 Divider().frame(height: 16).padding(.horizontal, 6)
                 Button { zoom(up: false) } label: { Image(systemName: "minus.magnifyingglass").accessibilityLabel("Reduzir") }
-                    .help("Reduzir")
+                    .help("Reduzir (⌘−)")
                 Text("\(zoomPercent)%").monospacedDigit().frame(minWidth: 44)
                 Button { zoom(up: true) } label: { Image(systemName: "plus.magnifyingglass").accessibilityLabel("Ampliar") }
-                    .help("Ampliar")
+                    .help("Ampliar (⌘+)")
                 Button { fitPage() } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").accessibilityLabel("Página inteira")
-                }.help("Página inteira")
+                }.help("Página inteira (⌘0)")
             }
         }
         .buttonStyle(.borderless).font(.callout).foregroundStyle(.secondary).fixedSize()
     }
-    /// The whole current page in view, with a small margin, as the OpenPEP Assinador opens it.
-    @discardableResult private func fitPage() -> Bool {
-        guard let page = pdfView.currentPage ?? pdfView.document?.page(at: 0) else { return false }
-        let box = page.bounds(for: pdfView.displayBox)
-        let (w, h) = page.rotation % 180 != 0 ? (box.height, box.width) : (box.width, box.height)
-        let size = pdfView.bounds.size
-        guard w > 0, h > 0, size.width > 60, size.height > 60 else { return false }
-        pdfView.autoScales = false
-        pdfView.scaleFactor = min((size.width - 28) / w, (size.height - 28) / h)
-        pdfView.layoutDocumentView()
-        pdfView.go(to: PDFDestination(page: page, at: NSPoint(x: 0, y: box.maxY)))
-        return true
-    }
-    private func zoom(up: Bool) {
-        let steps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4]
-        let current = pdfView.scaleFactor
-        guard let next = up ? steps.first(where: { $0 > current * 1.01 }) : steps.last(where: { $0 < current * 0.99 }) else { return }
-        pdfView.autoScales = false
-        pdfView.scaleFactor = next
-    }
+    /// The whole current page in view, as the OpenPEP Assinador opens it.
+    @discardableResult private func fitPage() -> Bool { PDFNavigation.fitPage(pdfView) }
+    private func zoom(up: Bool) { PDFNavigation.step(pdfView, up: up) }
     private func updatePosition() {
         guard let document = pdfView.document else { return }
         pageCount = max(document.pageCount, 1)
@@ -283,7 +304,18 @@ struct LocalDocumentSigningView: View {
     }
     private func withoutMark() {
         resetStamp()
-        reviewing = true
+        guard memory.includesTime, let stampPreparer else { reviewing = true; return }
+        // With the date, the unmarked signature is prepared again, so the PDF's /M is set as in the OpenPEP Assinador.
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let prepared = try await DocumentStamp.prepare(pdf, appearance: nil, dated: true, with: stampPreparer)
+                preparation = prepared; preparedDated = true
+                show(prepared.pdf)
+                reviewing = true
+            } catch { self.error = error.localizedDescription }
+        }
     }
 
     private func show(_ data: Data) { pdfView.replaceKeepingPosition(PDFDocument(data: data)) }
@@ -343,7 +375,8 @@ struct LocalDocumentSigningView: View {
         // The workspace says it in the banner above the document.
         hint = layout == .workspace ? nil : "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
         pdfView.startPlacing(size: DocumentStamp.size, name: certificateName(certificate.identity.name), brand: DocumentStamp.brand(certificate.source),
-            time: nil, logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
+            time: layout == .workspace && memory.includesTime ? PDFPreparer.stampTime(Date()) : nil,
+            logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
             onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
     }
     private func place(_ placement: PlacementView.Placement) {
@@ -362,8 +395,10 @@ struct LocalDocumentSigningView: View {
         busy = true; preparation = nil; hint = "Preparando a prévia…"
         defer { busy = false }
         do {
-            let prepared = try await stampPreparer.prepare(pdf, appearance: appearance)
-            preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
+            // Only the Assinador dates its signatures; the record's documents are signed as before.
+            let dated = layout == .workspace && memory.includesTime
+            let prepared = try await DocumentStamp.prepare(pdf, appearance: appearance, dated: dated, with: stampPreparer)
+            preparation = prepared; preparedDated = dated
             stamped = true
             show(prepared.pdf)
             pdfView.allowDragging(placement, onGrab: { grab() }, onMove: { place($0) })
@@ -390,6 +425,7 @@ struct LocalDocumentSigningView: View {
         stamped = false
         placement = nil
         preparation = invisible
+        preparedDated = false
         hint = invisible == nil || layout == .workspace ? nil : "Sem posicionamento, a assinatura não aparece na página."
     }
 
@@ -400,7 +436,7 @@ struct LocalDocumentSigningView: View {
     private func sign() {
         guard let preparation, let certificate else { return }
         busy = true; error = nil
-        let choice = SigningCertificateChoice(certificate)
+        let choice = SigningCertificateChoice(certificate), dated = preparedDated
         Task { @MainActor in
             // Looked up again right before signing, so a token session that changed since is not used.
             let identity: LocalPDFSigner.Identity
@@ -416,7 +452,7 @@ struct LocalDocumentSigningView: View {
                 return
             }
             do {
-                let data = try await Task.detached(priority: .userInitiated) { try LocalPDFSigner.sign(preparation, with: identity) }.value
+                let data = try await Task.detached(priority: .userInitiated) { try LocalPDFSigner.sign(preparation, with: identity, signingTime: dated) }.value
                 try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
                 signed = data
                 pdfView.clearPlaced()

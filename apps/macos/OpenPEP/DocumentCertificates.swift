@@ -72,6 +72,16 @@ enum DocumentStamp {
                            assets: files.mapValues { resources.appendingPathComponent($0) })
     }
 
+    /// The bytes to sign, with or without a stamp. With `dated`, as in the OpenPEP Assinador, one instant goes to the stamp's
+    /// date line and the PDF's /M; the signature then also gets the CMS signing time (LocalPDFSigner.sign(signingTime:)).
+    @MainActor static func prepare(_ pdf: Data, appearance: PDFPreparer.Appearance?, dated: Bool, with preparer: PDFPreparer,
+                                   now: Date = Date()) async throws -> LocalPDFSignaturePreparation {
+        var appearance = appearance
+        if dated { appearance?.time = PDFPreparer.stampTime(now) }
+        let prepared = try await preparer.prepare(pdf, appearance: appearance, date: now, dated: dated)
+        return try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
+    }
+
     /// The ICP-Brasil mark only when the chain was checked; otherwise the OpenPEP mark.
     static func logo(icp: Bool, bundle: Bundle = .main) -> NSImage? {
         bundle.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent(icp ? "icp-brasil/ICP-Brasil_Vertical_Positiva.png" : "openpep-mark.png")) }

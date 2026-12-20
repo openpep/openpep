@@ -44,6 +44,7 @@ struct PDFSignerView: View {
             onSigned: { signed in _ = try Self.download(signed, originalName: chosen.name) },
             onClose: { self.chosen = nil }, onAnother: choose)
         view.memory = memory
+        view.onOpen = open
         return view
     }
 

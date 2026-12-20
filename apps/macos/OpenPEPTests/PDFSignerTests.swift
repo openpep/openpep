@@ -14,6 +14,46 @@ struct PDFSignerTests {
         #expect(SignedPDFStaging.signedName(for: "exame.2026.pdf") == "exame.2026-assinado.pdf")
     }
 
+    /// The date option, as in the OpenPEP Assinador: on until turned off, and kept.
+    @Test func theDateOptionStartsOnAndIsKept() throws {
+        let (defaults, name) = try Self.defaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(SigningCertificateMemory(defaults: defaults).includesTime)
+        SigningCertificateMemory(defaults: defaults).includesTime = false
+        #expect(!SigningCertificateMemory(defaults: defaults).includesTime)
+    }
+
+    /// With the date, the stamp's line, the PDF's /M and the CMS signing time are all there; without it, none of them.
+    /// Signed with a synthetic certificate made for the test and kept in memory.
+    @Test(arguments: [true, false])
+    func theSignatureIsDatedOnlyWithTheOption(dated: Bool) async throws {
+        let pdf = Self.syntheticPDF()
+        let page = try #require(PDFDocument(data: pdf)?.page(at: 0)?.bounds(for: .cropBox))
+        let appearance = PDFPreparer.Appearance(page: 1, x: 0.5, y: 0.7, width: DocumentStamp.size / page.width,
+            height: DocumentStamp.size * 52 / 200 / page.height, name: "Médica Sintética", icp: false, brand: DocumentStamp.brand(.keychain))
+        let now = Date(timeIntervalSince1970: 1_797_400_800)
+        for stamp in [appearance, nil] {
+            let prepared = try await DocumentStamp.prepare(pdf, appearance: stamp, dated: dated, with: try DocumentStamp.preparer(), now: now)
+            let identity = try DocumentCertificatesTests.syntheticIdentity()
+            let signed = try LocalPDFSigner.sign(prepared, with: identity, signingTime: dated)
+            try LocalPDFSigner.verifyPDF(signed, certificate: identity.certificate)
+
+            let text = try #require(String(data: signed, encoding: .isoLatin1))
+            #expect((text.range(of: #"/M \(D:\d{14}"#, options: .regularExpression) != nil) == dated, "/M com a data: \(dated)")
+            // The CMS is the hex between < and > in /Contents, outside the signed byte range.
+            let hex = Array(signed[(prepared.byteRange[1] + 1)..<(prepared.byteRange[2] - 1)])
+            let cms = Data(stride(from: 0, to: hex.count - 1, by: 2).compactMap { i in
+                UInt8(String(decoding: hex[i...i + 1], as: UTF8.self), radix: 16) })
+            let signingTimeOID = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x05])
+            #expect((cms.range(of: signingTimeOID) != nil) == dated, "signing time com a data: \(dated)")
+            if stamp != nil {
+                let shown = PDFDocument(data: signed)?.page(at: 0)?.string ?? ""
+                #expect(shown.contains("Assinado digitalmente por"))
+                #expect(shown.contains(PDFPreparer.stampTime(now)) == dated, "linha da data: \(dated)")
+            }
+        }
+    }
+
     /// Selecting the section once left the whole window blank, sidebar included. The window must keep drawing
     /// both the sidebar and the section, with or without a record, before and after a PDF is opened.
     @Test(arguments: [("with-record", 1280.0), ("without-record", 1280.0), ("open-pdf", 1280.0), ("open-pdf", 820.0)])

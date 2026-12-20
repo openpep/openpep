@@ -54,10 +54,17 @@ import PDFKit
         }
     }
 
+    /// Ends the dragging, for a view that goes away while the app keeps running (the Assinador inside OpenPEP).
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if last != nil { NSCursor.pop() }
+        monitor = nil; last = nil
+    }
+
     private func handle(_ event: NSEvent, in view: PlacementView) -> NSEvent? {
         switch event.type {
         case .leftMouseDown:
-            guard !view.isPlacing, event.window === view.window, view.window?.attachedSheet == nil,
+            guard !view.isPlacing, !view.isOnPlacedStamp(event.locationInWindow), event.window === view.window, view.window?.attachedSheet == nil,
                   let clip = view.documentView?.enclosingScrollView?.contentView,
                   clip.bounds.contains(clip.convert(event.locationInWindow, from: nil)) else { return event }
             view.window?.makeFirstResponder(view)
