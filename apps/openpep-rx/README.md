@@ -86,7 +86,7 @@ configuração em `.env.example`.
 
 ## OpenPEP Assinador para Mac
 
-**Baixar:** [OpenPEP Assinador 0.1.0](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0)
+**Baixar:** [OpenPEP Assinador 0.1.1](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.1)
 (DMG notarizado pela Apple, com o SHA-256 e as instruções de instalação).
 Assina PDFs avulsos, não receitas, no macOS 15.2 ou posterior, sem terminal nem
 navegador. O binário é universal (arm64 e x86_64).
