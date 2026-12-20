@@ -343,7 +343,7 @@ struct LocalDocumentSigningView: View {
         // The workspace says it in the banner above the document.
         hint = layout == .workspace ? nil : "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
         pdfView.startPlacing(size: DocumentStamp.size, name: certificateName(certificate.identity.name), brand: DocumentStamp.brand(certificate.source),
-            logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
+            time: nil, logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
             onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
     }
     private func place(_ placement: PlacementView.Placement) {
