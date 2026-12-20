@@ -14,7 +14,17 @@ Um prontuário ambulatorial brasileiro de código aberto, com transcrição, int
 
 ![Consulta de demonstração no OpenPEP](website/assets/screenshots/ana-consulta.webp)
 
-**Alfa experimental `0.1.0-alpha.1`, sem liberação para uso clínico.** Use somente dados sintéticos. Ainda não há instalador público; o DMG assinado e notarizado está em preparação.
+**Alfa experimental `0.1.0-alpha.1`, sem liberação para uso clínico.** Use somente dados sintéticos. O OpenPEP ainda não tem instalador público; por enquanto, compile-o (veja [Experimente](#experimente)).
+
+## Neste repositório
+
+| Projeto | O que é | Onde |
+|---|---|---|
+| **OpenPEP** | O prontuário: aplicativo nativo para Mac, em SwiftUI | [`apps/macos`](apps/macos) |
+| **OpenPEP-Rx** | Módulo independente de prescrição: interface no navegador, serviço local, SQLite e numeração SNCR. Não substitui o aplicativo nativo | [`apps/openpep-rx`](apps/openpep-rx/README.md) |
+| **OpenPEP Assinador** | Aplicativo para Mac que assina qualquer PDF com certificado ICP-Brasil (A1 do Acesso às Chaves ou VIDaaS). [Baixe a versão 0.1.0](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0), notarizada pela Apple | [`apps/openpep-rx/mac`](apps/openpep-rx/README.md#openpep-assinador-para-mac), com o núcleo de assinatura do OpenPEP-Rx |
+| **Schemas e `vaultctl`** | Validam a estrutura da pasta do prontuário, independentemente do aplicativo | [`packages/protocol-schema`](packages/protocol-schema), [`tools/vaultctl`](tools/vaultctl) |
+| **Site** | openpep.com.br, incluindo a página do OpenPEP-Rx | [`website`](website) |
 
 ## O que já está no aplicativo
 
@@ -61,13 +71,7 @@ Esses pontos precisam de discussão ampla, técnica, ética, regulatória e prof
 
 ## Experimente
 
-Compile o aplicativo e escolha **Explorar demonstração**, ou crie um prontuário em uma pasta vazia. A configuração rápida orienta a chave OpenAI, o teste da conexão e a permissão do microfone. Também é possível continuar localmente. Novos áudios ficam em `recordings/`, dentro do prontuário.
-
-O alvo inicial é **Mac com Apple Silicon e macOS 26 ou posterior**. A validação recente ocorreu no macOS 27. Windows, sincronização entre dispositivos e recepção web não fazem parte desta alfa.
-
-## Desenvolvimento
-
-Aplicativo nativo em SwiftUI. A pasta do prontuário é a fonte dos registros, sem servidor ou banco de dados obrigatório. Schemas TypeScript e `vaultctl` validam a estrutura da pasta independentemente do aplicativo; ainda não verificam o registro de auditoria gravado por ele. Os modelos PDF são renderizados localmente em WebKit.
+O alvo inicial é **Mac com Apple Silicon e macOS 26 ou posterior**; a validação recente ocorreu no macOS 27. Windows, sincronização entre dispositivos e recepção web não fazem parte desta alfa.
 
 Use Xcode 27, Swift 6.4, a versão de Node definida em `.node-version` e REUSE:
 
@@ -81,21 +85,17 @@ make mac-check
 
 Abra `apps/macos/OpenPEP.xcodeproj` no Xcode, selecione **OpenPEP → My Mac** e execute com `⌘R`. Configure a assinatura de desenvolvimento localmente, sem versionar credenciais. `make mac-check` compila e testa sem assinatura de código.
 
-O site openpep.com.br, incluindo a página do OpenPEP-Rx em `website/rx/`, está em `website/`: execute `npm ci --prefix website` e `npm run build --prefix website` para compilar o Tailwind. As páginas são estáticas; sirva essa pasta por HTTP. A publicação no Vercel segue `website/vercel.json`.
+No aplicativo, escolha **Explorar demonstração** ou crie um prontuário em uma pasta vazia. A configuração rápida orienta a chave OpenAI, o teste da conexão e a permissão do microfone; também é possível continuar só com recursos locais. Novos áudios ficam em `recordings/`, dentro do prontuário.
 
-## OpenPEP-Rx
+Os schemas TypeScript e o `vaultctl` ainda não verificam o registro de auditoria gravado pelo aplicativo. Os modelos PDF são renderizados localmente em WebKit.
 
-O repositório também inclui o [módulo independente de prescrição](apps/openpep-rx/README.md), com interface no navegador, serviço local, SQLite e assinatura via VIDaaS Connect. Ele tem instalação própria e não substitui o aplicativo nativo.
-
-## OpenPEP Assinador
-
-Aplicativo para Mac que assina qualquer PDF com certificado ICP-Brasil (A1 do Acesso às Chaves ou VIDaaS). [Baixe a versão 0.1.0](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0), notarizada pela Apple. O código está em [`apps/openpep-rx/mac`](apps/openpep-rx/mac) e usa o mesmo núcleo de assinatura do OpenPEP-Rx; compilação e publicação estão no [README do módulo](apps/openpep-rx/README.md#aplicativo-para-mac).
+Para o site, execute `npm ci --prefix website` e `npm run build --prefix website` para compilar o Tailwind. As páginas são estáticas; sirva `website/` por HTTP. A publicação no Vercel segue `website/vercel.json`.
 
 ## Limites
 
 A IA produz propostas que exigem revisão. O registro de auditoria guarda o hash de cada nota final ao lado dela, sem encadeamento nem assinatura. Ele detecta alterações acidentais, mas quem pode escrever na pasta consegue alterar a nota e o registro juntos sem que o aplicativo perceba. Proteção contra adulteração deliberada ainda não existe. A assinatura atual verifica integridade CMS, mas não valida conformidade ICP-Brasil/PAdES ou revogação. O catálogo CID-10 DATASUS V2008 é histórico e segue os termos descritos em [LICENSING.md](LICENSING.md#catálogo-cid-10-de-terceiros).
 
-Antes da distribuição, faltam a revisão final da candidata, repetir a finalização com senha após a correção do crash e validar o instalador em outro Mac. Notarização Apple não representa validação clínica. Veja o [aviso de saúde](DISCLAIMER-SAUDE.md).
+Notarização Apple não representa validação clínica. Veja o [aviso de saúde](DISCLAIMER-SAUDE.md).
 
 ## Colabore
 
