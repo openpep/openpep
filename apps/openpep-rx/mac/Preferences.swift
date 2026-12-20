@@ -37,17 +37,20 @@ struct DefaultCertificate: Codable, Equatable, Sendable {
 @MainActor final class Preferences: ObservableObject {
     static let shared = Preferences(.standard)
     static let sizes: [(String, Double)] = [("Pequena", 140), ("Média", 180), ("Grande", 230)]
-    private enum Keys { static let certificate = "certificadoPadrao", size = "tamanhoPadrao" }
+    private enum Keys { static let certificate = "certificadoPadrao", size = "tamanhoPadrao", time = "dataHoraNaAssinatura" }
     private let store: UserDefaults
 
     @Published private(set) var certificate: DefaultCertificate?
     @Published var size: Double { didSet { store.set(size, forKey: Keys.size) } }
+    /// Date and time of this Mac in the signature (CMS signing time and the PDF's /M) and on the stamp. On by default.
+    @Published var includeTime: Bool { didSet { store.set(includeTime, forKey: Keys.time) } }
 
     init(_ store: UserDefaults) {
         self.store = store
         certificate = store.data(forKey: Keys.certificate).flatMap { try? JSONDecoder().decode(DefaultCertificate.self, from: $0) }
         let saved = store.double(forKey: Keys.size)
         size = Self.sizes.contains { $0.1 == saved } ? saved : 140
+        includeTime = store.object(forKey: Keys.time) as? Bool ?? true
     }
 
     func remember(_ certificate: DefaultCertificate) {
@@ -61,7 +64,7 @@ struct DefaultCertificate: Codable, Equatable, Sendable {
     }
 }
 
-/// ⌘, : the default certificate and stamp size (the window itself has no size choice). Choosing another certificate happens in the main window.
+/// ⌘, : the default certificate, stamp size and date (the window itself has no size choice). Choosing another certificate happens in the main window.
 struct SettingsView: View {
     @ObservedObject var preferences = Preferences.shared
 
@@ -85,6 +88,12 @@ struct SettingsView: View {
                     ForEach(Preferences.sizes, id: \.1) { Text($0.0).tag($0.1) }
                 }
                 .pickerStyle(.segmented)
+            }
+            Section("Data e hora") {
+                Toggle("Incluir data e hora na assinatura", isOn: $preferences.includeTime)
+                Text("Usa o relógio deste Mac: fica gravada na assinatura e aparece no selo, como “em 16/12/2026 às 09:00 (UTC-3)”. "
+                     + "É a hora declarada por quem assina, não um carimbo do tempo de uma autoridade certificadora.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)

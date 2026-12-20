@@ -264,7 +264,8 @@ import UniformTypeIdentifiers
         let logo = NSImage(contentsOf: resources.appendingPathComponent("assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png"))
         placing = true
         status = ""
-        pdfView.startPlacing(size: preferences.size, name: selected.name, brand: selected.brand, logo: logo, icp: true,
+        pdfView.startPlacing(size: preferences.size, name: selected.name, brand: selected.brand,
+            time: preferences.includeTime ? PDFPreparer.stampTime(Date()) : nil, logo: logo, icp: true,
             onPlace: { [weak self] placement in self?.placed(placement) },
             onCancel: { [weak self] in self?.placing = false })
     }
@@ -287,16 +288,24 @@ import UniformTypeIdentifiers
                                       name: selected.identity.name, icp: true, brand: selected.brand))
     }
 
+    /// Whether the PDF being reviewed was prepared with date and time; the signature then carries the signing time too.
+    private var preparedDated = false
+
     /// Prepares the PDF with the stamp, shows it, and asks for the confirmation that authorizes the signature.
     private func review(_ appearance: PDFPreparer.Appearance?) {
         guard let original, let selected else { return }
         busy = true
         status = "Preparando…"
+        // One instant for the stamp's date line and the PDF's /M; the CMS signing time is taken when signing.
+        let now = Date(), dated = preferences.includeTime
+        var appearance = appearance
+        if dated { appearance?.time = PDFPreparer.stampTime(now) }
         Task {
             defer { busy = false }
             do {
-                let result = try await preparer.prepare(original, appearance: appearance)
+                let result = try await preparer.prepare(original, appearance: appearance, date: now, dated: dated)
                 prepared = result
+                preparedDated = dated
                 pdfView.replaceKeepingPosition(PDFDocument(data: result.pdf))
                 previewShown = true
                 status = ""
@@ -332,14 +341,14 @@ import UniformTypeIdentifiers
         busy = true
         status = selected.source == .vidaas ? "Autorize no VIDaaS Connect e aguarde, sem repetir o pedido."
             : "Assinando. Se o macOS pedir, digite a senha para liberar o certificado."
-        let (id, source, remember) = (selected.identity.id, selected.source, rememberAsDefault)
+        let (id, source, remember, dated) = (selected.identity.id, selected.source, rememberAsDefault, preparedDated)
         Task {
             defer { busy = false }
             do {
                 let result = try await Task.detached { () -> Data in
                     let preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
                     let identity = try LocalPDFSigner.current(id, from: source)
-                    let signed = try LocalPDFSigner.sign(preparation, with: identity)
+                    let signed = try LocalPDFSigner.sign(preparation, with: identity, signingTime: dated)
                     try LocalPDFSigner.verifyPDF(signed, certificate: identity.certificate)
                     return signed
                 }.value

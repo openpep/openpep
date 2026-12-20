@@ -110,7 +110,10 @@ impressão digital SHA-256 do certificado, a origem e o nome do titular sem CPF,
 nunca a chave, a senha ou o PDF. Ao abrir um PDF, consulta só essa origem e
 seleciona o padrão; se ele não aparecer, não seleciona outro e explica o que
 fazer. Os Ajustes (⌘,) mostram o padrão, permitem esquecê-lo e definem o
-tamanho da assinatura (pequeno por padrão). O app avisa quando o certificado
+tamanho da assinatura (pequeno por padrão) e se ela leva data e hora (sim, por
+padrão): o horário de assinatura no CMS, o `/M` do PDF e a linha “em 16/12/2026
+às 09:00 (UTC-3)” no selo, todos pelo relógio do Mac. É a hora declarada por
+quem assina, não um carimbo do tempo de uma ACT. O app avisa quando o certificado
 vence em até 30 dias.
 
 A lista traz “Não encontrou o seu certificado?”, aberto no primeiro uso e
