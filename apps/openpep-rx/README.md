@@ -113,6 +113,13 @@ fazer. Os Ajustes (⌘,) mostram o padrão, permitem esquecê-lo e definem o
 tamanho da assinatura (pequeno por padrão). O app avisa quando o certificado
 vence em até 30 dias.
 
+A lista traz “Não encontrou o seu certificado?”, aberto no primeiro uso e
+quando nada aparece. Para o A1, “Importar certificado…” entrega o `.pfx` ou
+`.p12` ao Acesso às Chaves, que pede a senha e o importa; o app não lê o
+arquivo nem a senha. Para o VIDaaS, orienta a instalar e deixar aberto o VIDaaS
+Connect e, se o certificado sumir, usar Meus certificados › ⋯ › Recarregar
+certificados. A lista se atualiza quando o app volta ao primeiro plano.
+
 ### Como funciona
 
 O código está em [`mac/`](mac). A preparação do PDF é a mesma de

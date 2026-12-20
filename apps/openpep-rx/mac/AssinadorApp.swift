@@ -192,6 +192,8 @@ extension ContentView {
 /// The certificate sheet: one list, whatever holds the key (VIDaaS or the keychain).
 struct CertificatePicker: View {
     @ObservedObject var model: SignerModel
+    /// Open on first use (no default yet); afterwards it stays one line, until the list comes back empty.
+    @State private var showHelp = Preferences.shared.certificate == nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -210,14 +212,13 @@ struct CertificatePicker: View {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Procurando certificados…").foregroundStyle(.secondary) }
                 }
             }
-            .frame(minHeight: 150)
+            .frame(height: 160)
             Toggle("Usar como padrão (não perguntar de novo)", isOn: $model.rememberAsDefault)
             if let note = model.pickerNote {
                 Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Não encontrou o seu? Abra o VIDaaS Connect, ou importe o arquivo .pfx no Acesso às Chaves, e atualize a lista.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            DisclosureGroup("Não encontrou o seu certificado?", isExpanded: $showHelp) { CertificateHelp(model: model).padding(.top, 6) }
+                .font(.callout)
             HStack {
                 Button("Atualizar lista") { model.reloadChoices() }.disabled(model.loadingChoices)
                 Spacer()
@@ -228,6 +229,39 @@ struct CertificatePicker: View {
             }
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: 480)
+        // The sheet follows its content, so opening the help makes it taller instead of cutting the text.
+        .fixedSize(horizontal: false, vertical: true)
+        // Back from Acesso às Chaves or the VIDaaS Connect: the list shows what was imported or unlocked meanwhile.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.reloadChoices() }
+        .onChange(of: model.loadingChoices) { if !model.loadingChoices, model.choices.isEmpty { showHelp = true } }
+    }
+}
+
+/// How to get a certificate onto the list: an A1 file goes into Acesso às Chaves; VIDaaS needs the Connect running.
+struct CertificateHelp: View {
+    @ObservedObject var model: SignerModel
+    static let vidaasConnect = URL(string: "https://validcertificadora.com.br/pages/o-que-e-o-vidaas-connect")!
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Certificado A1 (arquivo .pfx ou .p12)").fontWeight(.semibold)
+                Text("Importe o arquivo uma vez. O Acesso às Chaves pede a senha do arquivo e guarda o certificado neste Mac.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Importar certificado…") { model.importCertificate() }
+                    .help("Abre o arquivo no Acesso às Chaves, que pede a senha e o importa para este Mac")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Certificado em nuvem VIDaaS").fontWeight(.semibold)
+                Text("""
+                1. Instale o VIDaaS Connect para Mac, da Valid, e entre nele com o app VIDaaS do celular.
+                2. Deixe o Connect aberto enquanto assina: é por ele que o Assinador encontra o certificado.
+                3. Se o certificado não aparecer: no Connect, abra Meus certificados, clique em ⋯ no canto superior direito e escolha Recarregar certificados. Depois clique em Atualizar lista; se ainda faltar, feche e abra o OpenPEP Assinador.
+                """).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Link("Baixar o VIDaaS Connect (site da Valid)", destination: Self.vidaasConnect)
+            }
+        }
+        .font(.callout)
     }
 }

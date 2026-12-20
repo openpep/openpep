@@ -169,7 +169,7 @@ import UniformTypeIdentifiers
         }
         // Another holder is never selected in place of the default.
         status = source == .vidaas
-            ? "O certificado padrão não apareceu no VIDaaS Connect. Abra e autentique o Connect (se já estiver aberto, reinicie os certificados nele) e clique em Assinar."
+            ? "O certificado padrão não apareceu no VIDaaS Connect. Deixe o Connect aberto e autenticado; se já estiver, abra Meus certificados nele, clique em ⋯ e escolha Recarregar certificados. Depois clique em Assinar; se ainda faltar, feche e abra o OpenPEP Assinador."
             : "O certificado padrão não está no Keychain deste Mac. Clique em Assinar para escolher outro."
         return false
     }
@@ -212,8 +212,28 @@ import UniformTypeIdentifiers
                 }
             }
             pickerNote = choices.isEmpty
-                ? "Nenhum certificado ICP-Brasil encontrado. Se usa VIDaaS, abra e autentique o VIDaaS Connect; se tem um arquivo .pfx, importe-o no Acesso às Chaves. Depois, atualize a lista."
+                ? "Nenhum certificado ICP-Brasil encontrado neste Mac. Veja abaixo como incluir o seu; a lista se atualiza quando você volta a esta janela."
                 : problems.first
+        }
+    }
+
+    /// “Importar certificado…”: hands the .pfx or .p12 to Acesso às Chaves, which asks for its password and imports it
+    /// into the login keychain, as a double click in the Finder would. The app reads neither the file nor the password;
+    /// the sheet reloads the list when the person comes back to it.
+    func importCertificate() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pkcs12]
+        panel.allowsMultipleSelection = false
+        panel.message = "Escolha o arquivo .pfx ou .p12 do seu certificado A1. A senha do arquivo é pedida pelo Acesso às Chaves."
+        panel.prompt = "Importar"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let keychainAccess = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.keychainaccess") else {
+            pickerNote = "Acesso às Chaves não encontrado. Dê dois cliques no arquivo no Finder para importá-lo."; return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: keychainAccess, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            guard let error else { return }
+            let text = error.localizedDescription
+            Task { @MainActor in self.pickerNote = "O Acesso às Chaves não abriu o arquivo: \(text)" }
         }
     }
 
