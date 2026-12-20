@@ -12,6 +12,8 @@ import Security
 ///   --check-keep-position <in.pdf>                       scroll offsets before and after swapping the document
 ///   --check-fit <in.pdf> <width> <height>               whole first page in view after opening, as the app does
 ///   --check-default <cases.json>                         default certificate choice, expiry notices, saved preferences
+///   --check-sign <in.pdf> <out.pdf> <options.json> <synthetic.p12> <password>
+///                                                        prepares and signs as the app does, with a PKCS#12 kept in memory
 /// Only synthetic files and the public embedded CAs are passed; no keychain, token or network is used.
 /// Preferences are read and written in a throwaway suite, never in the app's own.
 enum SelfCheck {
@@ -28,6 +30,32 @@ enum SelfCheck {
                 } catch LocalSignerError.message(let text) {
                     FileHandle.standardError.write(Data((text + "\n").utf8)); exit(2)
                 } catch { exit(1) }
+            }
+            RunLoop.main.run()
+            exit(1)
+        case ("--check-sign", 7):
+            // The synthetic identity is imported into this process's memory only (kSecImportToMemoryOnly), never into a keychain.
+            Task { @MainActor in
+                do {
+                    let options = arguments[4], dated = (try? JSONSerialization.jsonObject(with: Data(options.utf8)) as? [String: Any])?["signingTime"] as? Bool == true
+                    let prepared = try await PDFPreparer(resources: Bundle.main.resourceURL!).prepare(try Data(contentsOf: URL(fileURLWithPath: arguments[2])), options: options)
+                    var items: CFArray?
+                    let imported = SecPKCS12Import(try Data(contentsOf: URL(fileURLWithPath: arguments[5])) as CFData,
+                                                   [kSecImportExportPassphrase: arguments[6], kSecImportToMemoryOnly: true] as CFDictionary, &items)
+                    if imported != errSecSuccess { FileHandle.standardError.write(Data("PKCS#12 sintético não importado: \(imported)\n".utf8)) }
+                    guard imported == errSecSuccess,
+                          let first = (items as? [[String: Any]])?.first, let value = first[kSecImportItemIdentity as String] else { exit(1) }
+                    let reference = value as! SecIdentity
+                    var certificate: SecCertificate?
+                    guard SecIdentityCopyCertificate(reference, &certificate) == errSecSuccess, let certificate else { exit(1) }
+                    let identity = LocalPDFSigner.Identity(reference: reference, certificate: SecCertificateCopyData(certificate) as Data, name: "TITULAR SINTETICO")
+                    let signed = try LocalPDFSigner.sign(try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range), with: identity, signingTime: dated)
+                    try LocalPDFSigner.verifyPDF(signed, certificate: identity.certificate)
+                    try signed.write(to: URL(fileURLWithPath: arguments[3]))
+                    exit(0)
+                } catch LocalSignerError.message(let text) {
+                    FileHandle.standardError.write(Data((text + "\n").utf8)); exit(2)
+                } catch { FileHandle.standardError.write(Data("\(error)\n".utf8)); exit(1) }
             }
             RunLoop.main.run()
             exit(1)
@@ -113,29 +141,33 @@ enum SelfCheck {
         case ("--check-default", 3):
             struct Pick: Decodable { let saved: DefaultCertificate?; let source: String; let listed: [String] }
             struct Expiry: Decodable { let notAfter: Date; let now: Date }
-            struct Cases: Decodable { let picks: [Pick]; let expiry: [Expiry]; let suite: String }
+            struct Stamp: Decodable { let date: Date; let zone: String }
+            struct Cases: Decodable { let picks: [Pick]; let expiry: [Expiry]; let stamps: [Stamp]; let suite: String }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let cases = try? decoder.decode(Cases.self, from: data),
                   cases.suite.hasSuffix(".selfcheck") else { exit(1) }
             let picks = cases.picks.map { DefaultCertificate.pick($0.saved, source: $0.source, listed: $0.listed) as Any? ?? NSNull() }
             let expiry = cases.expiry.map { DefaultCertificate.expiryNotice($0.notAfter, now: $0.now) as Any? ?? NSNull() }
+            let stamps = cases.stamps.map { PDFPreparer.stampTime($0.date, zone: TimeZone(identifier: $0.zone)!) }
             // Round trip: remember, read back in a new instance, change the size, forget, read back again.
             let trip: [String: Bool] = MainActor.assumeIsolated {
                 guard let store = UserDefaults(suiteName: cases.suite) else { exit(1) }
                 store.removePersistentDomain(forName: cases.suite)
                 defer { store.removePersistentDomain(forName: cases.suite) }
                 let first = Preferences(store)
-                let empty = first.certificate == nil && first.size == 140
+                let empty = first.certificate == nil && first.size == 140 && first.includeTime
                 first.remember(DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA"))
                 first.size = 230
+                first.includeTime = false
                 let second = Preferences(store)
                 let kept = second.certificate == DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA") && second.size == 230
                 second.forget()
                 let third = Preferences(store)
-                return ["startsEmpty": empty, "kept": kept, "forgotten": third.certificate == nil, "sizeKept": third.size == 230]
+                return ["startsEmpty": empty, "kept": kept, "forgotten": third.certificate == nil, "sizeKept": third.size == 230,
+                        "timeOffKept": !third.includeTime]
             }
-            let out = try! JSONSerialization.data(withJSONObject: ["picks": picks, "expiry": expiry, "roundTrip": trip])
+            let out = try! JSONSerialization.data(withJSONObject: ["picks": picks, "expiry": expiry, "stamps": stamps, "roundTrip": trip])
             print(String(decoding: out, as: UTF8.self))
             exit(0)
         default:
