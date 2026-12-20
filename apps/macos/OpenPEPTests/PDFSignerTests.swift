@@ -23,6 +23,31 @@ struct PDFSignerTests {
         #expect(!SigningCertificateMemory(defaults: defaults).includesTime)
     }
 
+    /// The stamp sizes of the OpenPEP Assinador: Pequena until another is chosen, kept, and never an unknown width.
+    @Test func theStampSizeStartsSmallAndIsKept() throws {
+        let (defaults, name) = try Self.defaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(SigningCertificateMemory.stampSizes.map(\.1) == [140, 180, 230])
+        #expect(SigningCertificateMemory(defaults: defaults).stampSize == 140)
+        SigningCertificateMemory(defaults: defaults).stampSize = 230
+        #expect(SigningCertificateMemory(defaults: defaults).stampSize == 230)
+        defaults.set(999.0, forKey: SigningCertificateMemory.stampSizeKey)
+        #expect(SigningCertificateMemory(defaults: defaults).stampSize == 140)
+    }
+
+    /// The certificate help fits the picker's width and draws both parts, A1 and VIDaaS. Drawn alone: the picker
+    /// itself would consult this Mac's real certificates.
+    @Test func theCertificateHelpFitsThePicker() async throws {
+        let help = CertificateHelp().frame(width: 472, alignment: .leading)
+        let (view, window) = Self.host(AnyView(help), width: 472, height: 420)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(view.fittingSize.width <= 472)
+        let bitmap = try Self.snapshot(view, name: "ajuda-certificado")
+        #expect(Self.ink(in: bitmap, from: 0, to: 0.9, rows: 0.05...0.45) > 0.01)
+        #expect(Self.ink(in: bitmap, from: 0, to: 0.9, rows: 0.5...0.95) > 0.01)
+    }
+
     /// With the date, the stamp's line, the PDF's /M and the CMS signing time are all there; without it, none of them.
     /// Signed with a synthetic certificate made for the test and kept in memory.
     @Test(arguments: [true, false])
