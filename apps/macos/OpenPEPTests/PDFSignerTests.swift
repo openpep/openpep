@@ -35,6 +35,37 @@ struct PDFSignerTests {
         #expect(SigningCertificateMemory(defaults: defaults).stampSize == 140)
     }
 
+    /// Another size in the confirmation keeps the stamp's centre, and never lets it leave the page.
+    @Test func resizingKeepsTheCentreInsideThePage() {
+        let placed = PlacementView.Placement(page: 2, x: 0.4, y: 0.5, width: 0.2, height: 0.05)
+        let larger = LocalDocumentSigningView.resized(placed, by: 1.5)
+        #expect(larger.page == 2)
+        #expect(abs(larger.width - 0.3) < 1e-9 && abs(larger.height - 0.075) < 1e-9)
+        #expect(abs((larger.x + larger.width / 2) - 0.5) < 1e-9 && abs((larger.y + larger.height / 2) - 0.525) < 1e-9)
+        let corner = LocalDocumentSigningView.resized(.init(page: 1, x: 0.8, y: 0.95, width: 0.2, height: 0.05), by: 1.6)
+        #expect(corner.x >= 0 && corner.x + corner.width <= 1 + 1e-9 && corner.y + corner.height <= 1 + 1e-9)
+    }
+
+    /// The confirmation draws its question, the discreet size choice when there is a stamp, and its three buttons.
+    @Test(arguments: [true, false])
+    func theConfirmationOffersTheSizeOnlyWithAStamp(stamped: Bool) async throws {
+        var size: CGFloat = 140
+        let sheet = SigningReviewSheet(title: "declaracao-sintetica.pdf",
+            message: "Como MEDICA SINTETICA, com a marca na página 1. O VIDaaS ou o macOS podem pedir autorização. A assinatura não pode ser desfeita.",
+            size: stamped ? Binding(get: { size }, set: { size = $0 }) : nil, canSign: true,
+            onSign: {}, onAdjust: {}, onCancel: {})
+        let host = NSHostingView(rootView: sheet)
+        #expect(host.fittingSize.width <= 380)
+        let (view, window) = Self.host(AnyView(sheet), width: 380, height: host.fittingSize.height)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        _ = try Self.snapshot(view, name: "confirmacao-" + (stamped ? "com-selo" : "sem-selo"))
+        // The size row adds height only when there is a stamp to resize.
+        let plain = NSHostingView(rootView: SigningReviewSheet(title: sheet.title, message: sheet.message, size: nil,
+            canSign: true, onSign: {}, onAdjust: {}, onCancel: {}))
+        #expect((host.fittingSize.height > plain.fittingSize.height) == stamped)
+    }
+
     /// The certificate help fits the picker's width and draws both parts, A1 and VIDaaS. Drawn alone: the picker
     /// itself would consult this Mac's real certificates.
     @Test func theCertificateHelpFitsThePicker() async throws {

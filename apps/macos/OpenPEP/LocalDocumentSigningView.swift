@@ -61,6 +61,8 @@ struct LocalDocumentSigningView: View {
     @State private var error: String?
     /// Workspace: the stamp (or no mark) is prepared and waits for the confirmation that authorizes the signature.
     @State private var reviewing = false
+    /// Width the stamp was placed with; the confirmation can change it in place.
+    @State private var placedSize: CGFloat = 140
     /// Workspace: the signed copy was saved at least once.
     @State private var saved = false
     @State private var currentPage = 1
@@ -133,11 +135,22 @@ struct LocalDocumentSigningView: View {
                             isPresented: $confirming, titleVisibility: .visible) {
             Button("Confirmar assinatura") { sign() }
         } message: { Text("O VIDaaS ou o macOS podem solicitar autorização. A operação não será repetida automaticamente.") }
-        .alert("Assinar \(title)?", isPresented: $reviewing) {
-            Button("Assinar") { sign() }.keyboardShortcut(.defaultAction)
-            Button("Mudar posição") { startPlacing() }
-            Button("Cancelar", role: .cancel) { resetStamp() }
-        } message: { Text(reviewMessage) }
+    }
+
+    /// The stamp placed again at another width, around the same centre, and prepared again behind the confirmation.
+    private func resize(to size: CGFloat) {
+        guard let placement, size != placedSize, !busy else { return }
+        let resized = Self.resized(placement, by: Double(size / placedSize))
+        memory.stampSize = size
+        placedSize = size
+        self.placement = resized
+        Task { @MainActor in _ = await prepareStamp(at: resized) }
+    }
+    /// Scales a placement around its centre, kept inside the page.
+    static func resized(_ p: PlacementView.Placement, by factor: Double) -> PlacementView.Placement {
+        let w = min(p.width * factor, 1), h = min(p.height * factor, 1)
+        let x = min(max(0, p.x + (p.width - w) / 2), 1 - w), y = min(max(0, p.y + (p.height - h) / 2), 1 - h)
+        return .init(page: p.page, x: x, y: y, width: w, height: h)
     }
 
     /// The sheet over the record: title, preview, certificate, placement and Assinar.
@@ -240,6 +253,14 @@ struct LocalDocumentSigningView: View {
         .dropDestination(for: URL.self) { urls, _ in drop(urls) } isTargeted: { dropping = $0 }
         .overlay { if dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 3).allowsHitTesting(false) } }
         .background { shortcuts }
+        .sheet(isPresented: $reviewing) {
+            SigningReviewSheet(title: title, message: reviewMessage,
+                size: stamped ? Binding(get: { placedSize }, set: { resize(to: $0) }) : nil,
+                canSign: !busy && preparation != nil,
+                onSign: { reviewing = false; sign() },
+                onAdjust: { reviewing = false; startPlacing() },
+                onCancel: { reviewing = false; resetStamp() })
+        }
     }
 
     /// Page and zoom keys, as in the OpenPEP Assinador. Kept apart from the bar, so they work while a narrow bar hides zoom.
@@ -374,7 +395,8 @@ struct LocalDocumentSigningView: View {
         placing = true; error = nil
         // The workspace says it in the banner above the document.
         hint = layout == .workspace ? nil : "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
-        pdfView.startPlacing(size: layout == .workspace ? memory.stampSize : DocumentStamp.size, name: certificateName(certificate.identity.name), brand: DocumentStamp.brand(certificate.source),
+        placedSize = layout == .workspace ? memory.stampSize : DocumentStamp.size
+        pdfView.startPlacing(size: placedSize, name: certificateName(certificate.identity.name), brand: DocumentStamp.brand(certificate.source),
             time: layout == .workspace && memory.includesTime ? PDFPreparer.stampTime(Date()) : nil,
             logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
             onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
@@ -476,5 +498,43 @@ struct LocalDocumentSigningView: View {
             do { try await onSigned(signed); onClose() }
             catch { self.error = "O PDF assinado permanece nesta janela. Tente guardar novamente. " + error.localizedDescription }
         }
+    }
+}
+
+/// The Assinador's confirmation: what will be signed, a discreet stamp size, and Assinar, Ajustar posição or Cancelar.
+struct SigningReviewSheet: View {
+    let title: String
+    let message: String
+    /// The stamp's width, when there is a stamp to resize.
+    let size: Binding<CGFloat>?
+    let canSign: Bool
+    let onSign: () -> Void
+    let onAdjust: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Assinar \(title)?").font(.headline)
+            Text(message).font(.callout).foregroundStyle(.secondary)
+            if let size {
+                HStack(spacing: 8) {
+                    Text("Tamanho da assinatura").font(.caption).foregroundStyle(.secondary)
+                    Picker("Tamanho da assinatura", selection: size) {
+                        ForEach(SigningCertificateMemory.stampSizes, id: \.1) { Text($0.0).tag($0.1) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                    .disabled(!canSign)
+                }
+            }
+            HStack {
+                Button("Cancelar", action: onCancel).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Ajustar posição", action: onAdjust)
+                Button("Assinar", action: onSign).buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction).disabled(!canSign)
+            }
+            .padding(.top, 4)
+        }
+        .padding(20).frame(width: 380)
     }
 }
