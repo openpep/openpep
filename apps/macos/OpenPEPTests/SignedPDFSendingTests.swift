@@ -31,7 +31,7 @@ struct SignedPDFSendingTests {
         #expect(choose.host == "wa.me" && choose.query?.contains("phone") == false && choose.query?.contains("text=") == true)
     }
 
-    /// Without a writable record there is no patient to choose; with one, the patient choice appears.
+    /// Without a writable record there is no patient to choose; with one, only its active patients, and the choice appears.
     @Test func thePatientChoiceAppearsOnlyWithPatients() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "openpep-envio-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -43,17 +43,28 @@ struct SignedPDFSendingTests {
             input: PatientRecordInput(fullName: "Paciente Sintética de Envio", preferredName: nil, birthDate: nil,
                                       contacts: [], identifiers: [], alerts: []),
             createdAt: date)
-        let patients = try VaultReader().open(vault.url).patients
-        #expect(patients.count == 1)
+        let archived = try PatientCreator().createRegistered(in: vault.url,
+            identity: PatientCreationIdentity(patientID: "pt_0198f5c2-0000-7000-8000-000000000042"),
+            input: PatientRecordInput(fullName: "Paciente Sintético Arquivado", preferredName: nil, birthDate: nil,
+                                      contacts: [], identifiers: [], alerts: []),
+            createdAt: date)
+        _ = try PatientEditor().update(patient: archived, input: PatientRecordInput(fullName: "Paciente Sintético Arquivado",
+            preferredName: nil, birthDate: nil, contacts: [], identifiers: [], alerts: []), status: .archived)
+        let summary = try VaultReader().open(vault.url)
+        #expect(summary.writingAllowed && summary.patients.count == 2)
+        // Only active patients, and none without a record.
+        let patients = PDFSignerView.recordPatients(in: summary)
+        #expect(patients.map(\.displayName) == ["Paciente Sintética de Envio"])
+        #expect(PDFSignerView.recordPatients(in: nil).isEmpty)
         let file = root.appending(path: "declaracao-sintetica-assinado.pdf")
         func height(_ patients: [PatientSummary]) -> CGFloat {
             NSHostingView(rootView: SignedPDFSendView(file: file, patients: patients, savedTo: [],
-                onSaveToRecord: { _ in false }, onClose: {})).fittingSize.height
+                onSaveToRecord: { _ in nil }, onClose: {})).fittingSize.height
         }
         #expect(height(patients) > height([]))
         if let folder = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
             let view = NSHostingView(rootView: SignedPDFSendView(file: file, patients: patients, savedTo: [],
-                onSaveToRecord: { _ in false }, onClose: {}).background(Color(nsColor: .windowBackgroundColor)))
+                onSaveToRecord: { _ in nil }, onClose: {}).background(Color(nsColor: .windowBackgroundColor)))
             view.frame = NSRect(origin: .zero, size: view.fittingSize)
             view.layoutSubtreeIfNeeded()
             let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))

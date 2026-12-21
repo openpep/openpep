@@ -26,13 +26,20 @@ struct PDFSignerView: View {
     private var memory = SigningCertificateMemory.shared
     /// Active patients of the open record when it can be written; empty without one.
     private var patients: [PatientSummary] = []
-    private var saveToRecord: (Data, String, PatientSummary) -> Bool = { _, _, _ in false }
+    private var saveToRecord: (Data, String, PatientSummary) async -> String? = { _, _, _ in "Abra um prontuário." }
     @State private var signed: Data?
 
     init() {}
-    init(patients: [PatientSummary], saveToRecord: @escaping (Data, String, PatientSummary) -> Bool) {
+    init(patients: [PatientSummary], saveToRecord: @escaping (Data, String, PatientSummary) async -> String?) {
         self.patients = patients
         self.saveToRecord = saveToRecord
+    }
+
+    /// The patients "Enviar…" offers: active ones of the open record, by name, only when the record can be written.
+    static func recordPatients(in summary: VaultSummary?) -> [PatientSummary] {
+        guard let summary, summary.writingAllowed else { return [] }
+        return summary.patients.filter { !$0.isArchived }
+            .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
     #if DEBUG
     /// Opens a synthetic PDF for hosting tests, as if it had been dropped, with their own certificate memory.
@@ -55,9 +62,9 @@ struct PDFSignerView: View {
             if let saved, let chosen, let signed {
                 SignedPDFSendView(file: saved, patients: patients, savedTo: savedTo,
                     onSaveToRecord: { patient in
-                        guard saveToRecord(signed, chosen.name, patient) else { return false }
-                        savedTo.insert(patient.patientID)
-                        return true
+                        let failure = await saveToRecord(signed, chosen.name, patient)
+                        if failure == nil { savedTo.insert(patient.patientID) }
+                        return failure
                     },
                     onClose: { sending = false })
             }

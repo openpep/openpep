@@ -14,8 +14,8 @@ struct SignedPDFSendView: View {
     let patients: [PatientSummary]
     /// Patients whose record already got this signed copy, so it is not imported twice.
     let savedTo: Set<String>
-    /// Starts the import into the patient's record; false when it could not start.
-    let onSaveToRecord: (PatientSummary) -> Bool
+    /// Imports into the patient's record and waits: nil when it is there, otherwise why not.
+    let onSaveToRecord: (PatientSummary) async -> String?
     let onClose: () -> Void
 
     @State private var patientID = ""
@@ -27,6 +27,7 @@ struct SignedPDFSendView: View {
     @State private var confirmsSave = false
     @State private var sendsAfterSaving = true
     @State private var opened = false
+    @State private var saving = false
     @State private var notice: String?
     @State private var error: String?
     @State private var mailService: NSSharingService?
@@ -73,7 +74,8 @@ struct SignedPDFSendView: View {
                     .textFieldStyle(.roundedBorder)
                 Text(patient == nil
                     ? "Sem destinatário, você escolhe para quem enviar no " + (channel == .email ? "e-mail." : "WhatsApp.")
-                    : "Sem " + (channel == .email ? "e-mail" : "celular") + " no cadastro. Digite um ou escolha no " + (channel == .email ? "e-mail." : "WhatsApp."))
+                    : (channel == .email ? "Sem e-mail válido no cadastro." : "Sem celular com código do país (+55) no cadastro.")
+                        + " Digite um ou escolha no " + (channel == .email ? "e-mail." : "WhatsApp."))
                     .font(.callout).foregroundStyle(typedIsValid ? .secondary : Color.red)
             } else {
                 Picker(channel == .email ? "E-mail" : "Celular",
@@ -90,6 +92,7 @@ struct SignedPDFSendView: View {
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
             HStack {
                 Button(opened ? "Concluir" : "Fechar", action: onClose).keyboardShortcut(.cancelAction)
+                if saving { ProgressView().controlSize(.small).padding(.leading, 6) }
                 Spacer()
                 if savesToRecord {
                     Button("Só guardar") { sendsAfterSaving = false; confirmsSave = true }
@@ -99,7 +102,9 @@ struct SignedPDFSendView: View {
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!typedIsValid)
             }
+            .disabled(saving)
         }
+        .interactiveDismissDisabled(saving)
         .padding(24).frame(width: 480)
         .onChange(of: patientID) { _, _ in contactID = ""; typed = ""; keepsInRecord = true; error = nil }
         .onChange(of: channel) { _, _ in contactID = ""; typed = ""; error = nil }
@@ -110,12 +115,23 @@ struct SignedPDFSendView: View {
         }
     }
 
+    /// Sends only once the PDF is in the record; if it is not, nothing is sent and saving can be tried again.
     private func saveThenSend() {
-        guard let patient else { return }
+        guard let patient, !saving else { return }
         error = nil
-        guard onSaveToRecord(patient) else { error = "Não foi possível guardar no prontuário agora. Nada foi enviado."; return }
-        notice = "Guardando no prontuário de \(patient.displayName). Se algo falhar, o OpenPEP avisa."
-        if sendsAfterSaving { compose() }
+        notice = "Guardando no prontuário de \(patient.displayName)…"
+        saving = true
+        Task {
+            let failure = await onSaveToRecord(patient)
+            saving = false
+            if let failure {
+                notice = nil
+                error = "Não foi guardado no prontuário. \(failure) Nada foi enviado."
+                return
+            }
+            notice = "Guardado no prontuário de \(patient.displayName)."
+            if sendsAfterSaving { compose() }
+        }
     }
 
     private func compose() {
