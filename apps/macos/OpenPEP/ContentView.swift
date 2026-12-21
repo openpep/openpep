@@ -1213,7 +1213,23 @@ struct ContentView: View {
         #if DEBUG
         if let previewSigner { return previewSigner }
         #endif
-        return PDFSignerView()
+        // Patients only when the open record can be written; the Assinador works without one.
+        let patients = summary?.writingAllowed == true
+            ? (summary?.patients ?? []).filter { !$0.isArchived }
+                .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+            : []
+        return PDFSignerView(patients: patients, saveToRecord: { saveSignedPDFToRecord($0, name: $1, patient: $2) })
+    }
+
+    /// The Assinador's "Guardar no prontuário": the same import as "Assinar PDF e importar…", not bound to an encounter.
+    /// Returns whether the import started; its result is shown as for any import.
+    @MainActor
+    private func saveSignedPDFToRecord(_ signed: Data, name: String, patient: PatientSummary) -> Bool {
+        guard summary?.writingAllowed == true, !patient.isArchived else { return false }
+        do { try stageSignedPDF(signed, for: LoosePDFSigning(patient: patient, encounterID: nil, name: name, data: signed)) }
+        catch { errorMessage = error.localizedDescription; return false }
+        importSignedPDF()
+        return isImportingDocuments || documentImportContext != nil
     }
 
     @ViewBuilder
