@@ -93,20 +93,30 @@ extension DocumentCertificate {
 }
 
 /// Lists the certificates of VIDaaS Connect and of this Mac's keychain and returns the one chosen.
+/// As in the OpenPEP Assinador, each source shows up as soon as it answers, the keychain first: the keychain answers
+/// at once, while asking the tokens waits on VIDaaS Connect, which can hold it for half a minute when open but not answering.
 struct SigningCertificatePicker: View {
     /// From Ajustes the choice is always the preferred one.
     var settingPreferred = false
     let onChoose: (DocumentCertificate, Bool) -> Void
     let onCancel: () -> Void
-    @State private var certificates: [DocumentCertificate] = []
+    @State private var found: [LocalPDFSigner.Source: [DocumentCertificate]] = [:]
+    @State private var notes: [LocalPDFSigner.Source: String] = [:]
+    @State private var pending: Set<LocalPDFSigner.Source> = []
+    @State private var anchorsIssue: String?
     @State private var selected = ""
+    /// A certificate clicked on the list stays chosen when another source answers later.
+    @State private var picked = false
     @State private var asPreferred = false
-    @State private var loading = false
-    @State private var notes: [String] = []
     /// Open on first use (no preferred certificate yet), and whenever the list comes back empty.
     @State private var showHelp = SigningCertificateMemory.shared.preferred == nil
 
+    private static let order: [LocalPDFSigner.Source] = [.keychain, .vidaas]
+    private var certificates: [DocumentCertificate] { Self.order.flatMap { found[$0] ?? [] } }
     private var choice: DocumentCertificate? { certificates.first { $0.id == selected } }
+    private var shownNotes: [String] {
+        Self.order.filter { !pending.contains($0) }.compactMap { notes[$0] } + [anchorsIssue].compactMap { $0 }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -114,64 +124,76 @@ struct SigningCertificatePicker: View {
             Text(settingPreferred ? "Usado sem perguntar a cada sessão; na hora de assinar ainda dá para trocar."
                 : "VIDaaS Connect ou certificado A1 do Keychain. A escolha vale até fechar o OpenPEP ou bloquear a tela.")
                 .foregroundStyle(.secondary)
-            if loading { ProgressView("Consultando os certificados…").controlSize(.small) }
-            Picker("Certificado", selection: $selected) {
-                ForEach(certificates) { certificate in
-                    Text(SigningCertificateChoice(certificate).label).tag(certificate.id)
+            if !certificates.isEmpty {
+                Picker("Certificado", selection: Binding(get: { selected }, set: { selected = $0; picked = true })) {
+                    ForEach(certificates) { certificate in
+                        Text(SigningCertificateChoice(certificate).label).tag(certificate.id)
+                    }
                 }
+                .pickerStyle(.radioGroup).labelsHidden()
             }
-            .pickerStyle(.radioGroup).labelsHidden()
-            .disabled(loading)
             if let choice { Text(choice.chainNote).font(.callout).foregroundStyle(.secondary) }
-            ForEach(notes, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+            if !pending.isEmpty {
+                ProgressView(pending == [.vidaas] ? "Consultando o VIDaaS Connect…" : "Consultando os certificados…")
+                    .controlSize(.small)
+            }
+            ForEach(shownNotes, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
             DisclosureGroup("Não encontrou o seu certificado?", isExpanded: $showHelp) { CertificateHelp().padding(.top, 6) }
                 .font(.callout)
             if !settingPreferred {
                 Toggle("Usar sempre este certificado (fica em Ajustes › Dados do médico)", isOn: $asPreferred)
             }
             HStack {
-                Button("Consultar de novo") { load() }.disabled(loading)
+                Button("Consultar de novo") { load(Self.order) }.disabled(!pending.isEmpty)
                 Spacer()
                 Button("Cancelar", action: onCancel).keyboardShortcut(.cancelAction)
                 Button(settingPreferred ? "Usar como preferido" : "Usar este certificado") {
                     if let choice { onChoose(choice, settingPreferred || asPreferred) }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(loading || choice == nil)
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(choice == nil)
             }
         }
         .padding(24).frame(width: 520)
-        .task { load() }
-        // Back from Acesso às Chaves or the VIDaaS Connect: the list shows what was imported or unlocked meanwhile.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in load() }
+        .task { load(Self.order) }
+        // Back from Acesso às Chaves the list shows what was imported meanwhile. Only the keychain is read again, as it
+        // answers at once; VIDaaS is asked when the sheet opens and on Consultar de novo, as the help says.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in load([.keychain]) }
     }
 
-    /// Each source is read on its own, so a keychain that cannot be read never hides VIDaaS.
-    private func load() {
-        guard !loading else { return }
-        loading = true
-        Task { @MainActor in
-            defer { loading = false }
-            var found: [DocumentCertificate] = []
-            var notes: [String] = []
-            do {
-                let anchors = try DocumentCertificate.anchors()
-                for source in [LocalPDFSigner.Source.vidaas, .keychain] {
-                    do {
-                        let listed = try await DocumentCertificate.list(source, anchors: anchors)
-                        if listed.isEmpty {
-                            notes.append(source == .vidaas ? "Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect e consulte de novo."
-                                : "Nenhum certificado ICP-Brasil com chave no Keychain deste Mac.")
-                        }
-                        found += listed
-                    } catch { notes.append(error.localizedDescription) }
+    /// Each source is read on its own, so a keychain that cannot be read never hides VIDaaS, and a VIDaaS Connect
+    /// that does not answer never holds up the keychain.
+    private func load(_ sources: [LocalPDFSigner.Source]) {
+        let anchors: ICPBrasil.Anchors
+        do { anchors = try DocumentCertificate.anchors(); anchorsIssue = nil }
+        catch { anchorsIssue = error.localizedDescription; showHelp = true; return }
+        for source in sources where !pending.contains(source) {
+            pending.insert(source)
+            Task { @MainActor in
+                do {
+                    let listed = try await DocumentCertificate.list(source, anchors: anchors)
+                    found[source] = listed
+                    notes[source] = listed.isEmpty
+                        ? (source == .vidaas ? "Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect e consulte de novo."
+                            : "Nenhum certificado ICP-Brasil com chave no Keychain deste Mac.")
+                        : nil
+                } catch {
+                    found[source] = []
+                    notes[source] = error.localizedDescription
                 }
-            } catch { notes.append(error.localizedDescription) }
-            certificates = found
-            self.notes = notes
-            if found.isEmpty { showHelp = true }
-            let remembered = SigningCertificateMemory.shared.current?.id
-            // A choice already made survives the list being consulted again (back from Acesso às Chaves, for instance).
-            selected = found.first { $0.id == selected }?.id ?? found.first { $0.id == remembered }?.id ?? found.first?.id ?? ""
+                pending.remove(source)
+                select()
+                if pending.isEmpty, certificates.isEmpty { showHelp = true }
+            }
         }
+    }
+
+    /// A certificate clicked on the list stays chosen while it is listed; until then the remembered one is preselected
+    /// as soon as its source answers, otherwise the first.
+    private func select() {
+        let ids = Set(certificates.map(\.id))
+        if picked, ids.contains(selected) { return }
+        picked = false
+        if let remembered = SigningCertificateMemory.shared.current?.id, ids.contains(remembered) { selected = remembered }
+        else if !ids.contains(selected) { selected = certificates.first?.id ?? "" }
     }
 }
 
