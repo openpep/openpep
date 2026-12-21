@@ -161,7 +161,7 @@ struct PDFSignerTests {
         let (view, window) = Self.host(sheet, width: 800, height: 760)
         defer { window.orderOut(nil) }
         var bitmap = try Self.snapshot(view, name: "assinatura-folha")
-        let deadline = Date().addingTimeInterval(60)
+        let deadline = Date().addingTimeInterval(20)
         // The hint's row: left half, just above the bottom padding.
         while Self.ink(in: bitmap, from: 0.03, to: 0.5, rows: 0.92...0.97) < 0.01, Date() < deadline {
             try await Task.sleep(for: .milliseconds(200))
