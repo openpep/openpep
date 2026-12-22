@@ -318,6 +318,25 @@ extension AssistantResultsLayoutTests {
         #expect(!labels.contains("F1") && !labels.contains("Consulta inteiramente sintética"))
     }
 
+    /// Draws the view and reads its text until every one of `texts` shows up: each part of the page
+    /// loads on its own in the background and can take over a second, so a fixed wait raced them.
+    /// After the deadline, returns the last reading for the expectations to fail on.
+    private func rendered(_ host: NSView, showing texts: [String]) async throws -> (bitmap: NSBitmapImageRep, labels: String) {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        while true {
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
+            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
+            let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: " ").precomposedStringWithCanonicalMapping
+            if texts.allSatisfy({ labels.contains($0) }) || ContinuousClock.now >= deadline { return (bitmap, labels) }
+        }
+    }
+
     /// The patient page names the patient and opens records and IPS in place, offline.
     @Test func patientPageShowsIdentityAndBothSections() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "patient-page-\(UUID())")
@@ -351,15 +370,13 @@ extension AssistantResultsLayoutTests {
                 styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = host; window.appearance = NSAppearance(named: .aqua); window.orderFront(nil)
             defer { window.orderOut(nil) }
-            try await Task.sleep(for: .seconds(1))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
-            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
-            let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ").precomposedStringWithCanonicalMapping
+            // What each section shows only after its records are read from disk.
+            let loaded = switch section {
+            case .summary: ["Assuntos", "Visão geral", "1 assunto"]
+            case .records: ["Opções de leitura", "Transcrições"]
+            case .ips: ["Medicamentos", "Alergias não informadas"]
+            }
+            let (bitmap, labels) = try await rendered(host, showing: loaded + ["Pendências", "Resumo por IA"])
             #expect(labels.contains(patient.displayName))
             #expect(labels.contains("CPF") && labels.contains("Atender") && labels.contains("Pacientes"))
             if section == .records {
@@ -404,15 +421,7 @@ extension AssistantResultsLayoutTests {
             styleMask: [.titled], backing: .buffered, defer: false)
         versionWindow.contentView = versionHost; versionWindow.appearance = NSAppearance(named: .aqua); versionWindow.orderFront(nil)
         defer { versionWindow.orderOut(nil) }
-        try await Task.sleep(for: .seconds(1))
-        versionHost.layoutSubtreeIfNeeded()
-        let versionBitmap = try #require(versionHost.bitmapImageRepForCachingDisplay(in: versionHost.bounds))
-        versionHost.cacheDisplay(in: versionHost.bounds, to: versionBitmap)
-        let versionRequest = VNRecognizeTextRequest()
-        versionRequest.recognitionLevel = .accurate; versionRequest.recognitionLanguages = ["pt-BR"]
-        try VNImageRequestHandler(cgImage: #require(versionBitmap.cgImage)).perform([versionRequest])
-        let versionLabels = (versionRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            .joined(separator: " ").precomposedStringWithCanonicalMapping
+        let (versionBitmap, versionLabels) = try await rendered(versionHost, showing: ["IPS versão \(latest.version)", "Medicamentos"])
         #expect(versionLabels.contains("IPS versão \(latest.version)") && versionLabels.contains("Voltar ao IPS atual")
                 && versionLabels.contains("Exportar cópia") && versionLabels.contains("Medicamentos"))
         if let output = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
@@ -441,15 +450,8 @@ extension AssistantResultsLayoutTests {
                 styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = host; window.appearance = NSAppearance(named: .aqua); window.orderFront(nil)
             defer { window.orderOut(nil) }
-            try await Task.sleep(for: .seconds(2))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate; request.recognitionLanguages = ["pt-BR"]
-            try VNImageRequestHandler(cgImage: #require(bitmap.cgImage)).perform([request])
-            let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ").precomposedStringWithCanonicalMapping
+            let (bitmap, labels) = try await rendered(host, showing: [patient.displayName]
+                + (patientID == nil ? ["Escolha um paciente"] : ["Assuntos", "Visão geral"]))
             // Text recognition may return the window title in lower case.
             #expect(labels.contains("Resumo completo") && labels.contains("Fechar"))
             #expect(!labels.localizedCaseInsensitiveContains("wiki"))
