@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import SwiftUI
+import OpenPEPDocumentos
 
 /// "Por condição": the vault's concept pages by kind. Only reads; the lists are computed by the app.
 struct VaultConceptListView: View {

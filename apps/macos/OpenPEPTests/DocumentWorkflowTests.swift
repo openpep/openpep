@@ -5,6 +5,7 @@ import Foundation
 import PDFKit
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct DocumentWorkflowTests {
     let csv = #"""

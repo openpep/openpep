@@ -5,6 +5,7 @@ import PDFKit
 import SwiftUI
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct UnifiedPrescriptionTests {
     func patient() -> PatientSummary {

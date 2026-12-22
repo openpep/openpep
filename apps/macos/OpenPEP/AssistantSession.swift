@@ -3,6 +3,7 @@
 
 import Foundation
 import Observation
+import OpenPEPDocumentos
 
 enum AssistantIntent: Equatable, Sendable {
     case openPatient(String)

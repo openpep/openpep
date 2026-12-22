@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 import WebKit
-import OpenPEPDocumentos
 
 /// The original Cockpit RX PDF layout, bundled offline. No page or patient data is loaded remotely.
-@MainActor final class CockpitPDFRenderer: NSObject, WKNavigationDelegate {
+@MainActor public final class CockpitPDFRenderer: NSObject, WKNavigationDelegate {
     private var web: WKWebView?
     private var loaded: CheckedContinuation<Void, Error>?
     private var ready = false
@@ -29,14 +28,14 @@ import OpenPEPDocumentos
             ready = true
         } catch { web = nil; throw error }
     }
-    static func resource(_ name: String, _ ext: String) throws -> URL {
+    public static func resource(_ name: String, _ ext: String) throws -> URL {
         guard let url = DocumentResources.bundle.url(forResource: name, withExtension: ext, subdirectory: "CockpitPDF") else {
             throw CockpitError.message("Os modelos de receita não estão disponíveis nesta instalação.")
         }
         return url
     }
     private func resource(_ name: String, _ ext: String) throws -> URL { try Self.resource(name, ext) }
-    func render(_ input: [String: Any]) async throws -> (pdf: Data, term: Data?, source: String) {
+    public func render(_ input: [String: Any]) async throws -> (pdf: Data, term: Data?, source: String) {
         try await prepare()
         var fonts: [String: String] = [:]
         for (key, weight) in [("regular",400),("medium",500),("semibold",600),("bold",700)] {
@@ -56,7 +55,7 @@ import OpenPEPDocumentos
               let pdf = Data(base64Encoded: encoded), let source = result["source"] as? String else { throw CockpitError.invalidPDF }
         return (pdf, (result["term"] as? String).flatMap { Data(base64Encoded: $0) }, source)
     }
-    func prepareSignature(_ pdf: Data) async throws -> LocalPDFSignaturePreparation {
+    public func prepareSignature(_ pdf: Data) async throws -> LocalPDFSignaturePreparation {
         try await prepare()
         let value = try await web!.callAsyncJavaScript("return await OpenPEPCockpitPDF.nativePrepare(pdf)",
             arguments: ["pdf": pdf.base64EncodedString()], in: nil, contentWorld: .page)
@@ -64,8 +63,8 @@ import OpenPEPDocumentos
               let bytes = Data(base64Encoded: encoded), let range = result["range"] as? [Int] else { throw CockpitError.invalidPDF }
         return try LocalPDFSignaturePreparation(pdf: bytes, byteRange: range)
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded?.resume(); loaded = nil }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil; web = nil; ready = false }
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded?.resume(); loaded = nil }
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil }
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil }
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil; web = nil; ready = false }
 }

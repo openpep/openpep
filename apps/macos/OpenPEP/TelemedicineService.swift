@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import OpenPEPDocumentos
 
 enum TelemedicineHandoffMethod: String, Equatable, Sendable {
     case faceTimeContact = "facetime_contact"
@@ -33,43 +34,9 @@ enum TelemedicineContactResolver {
     }
 
     static func option(for contact: PatientContact) -> TelemedicineContactOption? {
-        let displayValue = contact.value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !displayValue.isEmpty,
-              displayValue.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
-            return nil
-        }
-        switch contact.type {
-        case .phone:
-            let allowed = CharacterSet(charactersIn: "+0123456789().- ")
-            guard displayValue.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
-            let hasLeadingPlus = displayValue.hasPrefix("+")
-            guard displayValue.dropFirst().contains("+") == false else { return nil }
-            let digits = displayValue.filter(\.isNumber)
-            guard (7...15).contains(digits.count) else { return nil }
-            return TelemedicineContactOption(
-                type: .phone,
-                displayValue: displayValue,
-                destination: hasLeadingPlus ? "+\(digits)" : digits
-            )
-        case .email:
-            guard displayValue.count <= 254,
-                  displayValue.unicodeScalars.allSatisfy({ !CharacterSet.whitespacesAndNewlines.contains($0) }) else {
-                return nil
-            }
-            let parts = displayValue.split(separator: "@", omittingEmptySubsequences: false)
-            guard parts.count == 2,
-                  !parts[0].isEmpty,
-                  parts[1].contains("."),
-                  !parts[1].hasPrefix("."),
-                  !parts[1].hasSuffix(".") else {
-                return nil
-            }
-            return TelemedicineContactOption(
-                type: .email,
-                displayValue: displayValue,
-                destination: displayValue
-            )
-        }
+        guard let destination = contact.type == .phone ? ContactDestination.phone(contact.value) : ContactDestination.email(contact.value) else { return nil }
+        return TelemedicineContactOption(type: contact.type, displayValue: contact.value.trimmingCharacters(in: .whitespacesAndNewlines),
+                                         destination: destination)
     }
 }
 

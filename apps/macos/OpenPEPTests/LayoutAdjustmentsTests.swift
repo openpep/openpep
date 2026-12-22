@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct LayoutAdjustmentsTests {
     @Test func officeSelectionUsesThePersistedWhitespaceConvention() {

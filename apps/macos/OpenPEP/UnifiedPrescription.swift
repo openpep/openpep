@@ -5,7 +5,7 @@ import OpenPEPDocumentos
 
 /// One editable list; output documents retain independent identities and number reservations.
 struct UnifiedPrescription: Codable, Equatable {
-    static let marker = "<!-- openpep:prescription-v1 "
+    static let marker = PrescriptionDraftMarker.text
     var draft: CockpitPrescription
     var legacyText: String = ""
     var locked = false

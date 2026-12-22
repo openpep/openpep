@@ -6,6 +6,7 @@ import PDFKit
 import SwiftUI
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @MainActor
 struct DoctorProfileTests {

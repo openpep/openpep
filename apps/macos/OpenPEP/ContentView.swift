@@ -2052,7 +2052,7 @@ struct ContentView: View {
                 case .quickSetup:
                     FirstRunSetupView(onFinish: { requestNavigation(to: .settings) })
                 case .documents:
-                    DoctorProfileSettingsView()
+                    DoctorProfileSettingsView(postalCodeSearch: PostalCodeLookup.fetch)
                 case .appearance:
                     appearanceSettings
                 case .agenda:

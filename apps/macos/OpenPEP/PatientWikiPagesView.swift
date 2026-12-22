@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import SwiftUI
+import OpenPEPDocumentos
 
 /// Where the reader is in the patient's full summary: the open page and the pages to go back to.
 struct PatientWikiPageNavigation: Equatable, Sendable {

@@ -59,7 +59,7 @@
       "rights": "CIAP-2: WONCA"
     },
     "BRCID10": {
-      "path": "apps/macos/OpenPEP/Resources/terminologias-br/BRCID10.tsv",
+      "path": "apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CID10/BRCID10.tsv",
       "canonical": "https://terminologia.saude.gov.br/fhir/CodeSystem/BRCID10",
       "concepts": 14250,
       "server_count": 14250,

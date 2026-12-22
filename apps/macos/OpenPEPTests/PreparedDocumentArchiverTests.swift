@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("Prepared clinical document archival")
 struct PreparedDocumentArchiverTests {

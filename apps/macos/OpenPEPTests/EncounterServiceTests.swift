@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("MAC-003 synthetic encounter and draft")
 struct EncounterServiceTests {

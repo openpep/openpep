@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct PatientServiceTests {
     private let patientID = "pt_0198f5c2-0000-7000-8000-000000000001"

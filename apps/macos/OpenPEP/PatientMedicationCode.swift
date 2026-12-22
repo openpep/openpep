@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// National code of a medication, from the OBM lists of the Ministry of Health bundled with the app.
 /// Never guessed: the product (VMP) when name and strength fit exactly one product with nothing else in

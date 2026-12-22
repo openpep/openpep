@@ -5,6 +5,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("ASSISTANT-001 closed intent and local resolution")
 struct AssistantIntentTests {

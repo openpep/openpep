@@ -4,6 +4,7 @@
 import CryptoKit
 import Foundation
 import Yams
+import OpenPEPDocumentos
 
 /// A human-readable source snapshot stored as text/plain inside the existing raw envelope.
 struct IndependentClinicalDocument {

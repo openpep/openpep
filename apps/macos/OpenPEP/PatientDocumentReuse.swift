@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// All operations reread the selected patient's vault; no path supplied by the timeline is trusted.
 enum PatientDocumentReuse {

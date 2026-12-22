@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// The IPS as the doctor reads it on the patient page: one box per IPS section and one short line
 /// per subject. Lines group items the way the export does (`PatientWikiExport.ipsEntryKey` and

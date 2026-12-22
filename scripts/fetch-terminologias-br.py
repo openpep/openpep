@@ -31,6 +31,8 @@ THIRD_PARTY = {
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path("assets/terminologias-br")
 APP = Path("apps/macos/OpenPEP/Resources/terminologias-br")
+# The CID-10 list goes with the documents package, which the prescription app also uses.
+PACKAGE = Path("apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CID10")
 # Lists the app reads: CID-10 and CIAP-2 for problems; OBM VMP (one code per product) and VTM
 # (substance) for medications; CBARA (food and environmental agents) for allergies.
 APP_LISTS = {"BRCID10", "BRCIAP2", "BRObmVMP", "BRObmVtm", "BRAlergenosCBARA"}
@@ -80,7 +82,7 @@ def rows(source: str) -> tuple[list[str], int]:
 
 def fetch() -> None:
     sources, _ = get("sources/?limit=500")
-    for directory in (ASSETS, APP):
+    for directory in (ASSETS, APP, PACKAGE):
         (ROOT / directory).mkdir(parents=True, exist_ok=True)
     manifest = {
         "origin": API,
@@ -97,7 +99,7 @@ def fetch() -> None:
             continue
         lines, expected = rows(source)
         data = (HEADER + "".join(lines)).encode("utf-8")
-        path = (APP if source in APP_LISTS else ASSETS) / f"{source}.tsv"
+        path = (PACKAGE if source == "BRCID10" else APP if source in APP_LISTS else ASSETS) / f"{source}.tsv"
         (ROOT / path).write_bytes(data)
         manifest["lists"][source] = {
             "path": str(path),
@@ -113,7 +115,8 @@ def fetch() -> None:
 
 def check() -> None:
     manifest = json.loads((ROOT / ASSETS / "manifest.json").read_text(encoding="utf-8"))
-    present = {str(path.relative_to(ROOT)) for directory in (ASSETS, APP) for path in (ROOT / directory).glob("*.tsv")}
+    present = {str(path.relative_to(ROOT)) for directory in (ASSETS, APP, PACKAGE) for path in (ROOT / directory).glob("*.tsv")}
+    present.discard(str(PACKAGE / "cid10-br-2008.tsv"))  # DATASUS file, from another source
     listed = {entry["path"] for entry in manifest["lists"].values()}
     if present != listed:
         raise ValueError(f"Arquivos fora do manifesto: {sorted(present ^ listed)}")

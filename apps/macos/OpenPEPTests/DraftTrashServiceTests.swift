@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("ENCOUNTER-UX-006 synthetic draft trash")
 struct DraftTrashServiceTests {

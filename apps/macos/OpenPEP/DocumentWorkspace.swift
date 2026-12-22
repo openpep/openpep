@@ -3,54 +3,7 @@
 
 import Foundation
 import CryptoKit
-
-/// An explicit page boundary inside the existing editable Markdown, preserved by old readers.
-enum DocumentPages {
-    static let separator = "\n\n<!-- openpep:page-break -->\n\n"
-    static func split(_ text: String) -> [String] { text.components(separatedBy: separator) }
-    static func joining(_ pages: [String]) -> String { pages.joined(separator: separator) }
-}
-
-struct PrescriptionPage {
-    struct Medication: Identifiable {
-        var id = UUID()
-        var name: String
-        var dosage: String
-        var metadata: MedicationCatalogMetadata? = nil
-    }
-    var special = false
-    var compounded = false
-    var medications: [Medication] = []
-    var freeText = ""
-    var legacy = false
-
-    init(text: String) {
-        guard !text.isEmpty else { return }
-        let lines = text.components(separatedBy: "\n\n")
-        guard let header = lines.first,
-              ["## Receita simples", "## Receita especial", "## Receita simples · Manipulado", "## Receita especial · Manipulado"].contains(header) else {
-            legacy = true; freeText = text; return
-        }
-        special = header.contains("especial")
-        compounded = header.contains("Manipulado")
-        let content = lines.dropFirst().joined(separator: "\n\n")
-        if compounded { freeText = content; return }
-        if content.isEmpty { return }
-        guard content.hasPrefix("### ") else { legacy = true; freeText = text; return }
-        for block in content.dropFirst(4).components(separatedBy: "\n\n### ") {
-            let pieces = block.components(separatedBy: "\n")
-            let metadata = pieces.count > 1 ? MedicationCatalogMetadata.read(pieces[1]) : nil
-            medications.append(.init(name: pieces[0], dosage: pieces.dropFirst(metadata == nil ? 1 : 2).joined(separator: "\n"), metadata: metadata))
-        }
-        if self.text.trimmingCharacters(in: .newlines) != text.trimmingCharacters(in: .newlines) { legacy = true; freeText = text; medications = [] }
-    }
-    var text: String {
-        if legacy { return freeText }
-        let content = compounded ? freeText : medications.map { "### \($0.name)\n" + ($0.metadata.map { $0.markdown + "\n" } ?? "") + $0.dosage }.joined(separator: "\n\n")
-        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
-        return "## Receita \(special ? "especial" : "simples")\(compounded ? " · Manipulado" : "")\n\n" + content
-    }
-}
+import OpenPEPDocumentos
 
 struct DocumentReviewRecord: Codable {
     var fingerprints: [String: String] = [:]

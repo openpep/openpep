@@ -6,20 +6,22 @@ import Foundation
 /// One Ministry of Health list copied by `scripts/fetch-terminologias-br.py` into
 /// `Resources/terminologias-br` (columns: code, display, retired, other names, extras). Read from the
 /// bundle only; the app never fetches terminology at runtime. Retired concepts are left out.
-struct BRTerminology: Sendable {
-    struct Concept: Sendable, Equatable {
-        let code: String
-        let display: String
-        let otherNames: [String]
+public struct BRTerminology: Sendable {
+    public struct Concept: Sendable, Equatable {
+        public let code: String
+        public let display: String
+        public let otherNames: [String]
+
+        public init(code: String, display: String, otherNames: [String]) { self.code = code; self.display = display; self.otherNames = otherNames }
     }
 
-    static let canonicalBase = "https://terminologia.saude.gov.br/fhir/CodeSystem/"
+    public static let canonicalBase = "https://terminologia.saude.gov.br/fhir/CodeSystem/"
     /// Date the lists were copied from the server, which publishes only its HEAD version.
-    static let retrieved = "2026-12-06"
+    public static let retrieved = "2026-12-06"
 
-    let concepts: [Concept]
+    public let concepts: [Concept]
 
-    init(tsv: String) throws {
+    public init(tsv: String) throws {
         var lines = tsv.split(separator: "\n", omittingEmptySubsequences: true)
         guard lines.first == "code\tdisplay\tretired\tother_names\textras" else { throw ConsultationFieldsError.invalidCatalog }
         lines.removeFirst()
@@ -35,14 +37,5 @@ struct BRTerminology: Sendable {
         }
         guard !concepts.isEmpty else { throw ConsultationFieldsError.invalidCatalog }
         self.concepts = concepts
-    }
-
-    static func bundled(_ name: String) throws -> BRTerminology {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "tsv")
-            ?? Bundle.main.url(forResource: name, withExtension: "tsv", subdirectory: "terminologias-br")
-            ?? Bundle.main.url(forResource: name, withExtension: "tsv", subdirectory: "Resources/terminologias-br") else {
-            throw ConsultationFieldsError.invalidCatalog
-        }
-        return try BRTerminology(tsv: String(contentsOf: url, encoding: .utf8))
     }
 }

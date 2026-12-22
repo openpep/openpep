@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// National code of what a patient is allergic to, from the Ministry of Health lists bundled with the app.
 /// Never guessed: a food or environmental agent (CBARA) whose name, or a listed synonym, is exactly the

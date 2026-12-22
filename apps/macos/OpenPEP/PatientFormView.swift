@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import OpenPEPDocumentos
 
 private enum PhoneCountry: String, CaseIterable, Identifiable {
     case brazil

@@ -5,6 +5,7 @@ import AppKit
 import Combine
 import SwiftUI
 import PDFKit
+import OpenPEPDocumentos
 
 struct ConsultationDocumentPreview: Identifiable {
     let section: ConsultationTextSection

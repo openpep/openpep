@@ -3,22 +3,40 @@
 
 import Foundation
 
-struct MedicationCatalog: Sendable {
-    struct Entry: Identifiable, Sendable {
-        let id: String
-        let name: String
-        let presentation: String
-        let substance: String
-        let laboratory: String
-        var prescriptionName: String { name + " · " + MedicationPresentation.readable(presentation) }
-        let searchText: String
-        let metadata: MedicationCatalogMetadata
-    }
-    let entries: [Entry]
-    let publication: String
-    static let source = URL(string: "https://dados.anvisa.gov.br/dados/TA_PRECO_MEDICAMENTO.csv")!
+public struct MedicationCatalog: Sendable {
+    public struct Entry: Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        public let presentation: String
+        public let substance: String
+        public let laboratory: String
+        public var prescriptionName: String { name + " · " + MedicationPresentation.readable(presentation) }
+        public let searchText: String
+        public let metadata: MedicationCatalogMetadata
 
-    init(csv: String) throws {
+        public init(
+            id: String,
+            name: String,
+            presentation: String,
+            substance: String,
+            laboratory: String,
+            searchText: String,
+            metadata: MedicationCatalogMetadata
+        ) {
+            self.id = id
+            self.name = name
+            self.presentation = presentation
+            self.substance = substance
+            self.laboratory = laboratory
+            self.searchText = searchText
+            self.metadata = metadata
+        }
+    }
+    public let entries: [Entry]
+    public let publication: String
+    public static let source = URL(string: "https://dados.anvisa.gov.br/dados/TA_PRECO_MEDICAMENTO.csv")!
+
+    public init(csv: String) throws {
         guard csv.utf8.count <= 30_000_000 else { throw ConsultationFieldsError.tooLarge }
         let rows = try Self.rows(csv)
         guard let headerIndex = rows.firstIndex(where: { $0.contains("PRODUTO") && $0.contains("APRESENTAÇÃO") }) else {
@@ -51,18 +69,20 @@ struct MedicationCatalog: Sendable {
         self.entries = entries
         self.publication = publication
     }
-    func search(_ query: String, includesHospital: Bool = true) -> [Entry] {
+    public func search(_ query: String, includesHospital: Bool = true) -> [Entry] {
         let terms = PatientSearch.normalize(query).split(separator: " ")
         guard query.count >= 2, !terms.isEmpty else { return [] }
         return Array(entries.lazy.filter { entry in (includesHospital || entry.metadata.hospitalOnly != true) && terms.allSatisfy { entry.searchText.contains($0) } }.prefix(25))
     }
-    static func refreshIsDue(lastDownloaded: Date?, now: Date = Date()) -> Bool {
+    public static func refreshIsDue(lastDownloaded: Date?, now: Date = Date()) -> Bool {
         guard let lastDownloaded else { return true }
         return now.timeIntervalSince(lastDownloaded) >= 30 * 24 * 60 * 60
     }
-    static func load(refresh: Bool = false) async throws -> Self {
+    public static var cacheDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "OpenPEP/CMED")
+    }
+    public static func load(refresh: Bool = false, directory: URL = cacheDirectory) async throws -> Self {
         if !refresh, let cached = await MedicationCatalogMemory.shared.fresh() { return cached }
-        let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "OpenPEP/CMED")
         let file = directory.appending(path: "catalog.csv")
         let cached = (try? String(contentsOf: file, encoding: .utf8)).flatMap { try? Self(csv: $0) }
         let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -88,9 +108,9 @@ struct MedicationCatalog: Sendable {
             throw error
         }
     }
-    enum CatalogError: LocalizedError {
+    public enum CatalogError: LocalizedError {
         case invalid
-        var errorDescription: String? { "Não foi possível carregar a tabela CMED. Tente novamente." }
+        public var errorDescription: String? { "Não foi possível carregar a tabela CMED. Tente novamente." }
     }
     /// Semicolon CSV, including escaped quotes and newlines inside quoted fields.
     private static func rows(_ text: String) throws -> [[String]] {
@@ -117,24 +137,50 @@ struct MedicationCatalog: Sendable {
 }
 
 /// Source facts, never an inferred allergy, interaction or therapeutic classification mapping.
-struct MedicationCatalogMetadata: Codable, Equatable, Sendable {
-    let ggrem: String
-    let registration: String?
-    let substance: String
-    let product: String
-    let presentation: String
-    let laboratory: String
-    let therapeuticClassCMED: String?
-    let atc: String?
-    let publication: String
-    var hospitalOnly: Bool? = nil
-    var sourceURL: String? = MedicationCatalog.source.absoluteString
-    static let prefix = "<!-- openpep:cmed:"
-    var markdown: String {
+public struct MedicationCatalogMetadata: Codable, Equatable, Sendable {
+    public let ggrem: String
+    public let registration: String?
+    public let substance: String
+    public let product: String
+    public let presentation: String
+    public let laboratory: String
+    public let therapeuticClassCMED: String?
+    public let atc: String?
+    public let publication: String
+    public var hospitalOnly: Bool? = nil
+    public var sourceURL: String? = MedicationCatalog.source.absoluteString
+    public static let prefix = "<!-- openpep:cmed:"
+    public var markdown: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
         return Self.prefix + ((try? encoder.encode(self)) ?? Data()).base64EncodedString() + " -->"
     }
-    static func read(_ line: String) -> Self? {
+
+    public init(
+        ggrem: String,
+        registration: String?,
+        substance: String,
+        product: String,
+        presentation: String,
+        laboratory: String,
+        therapeuticClassCMED: String?,
+        atc: String?,
+        publication: String,
+        hospitalOnly: Bool? = nil,
+        sourceURL: String? = MedicationCatalog.source.absoluteString
+    ) {
+        self.ggrem = ggrem
+        self.registration = registration
+        self.substance = substance
+        self.product = product
+        self.presentation = presentation
+        self.laboratory = laboratory
+        self.therapeuticClassCMED = therapeuticClassCMED
+        self.atc = atc
+        self.publication = publication
+        self.hospitalOnly = hospitalOnly
+        self.sourceURL = sourceURL
+    }
+    public static func read(_ line: String) -> Self? {
         guard line.hasPrefix(prefix), line.hasSuffix(" -->"), line.count < 16_000,
               let data = Data(base64Encoded: String(line.dropFirst(prefix.count).dropLast(4))) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
@@ -152,9 +198,9 @@ private actor MedicationCatalogMemory {
     func store(_ value: MedicationCatalog, downloadedAt: Date) { catalog = value; self.downloadedAt = downloadedAt }
 }
 
-enum MedicationPresentation {
+public enum MedicationPresentation {
     /// Drop commercial packaging only for solid forms; preserve strength, release and pharmaceutical form.
-    static func readable(_ original: String) -> String {
+    public static func readable(_ original: String) -> String {
         var text = original
         if text.range(of: #"\b(COM|CAP)\b"#, options: .regularExpression) != nil,
            let packaging = text.range(of: #"\s+(CT|CX)\s+"#, options: .regularExpression) {
