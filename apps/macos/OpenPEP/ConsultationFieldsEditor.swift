@@ -14,6 +14,7 @@ struct ConsultationFieldsEditor: View {
     var initialDocumentSection: ConsultationTextSection = .guidance
     var includesDocuments = true
     var previousPatient: PatientSummary? = nil
+    var posologyPatients: [PatientSummary] = []
     var aiDiagnosisSuggestions: [ConsultationFieldItem] = []
     var aiDiagnosisSuggestionsLoading = false
     var aiDiagnosisMessage: String? = nil
@@ -322,7 +323,8 @@ struct ConsultationFieldsEditor: View {
                     renewalPanel(patient)
                     UnifiedPrescriptionEditor(text: Binding(get: { fullText(section) }, set: { value in
                         update { try $0.replacing(.medication, text: value) }
-                    }), patient: patient, encounterID: cockpitEncounterID, authorizationURL: cockpitAuthorizationURL, onArchive: onCockpitArchive)
+                    }), patient: patient, encounterID: cockpitEncounterID, authorizationURL: cockpitAuthorizationURL,
+                        posologyPatients: posologyPatients, onArchive: onCockpitArchive)
                 } else {
                     PrescriptionPageEditor(text: Binding(get: { displayedText(section) }, set: { setText($0, for: section) }))
                         .id("prescription-\(activePages[section, default: 0])")

@@ -2441,7 +2441,7 @@ struct ContentView: View {
                             bodyText: $draftText, onPrepare: prepareConsultationDocument,
                             includesConsultation: false,
                             patientName: patient.record?.fullName ?? patient.displayName,
-                            previousPatient: patient,
+                            previousPatient: patient, posologyPatients: summary?.patients ?? [],
                             consultationDate: ISO8601DateFormatter().date(from: encounter.metadata.startedAt) ?? Date(),
                             onDelivered: { showsEncounterDocuments = false; confirmsFinalization = true },
                             onApprove: approveConsultationDocuments,

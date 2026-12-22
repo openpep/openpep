@@ -307,7 +307,7 @@ private struct DoseChip: View {
 }
 
 /// Lines of chips, breaking where the width ends.
-private struct MedicationFlow: Layout {
+struct MedicationFlow: Layout {
     let spacing: CGFloat
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let frames = frames(proposal.width ?? 400, subviews)

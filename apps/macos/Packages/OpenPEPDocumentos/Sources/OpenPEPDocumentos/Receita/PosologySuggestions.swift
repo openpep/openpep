@@ -116,14 +116,14 @@ public struct PosologySuggestion: Identifiable, Equatable, Sendable {
     public let origin: Origin
 
     /// The doctor's own first, then the curated catalog, then the leaflets; the same text appears once.
-    public static func all(for medication: CockpitPrescription.Medication, own: OwnPosologies?, common: CommonPosologies?, ownLimit: Int = 3) -> [Self] {
+    public static func all(for medication: CockpitPrescription.Medication, own: OwnPosologies?, common: CommonPosologies?, hidden: Set<String> = [], ownLimit: Int = 3) -> [Self] {
         var seen: Set<String> = [], result: [Self] = []
         guard let key = PosologyKey(medication) else { return [] }
         func add(_ plan: CockpitMedicationCatalog.Plan, _ origin: Origin) {
             let id = OwnPosologies.identifier(key, plan.text)
             if seen.insert(id).inserted { result.append(Self(id: id, plan: plan, origin: origin)) }
         }
-        for use in own?.uses(for: medication).prefix(ownLimit) ?? [] { add(use.plan, .own(uses: use.count, last: use.last)) }
+        for use in own?.uses(for: medication).filter({ !hidden.contains($0.id) }).prefix(ownLimit) ?? [] { add(use.plan, .own(uses: use.count, last: use.last)) }
         if let entry = medication.assistance { entry.plans.forEach { add($0, .catalog) } }
         if medication.assistance?.plans.isEmpty ?? true {
             for item in common?.items(for: medication) ?? [] { item.plans.forEach { add($0.plan, .leaflet(source: item.source)) } }

@@ -106,7 +106,8 @@ struct RxComposeView: View {
             // "Limpar" removes the prescription while the editor is still on screen: it reads the last one and writes nothing back.
             PrescriptionListEditor(composition: Binding(get: { model.composition.prescription ?? shown },
                 set: { if model.composition.prescription != nil { model.composition.prescription = $0 } }),
-                catalog: model.catalog, showsDetails: $showsDetails, error: $error)
+                catalog: model.catalog, showsDetails: $showsDetails, error: $error,
+                posologies: PosologySource(suggestions: model.suggestions, hide: model.hide))
             Text("Uma lista só: na revisão, cada medicamento vai para o receituário que a apresentação exige.").font(.callout).foregroundStyle(.secondary)
         }
     }

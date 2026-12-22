@@ -34,7 +34,8 @@ public struct CockpitMedicationAssistanceView: View {
                 })) {
                     ForEach(presentations(entry)) { Text($0.presentation).tag($0.id) }
                 } }
-                if !entry.plans.isEmpty {
+                // The list has its own buttons, with the doctor's dosages.
+                if compact {} else if !entry.plans.isEmpty {
                     Text("Preencher posologia").font(.callout.weight(.semibold))
                     plans(entry)
                 } else { Text("Sem atalho para esta apresentação. Preencha a posologia abaixo.").font(.callout).foregroundStyle(.secondary) }
