@@ -44,10 +44,12 @@ struct ConsultationFieldsEditor: View {
     @State private var showsModels = false
     @State private var renewsPrescription = false
     @State private var modelSearch = ""
-    @State private var reviewSnapshot: ConsultationReviewSnapshot?
-    /// Documents signed in a review, by patient, encounter and fingerprint, offered again when the review reopens.
-    @State private var signedPreviews: [String: ConsultationDocumentPreview] = [:]
-    private var signedScope: String { (previousPatient?.patientID ?? "") + "/" + (cockpitEncounterID ?? "") + "/" }
+    @State private var review: ConsultationReviewModel?
+    @State private var prescriptionIssue: String?
+    @State private var prescriptionRenderer = CockpitPDFRenderer()
+    /// Documents signed or kept in a review, by patient, encounter and content, offered again when the review reopens.
+    @State private var reviewed: [String: ReviewedFile] = [:]
+    private var reviewScope: String { (previousPatient?.patientID ?? "") + "/" + (cockpitEncounterID ?? "") + "/" }
     @State private var deliveryCompleted = false
 
     #if DEBUG
@@ -113,20 +115,12 @@ struct ConsultationFieldsEditor: View {
             keepFilledSectionsOpen()
         }
         .onChange(of: bodyText) { _, _ in keepFilledSectionsOpen() }
-        .sheet(item: $reviewSnapshot, onDismiss: {
+        .sheet(item: $review, onDismiss: {
             if deliveryCompleted { deliveryCompleted = false; onDelivered?() }
-        }) { snapshot in
-            ConsultationDocumentReviewView(
-                documents: snapshot.documents,
-                onEdit: { section in
-                    selectedDocument = section
-                    reviewSnapshot = nil
-                }, onClose: { reviewSnapshot = nil },
-                onApprove: onApprove, onFinish: { reviewSnapshot = nil; onFinish?() }, deliveryPatient: previousPatient,
-                onDelivered: { deliveryCompleted = true; reviewSnapshot = nil },
-                signed: Dictionary(signedPreviews.compactMap { key, value in key.hasPrefix(signedScope) ? (value.fingerprint, value) : nil },
-                    uniquingKeysWith: { first, _ in first }),
-                onSigned: { signedPreviews[signedScope + $0.fingerprint] = $0 })
+        }) { model in
+            ConsultationDocumentReviewView(model: model,
+                onEdit: { section in selectedDocument = section; review = nil }, onClose: { review = nil },
+                onFinish: { review = nil; onFinish?() }, onDelivered: { deliveryCompleted = true; review = nil })
         }
         .sheet(isPresented: Binding(get: { templateSection != nil }, set: { if !$0 { templateSection = nil } })) {
             templateEditor
@@ -145,11 +139,10 @@ struct ConsultationFieldsEditor: View {
             HStack {
                 documentTools(selectedDocument)
                 Spacer()
-                if selectedDocument != .prescription || onCockpitArchive == nil { Button("Revisar documentos") {
-                    openReview()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!ConsultationTextSection.documentSections.contains(where: hasContent)) }
+                if preparing { ProgressView("Conferindo documentos…").controlSize(.small) }
+                Button("Revisar documentos") { openReview() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!ConsultationTextSection.documentSections.contains(where: hasContent))
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 24) {
@@ -188,12 +181,43 @@ struct ConsultationFieldsEditor: View {
         }
     }
 
-    private func openReview() {
-        do {
-            let documents = try ConsultationDocumentPreview.make(bodyText: bodyText, patientName: patientName,
-                professional: DocumentProfessionalSettings.signature, doctorIdentity: DoctorProfileStore.load().documentIdentity)
-            if !documents.isEmpty { reviewSnapshot = ConsultationReviewSnapshot(documents: documents) }
-        } catch { self.error = error.localizedDescription }
+    /// The prescription list becomes its documents here; a missing field shows up before any number is used.
+    private func openReview(_ resumed: UnifiedPrescription? = nil) {
+        guard !preparing, let onApprove else { return }
+        preparing = true; error = nil
+        Task { @MainActor in
+            defer { preparing = false }
+            let body = bodyText, written = fullText(.prescription)
+            var prescriptions: [CockpitPrescription] = [], locked = false
+            if let patient = previousPatient, onCockpitArchive != nil, resumed != nil || written.contains(UnifiedPrescription.marker) {
+                do {
+                    guard let catalog = UnifiedPrescriptionEditor.bundledCatalog else { throw CockpitError.message("O catálogo de medicamentos não abriu.") }
+                    let list = try resumed ?? UnifiedPrescription(patient: patient, text: written)
+                    prescriptions = try await list.reviewedDocuments(catalog: catalog, renderer: prescriptionRenderer)
+                    locked = list.locked
+                } catch {
+                    selectedDocument = .prescription; prescriptionIssue = error.localizedDescription
+                    return
+                }
+            }
+            do {
+                guard bodyText == body else { throw CockpitError.message("Os documentos mudaram durante a conferência. Revise novamente.") }
+                let texts = try ConsultationDocumentPreview.make(bodyText: body, patientName: patientName,
+                    professional: DocumentProfessionalSettings.signature, doctorIdentity: DoctorProfileStore.load().documentIdentity)
+                guard !texts.isEmpty || !prescriptions.isEmpty else { return }
+                let scope = reviewScope
+                review = ConsultationReviewModel(texts: texts, prescriptions: prescriptions, locked: locked, patient: previousPatient,
+                    encounterID: cockpitEncounterID, authorizationURL: cockpitAuthorizationURL,
+                    results: Dictionary(uniqueKeysWithValues: reviewed.filter { $0.key.hasPrefix(scope) }.map { (String($0.key.dropFirst(scope.count)), $0.value) }),
+                    onApprove: onApprove, onArchive: onCockpitArchive, onLock: lockPrescription, onResult: { reviewed[scope + $0] = $1 })
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    /// From the first number or archived prescription on, the list is no longer edited.
+    private func lockPrescription() {
+        guard let patient = previousPatient, var list = try? UnifiedPrescription(patient: patient, text: fullText(.prescription)), !list.locked else { return }
+        list.locked = true
+        update { try $0.replacing(.medication, text: list.text) }
     }
 
     private func modelsPopover(for section: ConsultationTextSection) -> some View {
@@ -319,12 +343,12 @@ struct ConsultationFieldsEditor: View {
                     .controlSize(.large)
             }
             if section == .prescription {
-                if let patient = previousPatient, let onCockpitArchive {
+                if let patient = previousPatient, onCockpitArchive != nil {
                     renewalPanel(patient)
                     UnifiedPrescriptionEditor(text: Binding(get: { fullText(section) }, set: { value in
                         update { try $0.replacing(.medication, text: value) }
                     }), patient: patient, encounterID: cockpitEncounterID, authorizationURL: cockpitAuthorizationURL,
-                        posologyPatients: posologyPatients, onArchive: onCockpitArchive)
+                        posologyPatients: posologyPatients, issue: $prescriptionIssue, onResume: { openReview($0) })
                 } else {
                     PrescriptionPageEditor(text: Binding(get: { displayedText(section) }, set: { setText($0, for: section) }))
                         .id("prescription-\(activePages[section, default: 0])")

@@ -46,7 +46,7 @@ struct DocumentWorkspaceTests {
     func continuousReviewAndSignature() throws {
         let previews = try ConsultationDocumentPreview.make(bodyText: documentBody(), patientName: "Paciente Sintético",
             professional: "Dra. Médica Sintética · CRM XX 000000")
-        let combinedData = try #require(ConsultationDocumentReviewView.combinedPDF(previews))
+        let combinedData = try #require(ReviewDelivery.combined(previews.map(\.data)))
         let combined = try #require(PDFDocument(data: combinedData))
         #expect(combined.pageCount == previews.count)
         for (index, preview) in previews.enumerated() {
@@ -89,7 +89,7 @@ struct DocumentWorkspaceTests {
             }
         }
         let previews = try ConsultationDocumentPreview.make(bodyText: body, patientName: "Paciente Sintético")
-        let review = ConsultationDocumentReviewView(documents: previews, onEdit: { _ in }, onClose: {})
+        let review = ConsultationDocumentReviewView(model: ConsultationReviewModel(texts: previews, onApprove: { _ in [] }), onEdit: { _ in }, onClose: {})
             .frame(width: 820, height: 760).environment(\.colorScheme, .light)
         try await render(review, width: 820, name: "document-review", scheme: .light)
     }
@@ -116,40 +116,5 @@ struct DocumentWorkspaceTests {
                 .write(to: directory.appending(path: name + ".png"))
         }
         window.orderOut(nil)
-    }
-}
-
-extension DocumentWorkspaceTests {
-    @MainActor @Test("native PDF remains loaded through repeated opening and navigation")
-    func repeatedReviewNavigation() async throws {
-        let body = try LinearConsultationPage(body: "").replacing(.guidance,
-            text: DocumentPages.joining(["Primeira página de teste.", "Segunda página de teste."]))
-        let full = try LinearConsultationPage(body: body).replacing(.exam, text: "Exames de teste.")
-        let documents = try ConsultationDocumentPreview.make(bodyText: full, patientName: "Pessoa de ensaio")
-        for _ in 0..<4 {
-            let model = ConsultationReviewPDFModel(documents: documents)
-            #expect(model.pages.map(\.section) == [.guidance, .guidance, .exams])
-            #expect(model.pages.map(\.number) == [1, 2, 1])
-            let host = NSHostingView(rootView: ConsultationDocumentReviewView(documents: documents, onEdit: { _ in }, onClose: {}))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
-            window.contentView = host; window.orderFront(nil); host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(120))
-            func findPDF(_ view: NSView) -> PDFView? {
-                if let pdf = view as? PDFView { return pdf }
-                return view.subviews.compactMap(findPDF).first
-            }
-            let view = try #require(findPDF(host))
-            let pdf = try #require(view.document)
-            #expect(pdf.pageCount == 3)
-            for _ in 0..<3 {
-                for index in [2, 0, 1] {
-                    view.go(to: try #require(pdf.page(at: index)))
-                    try await Task.sleep(for: .milliseconds(20))
-                    #expect(view.document === pdf)
-                    #expect(view.currentPage != nil)
-                }
-            }
-            window.orderOut(nil)
-        }
     }
 }

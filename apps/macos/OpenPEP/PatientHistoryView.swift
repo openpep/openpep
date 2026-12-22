@@ -88,7 +88,7 @@ struct PatientHistoryView: View {
     @State private var expandedEntries = Set<String>()
     @State private var delivery: DocumentDelivery?
     @State private var deliveryPatient: PatientSummary?
-    @State private var reissueSnapshot: ConsultationReviewSnapshot?
+    @State private var reissued: ConsultationReviewModel?
     @State private var aiSourcePreview: PatientHistoryEntry?
     @State private var cloudAnswer: PatientAIAnswer?
     @State private var acceptedText = ""
@@ -301,11 +301,9 @@ struct PatientHistoryView: View {
             DocumentDeliveryView(files: delivery.files, patient: deliveryPatient,
                 onClose: { self.delivery = nil }, onCompleted: { self.delivery = nil })
         }
-        .sheet(item: $reissueSnapshot) { snapshot in
-            ConsultationDocumentReviewView(documents: snapshot.documents,
-                onEdit: { _ in reissueSnapshot = nil }, onClose: { reissueSnapshot = nil },
-                onApprove: { documents in try archiveReissued(documents) },
-                onFinish: { reissueSnapshot = nil; refreshID = UUID() }, deliveryPatient: deliveryPatient, allowsEditing: false)
+        .sheet(item: $reissued) { model in
+            ConsultationDocumentReviewView(model: model, onEdit: { _ in }, onClose: { reissued = nil },
+                onFinish: { reissued = nil; refreshID = UUID() })
         }
         .quickLookPreview($quickPreviewURL)
         .onChange(of: quickPreviewURL) { _, value in
@@ -758,11 +756,12 @@ struct PatientHistoryView: View {
         do {
             let result = try PatientDocumentReuse.reissue(entry: entry, context: context)
             deliveryPatient = result.patient
-            reissueSnapshot = ConsultationReviewSnapshot(documents: [result.document])
+            reissued = ConsultationReviewModel(texts: [result.document], patient: result.patient, allowsEditing: false,
+                onApprove: { try archiveReissued($0) })
         } catch { self.error = error.localizedDescription }
     }
     private func archiveReissued(_ documents: [ConsultationDocumentPreview]) throws -> [URL] {
-        guard let expected = reissueSnapshot?.documents, DocumentReviewSelection.matches(documents, current: expected) else { throw ConsultationFieldsError.ambiguous }
+        guard let expected = reissued?.texts, DocumentReviewSelection.matches(documents, current: expected) else { throw ConsultationFieldsError.ambiguous }
         let granted = context.authorizationURL.startAccessingSecurityScopedResource()
         defer { if granted { context.authorizationURL.stopAccessingSecurityScopedResource() } }
         let vault = try VaultReader().open(context.vaultURL)

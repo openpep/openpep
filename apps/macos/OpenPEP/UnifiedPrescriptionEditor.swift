@@ -9,7 +9,10 @@ struct UnifiedPrescriptionEditor: View {
     let patient: PatientSummary
     let encounterID: String?
     let authorizationURL: URL?
-    let onArchive: (PreparedClinicalDocument) throws -> URL
+    /// A reason the review could not start, found in this list.
+    @Binding var issue: String?
+    /// Opens the review of a pending emission taken up again.
+    let onResume: (UnifiedPrescription) -> Void
     /// Whose finalized consultations give the doctor's own dosages.
     let posologyPatients: [PatientSummary]
     private static let commonPosologies = try? CommonPosologies.load()
@@ -19,24 +22,14 @@ struct UnifiedPrescriptionEditor: View {
     @State private var composition: UnifiedPrescription?
     @State private var catalog: CockpitMedicationCatalog?
     @State private var error: String?
-    @State private var documents: [CockpitPrescription] = []
-    @State private var selectedDocument = 0
-    @State private var reviewing = false
-    @State private var reviewID = UUID()
-    @State private var visited: Set<UUID> = []
     @State private var showsDetails = false
     @State private var lastWritten = ""
-    @State private var files: [UUID: URL] = [:]
-    @State private var delivering = false
-    @State private var emitting = false
     @State private var pending: [SNCRRegistry.Number] = []
-    @State private var preparing = false
-    @State private var preflightRenderer = CockpitPDFRenderer()
 
     init(text: Binding<String>, patient: PatientSummary, encounterID: String?, authorizationURL: URL?, posologyPatients: [PatientSummary] = [],
-         onArchive: @escaping (PreparedClinicalDocument) throws -> URL) {
+         issue: Binding<String?> = .constant(nil), onResume: @escaping (UnifiedPrescription) -> Void = { _ in }) {
         _text = text; self.patient = patient; self.encounterID = encounterID
-        self.authorizationURL = authorizationURL; self.onArchive = onArchive
+        self.authorizationURL = authorizationURL; _issue = issue; self.onResume = onResume
         self.posologyPatients = posologyPatients
         _composition = State(initialValue: try? UnifiedPrescription(patient: patient, text: text.wrappedValue))
         _catalog = State(initialValue: Self.bundledCatalog)
@@ -45,35 +38,7 @@ struct UnifiedPrescriptionEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if reviewing {
-                HStack {
-                    Button("Voltar à lista", systemImage: "chevron.left") { reviewing = false }.disabled(emitting)
-                    Spacer()
-                    if !files.isEmpty { Button("Enviar PDFs guardados…") { delivering = true } }
-                }
-                Text("Receitas organizadas automaticamente").font(.headline)
-                Picker("Documento para revisar", selection: $selectedDocument) {
-                    ForEach(documents.indices, id: \.self) { index in
-                        Text(label(documents[index])).tag(index)
-                    }
-                }.disabled(emitting)
-            }
-            // Keep review instances alive while navigating: a reservation or signature is never replayed.
-            if !documents.isEmpty {
-                ForEach(Array(documents.enumerated()), id: \.element.id) { index, document in
-                    if visited.contains(document.id) { CockpitPrescriptionView(patient: patient, encounterID: encounterID, authorizationURL: authorizationURL,
-                        initialDraft: document, onArchive: { prepared in
-                            let url = try onArchive(prepared); files[prepared.id] = url; return url
-                        }, onClose: { reviewing = false }, embedded: true, onFreeze: { composition?.locked = true }, onReviewError: { message in
-                            error = message; reviewing = false; showsDetails = true
-                        }, onBusy: { emitting = $0 })
-                    .frame(height: reviewing && selectedDocument == index ? nil : 0)
-                    .opacity(reviewing && selectedDocument == index ? 1 : 0).clipped()
-                    .allowsHitTesting(reviewing && selectedDocument == index)
-                    .accessibilityHidden(!reviewing || selectedDocument != index) }
-                }.id(reviewID)
-            }
-            if !reviewing, let composition {
+            if let composition {
                 if composition.text.isEmpty && !pending.isEmpty {
                     Menu("Retomar emissão pendente") {
                         ForEach(pending) { number in
@@ -82,7 +47,7 @@ struct UnifiedPrescriptionEditor: View {
                     }
                 }
                 if composition.locked {
-                    Text("Esta lista já iniciou a emissão. Continue a revisão para guardar os documentos pendentes.").font(.callout)
+                    Text("Esta lista já iniciou a emissão. Use Revisar documentos para continuar.").font(.callout)
                 }
                 if let list = Binding($composition) {
                     PrescriptionListEditor(composition: list, catalog: catalog, showsDetails: $showsDetails, error: $error,
@@ -92,15 +57,10 @@ struct UnifiedPrescriptionEditor: View {
                             hiddenPosologies.insert(item.id)
                             UserDefaults.standard.set(hiddenPosologies.sorted(), forKey: Self.hiddenPosologiesKey)
                         }))
-                        .disabled(composition.locked || preparing)
+                        .disabled(composition.locked)
                 }
-                HStack {
-                    Text("\(composition.draft.medications.count) medicamento(s) · separação automática por receituário")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    if preparing { ProgressView("Conferindo documentos…").controlSize(.small) }
-                    Button("Revisar receitas") { review() }.buttonStyle(.borderedProminent).disabled(catalog == nil || preparing)
-                }
+                Text("\(composition.draft.medications.count) medicamento(s) · separação automática por receituário")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
         }
@@ -110,8 +70,9 @@ struct UnifiedPrescriptionEditor: View {
             let patients = posologyPatients
             ownPosologies = await Task.detached(priority: .utility) { OwnPosologies(patients: patients) }.value
         }
-        .onChange(of: selectedDocument) { _, index in
-            if documents.indices.contains(index) { visited.insert(documents[index].id) }
+        .onChange(of: issue) { _, value in
+            guard let value else { return }
+            error = value; showsDetails = true; issue = nil
         }
         .onChange(of: composition) { _, value in
             guard let value else { return }
@@ -123,11 +84,7 @@ struct UnifiedPrescriptionEditor: View {
             if composition?.locked == true {
                 text = composition?.text ?? value
                 error = "A lista já iniciou a emissão. Termine a revisão antes de substituir seu conteúdo."
-            } else { load(); documents = []; files = [:]; reviewing = false }
-        }
-        .sheet(isPresented: $delivering) {
-            DocumentDeliveryView(files: files.values.sorted { $0.path < $1.path }, patient: patient,
-                onClose: { delivering = false }, onCompleted: { delivering = false })
+            } else { load() }
         }
     }
     private func loadPending() {
@@ -141,32 +98,13 @@ struct UnifiedPrescriptionEditor: View {
         } catch { pending = [] }
     }
     private func resume(_ number: SNCRRegistry.Number) {
-        guard composition?.text.isEmpty == true, let draft = number.draft else { return }
-        composition?.draft = draft; composition?.locked = true; composition?.resumedDocumentID = draft.id
-        documents = [draft]; selectedDocument = 0; reviewID = UUID(); visited = [draft.id]; reviewing = true
+        guard var value = composition, value.text.isEmpty, let draft = number.draft else { return }
+        value.draft = draft; value.locked = true; value.resumedDocumentID = draft.id
+        composition = value; lastWritten = value.text; text = value.text
+        onResume(value)
     }
     private func load() {
         do { composition = try UnifiedPrescription(patient: patient, text: text); lastWritten = text; error = nil }
         catch { composition = nil; self.error = error.localizedDescription }
-    }
-    private func label(_ document: CockpitPrescription) -> String {
-        let name = CockpitPrescription.names[document.tipo] ?? document.tipo
-        return name + " · " + (document.tipo == "SIMPLE" ? "\(document.medications.count) medicamento(s)" : (document.medications.first?.printedName ?? ""))
-    }
-    private func review() {
-        guard let composition, let catalog else { return }
-        preparing = true; error = nil
-        Task { @MainActor in
-            defer { preparing = false }
-            do {
-                let proposed = try await composition.reviewedDocuments(catalog: catalog, renderer: preflightRenderer)
-                if !composition.locked {
-                    guard self.composition == composition else { throw CockpitError.message("A lista mudou durante a conferência. Revise novamente.") }
-                    documents = proposed; files = [:]; selectedDocument = 0; reviewID = UUID(); visited = []
-                } else if documents.isEmpty { documents = proposed }
-                if documents.indices.contains(selectedDocument) { visited.insert(documents[selectedDocument].id) }
-                reviewing = true
-            } catch { self.error = error.localizedDescription; showsDetails = true }
-        }
     }
 }
