@@ -46,6 +46,8 @@ public struct RxIssuing: Identifiable, Sendable {
 
 @MainActor @Observable public final class RxModel {
     public static let formatKey = "openpep.rx.signature.format"
+    /// Whether the address may be looked up by CEP outside this Mac. Off until the doctor turns it on.
+    public static let postalCodeKey = "openpep.rx.cep.lookup"
     public let store: RxStore
     public let composer: RxComposer
     public let catalog: CockpitMedicationCatalog
@@ -225,7 +227,7 @@ public struct RxIssuing: Identifiable, Sendable {
     }
     /// Keeps the signed PDF, then marks the number. Trying again after a failure goes on from where it stopped.
     public func finish(_ item: RxIssuing, signed: Data) throws {
-        let record = try self.record(item.draft) ?? store.archive(item.draft, pdf: signed, term: item.term, number: item.number, environment: item.environment)
+        let record = try self.record(item.draft) ?? store.archive(item.draft, pdf: signed, term: item.term, number: item.number, environment: item.environment, format: item.profile.format)
         guard record.pdfSHA256 == SNCRNumbering.hash(signed) else { throw CockpitError.message("Este documento já foi guardado com outra assinatura.") }
         if item.number != nil { try onVault { try $0.issued(item.draft.id, pdfHash: record.pdfSHA256) } }
     }

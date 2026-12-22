@@ -62,6 +62,14 @@ public struct UnifiedPrescription: Codable, Equatable, Sendable {
             guard entry.matches(medication) else { throw CockpitError.message("Confira a apresentação de \(medication.nome) na busca antes de revisar.") }
             return entry.recipeType
         }
+        if !lookalikes(of: medication, catalog: catalog).isEmpty {
+            throw CockpitError.message("Confira o receituário de \(medication.nome): escolha a apresentação na busca ou confirme a receita simples no próprio item.")
+        }
+        return "SIMPLE"
+    }
+    /// Catalog names that share a word with a medication typed by hand. Only the doctor can tell they are not the same.
+    public static func lookalikes(of medication: CockpitPrescription.Medication, catalog: CockpitMedicationCatalog) -> [String] {
+        guard medication.recipeOverride == nil, medication.assistance == nil else { return [] }
         // CMED is a product catalog, not a regulatory classification. Known restricted
         // substances must use the curated presentation, including concentration exceptions.
         let words = PatientSearch.normalize([medication.nome, medication.catalog?.substance ?? ""].joined(separator: " "))
@@ -69,10 +77,8 @@ public struct UnifiedPrescription: Codable, Equatable, Sendable {
             let normalized = PatientSearch.normalize(key)
             return normalized.count >= 3 && (" " + words + " ").contains(" " + normalized + " ")
         } }
-        if !candidates.isEmpty {
-            throw CockpitError.message("Escolha a apresentação de \(medication.nome) na busca para definir o receituário automaticamente.")
-        }
-        return "SIMPLE"
+        var seen: Set<String> = []
+        return candidates.map(\.name).filter { seen.insert($0).inserted }
     }
     public mutating func choose(_ entry: CockpitMedicationCatalog.Entry, for id: UUID) throws {
         guard let index = draft.medications.firstIndex(where: { $0.id == id }) else { throw CockpitError.invalidRegistry }

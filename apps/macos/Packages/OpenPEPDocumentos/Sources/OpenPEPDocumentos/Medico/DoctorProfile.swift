@@ -17,6 +17,13 @@ public struct DoctorOffice: Codable, Equatable, Identifiable, Sendable {
     public var state = ""
     public var phone = ""
 
+    public var postal: PostalAddress {
+        get { PostalAddress(postalCode: postalCode, street: street, number: number, complement: complement, neighborhood: neighborhood, city: city, state: state) }
+        set {
+            postalCode = newValue.postalCode; street = newValue.street; number = newValue.number; complement = newValue.complement
+            neighborhood = newValue.neighborhood; city = newValue.city; state = newValue.state
+        }
+    }
     public var address: String {
         [name, [street, number, complement].filter { !$0.isEmpty }.joined(separator: ", "),
          [neighborhood, city, state, postalCode].filter { !$0.isEmpty }.joined(separator: " · ")]
