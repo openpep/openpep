@@ -79,6 +79,8 @@ struct LocalDocumentSigningView: View {
     var memory = SigningCertificateMemory.shared
     /// Workspace: a PDF dropped over the document opens in its place.
     var onOpen: ((URL) -> Void)?
+    /// Workspace: "Enviar…" for the saved signed copy.
+    var onSend: (() -> Void)?
 
     var body: some View {
         Group {
@@ -241,6 +243,12 @@ struct LocalDocumentSigningView: View {
         }
         .navigationTitle(title)
         .toolbar {
+            ToolbarItem {
+                Button("Enviar…", systemImage: "paperplane") { onSend?() }
+                    .labelStyle(.titleAndIcon)
+                    .disabled(busy || signed == nil || !saved || onSend == nil)
+                    .help("Enviar o PDF assinado por e-mail ou WhatsApp e, se quiser, guardá-lo no prontuário de um paciente")
+            }
             ToolbarItem {
                 Button("Abrir outro PDF…") { if signed != nil && !saved { confirmsDiscard = true } else { onAnother?() } }
                     .disabled(busy || placing)
@@ -491,7 +499,7 @@ struct LocalDocumentSigningView: View {
             defer { busy = false }
             if layout == .workspace {
                 // The Assinador keeps the signed document on screen, to save it again or sign another.
-                do { try await onSigned(signed); saved = true; hint = "Assinado e salvo." }
+                do { try await onSigned(signed); saved = true; hint = onSend == nil ? "Assinado e salvo." : "Assinado e salvo. Para enviar, use Enviar… na barra de cima." }
                 catch { hint = "Assinado, ainda não salvo. " + error.localizedDescription }
                 return
             }

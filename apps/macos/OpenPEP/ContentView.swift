@@ -326,6 +326,8 @@ struct ContentView: View {
     @State private var looseSigning: LoosePDFSigning?
     /// The signed copy waiting for the import once the signing sheet closes, in its private temporary folder.
     @State private var pendingSignedImport: SignedPDFImport?
+    /// The Assinador's "Guardar no prontuário" waits for the import's outcome: nil when imported, otherwise why not.
+    @State private var signedImportOutcome: ((String?) -> Void)?
     @State private var signedImportFile: URL?
     @State private var documentImportError: String?
     @State private var isImportingDocuments = false
@@ -1213,7 +1215,46 @@ struct ContentView: View {
         #if DEBUG
         if let previewSigner { return previewSigner }
         #endif
-        return PDFSignerView()
+        // Patients only when the open record can be written; the Assinador works without one.
+        return PDFSignerView(patients: PDFSignerView.recordPatients(in: summary),
+                             saveToRecord: { await saveSignedPDFToRecord($0, name: $1, patient: $2) })
+    }
+
+    /// The Assinador's "Guardar no prontuário": the same import as "Assinar PDF e importar…", not bound to an encounter.
+    /// Waits for the import and returns nil when the PDF is in the record, otherwise why it is not. A failure is told in
+    /// the Assinador, which can try again, instead of the import's own retry sheet.
+    @MainActor
+    private func saveSignedPDFToRecord(_ signed: Data, name: String, patient: PatientSummary) async -> String? {
+        guard PDFSignerView.recordPatients(in: summary).contains(where: { $0.patientID == patient.patientID }) else {
+            return "Este paciente não pode receber documentos no prontuário aberto."
+        }
+        guard signedImportOutcome == nil else { return "Há uma gravação em andamento." }
+        do { try stageSignedPDF(signed, for: LoosePDFSigning(patient: patient, encounterID: nil, name: name, data: signed)) }
+        catch { return error.localizedDescription }
+        return await withCheckedContinuation { continuation in
+            signedImportOutcome = { continuation.resume(returning: $0) }
+            importSignedPDF()
+            if !isImportingDocuments {
+                // It did not start: nothing will finish it.
+                let message = errorMessage ?? documentImportError ?? "Não foi possível guardar no prontuário."
+                errorMessage = nil
+                finishSignedImport(message)
+            }
+        }
+    }
+
+    /// Ends the Assinador's wait, if any. On failure the import's retry sheet is dropped: the Assinador tells it and the
+    /// staged copy goes away, since the doctor can save again from there.
+    @MainActor
+    private func finishSignedImport(_ failure: String?) {
+        guard let outcome = signedImportOutcome else { return }
+        signedImportOutcome = nil
+        if failure != nil {
+            documentImportContext = nil
+            documentImportError = nil
+            removeSignedImportIfDone(force: true)
+        }
+        outcome(failure)
     }
 
     @ViewBuilder
@@ -5007,6 +5048,7 @@ struct ContentView: View {
                 documentImportContext = context
                 documentImportError = error.localizedDescription
             }
+            finishSignedImport(documentImportError)
         }
     }
 
