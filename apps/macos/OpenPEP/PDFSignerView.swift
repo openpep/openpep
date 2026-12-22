@@ -3,6 +3,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import OpenPEPDocumentos
 
 /// The Assinador section: signs any PDF, personal documents included, with no patient. The signed copy is saved only
 /// where the doctor chooses; "Enviar…" can then send it and, only when the doctor picks a patient and confirms, keep it in

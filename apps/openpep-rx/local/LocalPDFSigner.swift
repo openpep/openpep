@@ -6,10 +6,10 @@ import CryptoKit
 
 
 // Shared by the command-line signer (VIDaaSSigner.swift), the OpenPEP Assinador (mac/) and the OpenPEP app (apps/macos).
-struct LocalPDFSignaturePreparation: Sendable {
-    let pdf: Data
-    let byteRange: [Int]
-    init(pdf: Data, byteRange: [Int]) throws {
+public struct LocalPDFSignaturePreparation: Sendable {
+    public let pdf: Data
+    public let byteRange: [Int]
+    public init(pdf: Data, byteRange: [Int]) throws {
         guard pdf.count <= 25 * 1024 * 1024, byteRange.count == 4, byteRange[0] == 0,
               byteRange[1] > 0, byteRange[1] < pdf.count - 2,
               byteRange[2] > byteRange[1] + 2, byteRange[2] <= pdf.count,
@@ -18,8 +18,8 @@ struct LocalPDFSignaturePreparation: Sendable {
               pdf[(byteRange[1] + 1)..<(byteRange[2] - 1)].allSatisfy({ $0 == 48 }) else { throw LocalSignerError.invalidPDF }
         self.pdf = pdf; self.byteRange = byteRange
     }
-    var content: Data { pdf.prefix(byteRange[1]) + pdf.suffix(byteRange[3]) }
-    func inserting(_ cms: Data) throws -> Data {
+    public var content: Data { pdf.prefix(byteRange[1]) + pdf.suffix(byteRange[3]) }
+    public func inserting(_ cms: Data) throws -> Data {
         let capacity = byteRange[2] - byteRange[1] - 2
         guard !cms.isEmpty, cms.count * 2 <= capacity else { throw LocalSignerError.invalidPDF }
         let hex = cms.map { String(format: "%02X", $0) }.joined().padding(toLength: capacity, withPad: "0", startingAt: 0)
@@ -34,23 +34,25 @@ struct LocalPDFSignaturePreparation: Sendable {
 /// Uses the identity exposed by the installed token, or, when asked, one kept in the macOS keychain.
 /// No private-key export, PIN storage or automatic retry; macOS asks before each use of a keychain key.
 /// CMS integrity is checked here; ICP-Brasil policy/revocation and sandbox homologation remain separate gates.
-enum LocalPDFSigner {
-    struct Identity: Identifiable, @unchecked Sendable {
+public enum LocalPDFSigner {
+    public struct Identity: Identifiable, @unchecked Sendable {
         // Immutable Security references are passed to one worker for one operation.
-        let reference: SecIdentity
-        let certificate: Data
-        let name: String
-        var id: String { SHA256.hash(data: certificate).map { String(format: "%02x", $0) }.joined() }
+        public let reference: SecIdentity
+        public let certificate: Data
+        public let name: String
+        public var id: String { SHA256.hash(data: certificate).map { String(format: "%02x", $0) }.joined() }
+
+        public init(reference: SecIdentity, certificate: Data, name: String) { self.reference = reference; self.certificate = certificate; self.name = name }
     }
-    static func acceptsToken(_ token: String) -> Bool {
+    public static func acceptsToken(_ token: String) -> Bool {
         let extensionID = "br.com.valid.vidaas.connect.vidaasConnectToken"
         return token == extensionID || token.hasPrefix(extensionID + ":")
     }
     /// Where the private key lives. The keychain set is never mixed into the VIDaaS one.
-    enum Source { case vidaas, keychain }
+    public enum Source: Sendable { case vidaas, keychain }
     /// A key kept by the keychain itself (an A1 imported from .pfx): no token, no Secure Enclave.
-    static func isKeychainKey(_ attributes: [String: Any]) -> Bool { attributes[kSecAttrTokenID as String] == nil }
-    static func identities(from source: Source = .vidaas) throws -> [Identity] {
+    public static func isKeychainKey(_ attributes: [String: Any]) -> Bool { attributes[kSecAttrTokenID as String] == nil }
+    public static func identities(from source: Source = .vidaas) throws -> [Identity] {
         var result: CFTypeRef?
         var query: [CFString: Any] = [kSecClass: kSecClassIdentity, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll]
         // The keychain set only looks in this Mac's keychain files, so a token that stops answering
@@ -88,7 +90,7 @@ enum LocalPDFSigner {
     }
     /// The identity with this id, looked up again right before signing, as the command-line signer does,
     /// so a token session that changed since the list is not used through a stale reference.
-    static func current(_ id: String, from source: Source) throws -> Identity {
+    public static func current(_ id: String, from source: Source) throws -> Identity {
         let found = try identities(from: source).filter { $0.id == id }
         guard found.count == 1 else {
             throw LocalSignerError.message(source == .vidaas ? "O certificado escolhido não está disponível no VIDaaS Connect. Abra e autentique o Connect e consulte de novo."
@@ -98,7 +100,7 @@ enum LocalPDFSigner {
     }
     /// Certificates the system can link to the signer offline (keychain, no network fetch), leaf first.
     /// The helper decides from them whether the stamp may carry the ICP-Brasil mark.
-    static func chain(of certificate: Data) -> [Data] {
+    public static func chain(of certificate: Data) -> [Data] {
         guard let leaf = SecCertificateCreateWithData(nil, certificate as CFData) else { return [] }
         var trust: SecTrust?
         guard SecTrustCreateWithCertificates(leaf, SecPolicyCreateBasicX509(), &trust) == errSecSuccess, let trust else { return [certificate] }
@@ -108,7 +110,7 @@ enum LocalPDFSigner {
         return chain.prefix(10).map { SecCertificateCopyData($0) as Data }
     }
     /// `signingTime` adds the CMS signing-time attribute: this Mac's clock, declared by the signer, not a timestamp from a TSA.
-    static func sign(_ prepared: LocalPDFSignaturePreparation, with identity: Identity, signingTime: Bool = false) throws -> Data {
+    public static func sign(_ prepared: LocalPDFSignaturePreparation, with identity: Identity, signingTime: Bool = false) throws -> Data {
         var encoder: CMSEncoder?
         try check(CMSEncoderCreate(&encoder))
         guard let encoder else { throw LocalSignerError.invalidPDF }
@@ -126,7 +128,7 @@ enum LocalPDFSigner {
         try verify(cms: cms, content: content, certificate: identity.certificate)
         return try prepared.inserting(cms)
     }
-    static func verify(cms: Data, content: Data, certificate: Data) throws {
+    public static func verify(cms: Data, content: Data, certificate: Data) throws {
         var decoder: CMSDecoder?
         try check(CMSDecoderCreate(&decoder))
         guard let decoder else { throw LocalSignerError.invalidPDF }
@@ -143,7 +145,7 @@ enum LocalPDFSigner {
         try check(CMSDecoderCopySignerStatus(decoder, 0, SecPolicyCreateBasicX509(), false, &status, nil, nil))
         guard status == .valid else { throw LocalSignerError.invalidPDF }
     }
-    static func verifyPDF(_ pdf: Data, certificate: Data) throws {
+    public static func verifyPDF(_ pdf: Data, certificate: Data) throws {
         guard pdf.count <= 25 * 1024 * 1024, let text = String(data: pdf, encoding: .isoLatin1) else { throw LocalSignerError.invalidPDF }
         let regex = try NSRegularExpression(pattern: #"/ByteRange\s*\[\s*0\s+(\d+)\s+(\d+)\s+(\d+)\s*\]"#)
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
@@ -203,4 +205,4 @@ enum LocalPDFSigner {
     }
 }
 
-enum LocalSignerError: Error { case invalidPDF; case message(String) }
+public enum LocalSignerError: Error { case invalidPDF; case message(String) }

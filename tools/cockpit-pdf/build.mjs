@@ -3,7 +3,7 @@
 import {build} from 'esbuild';
 import {writeFile, readFile} from 'node:fs/promises';
 import './build-medications.mjs';
-const root = new URL('../../apps/macos/OpenPEP/Resources/CockpitPDF/', import.meta.url);
+const root = new URL('../../apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/', import.meta.url);
 const output = await build({entryPoints: [new URL('src/renderer.mjs', import.meta.url).pathname], bundle:true,
   format:'iife', globalName:'OpenPEPCockpitPDF', platform:'browser', target:'safari17', minify:true,
   legalComments:'inline', write:false, outfile:new URL('renderer.js',root).pathname});

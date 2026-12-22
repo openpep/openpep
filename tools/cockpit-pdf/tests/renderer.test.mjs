@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {PDFDocument,PDFName} from 'pdf-lib';
 import {render,prepareSignature} from '../src/renderer.mjs';
-const root = new URL('../../../apps/macos/OpenPEP/Resources/CockpitPDF/',import.meta.url);
+const root = new URL('../../../apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/',import.meta.url);
 const fonts = Object.fromEntries(await Promise.all([['regular',400],['medium',500],['semibold',600],['bold',700]].map(async ([k,w]) => [k,await readFile(new URL(`inter-${w}-latin.ttf`,root))])));
 export const input = type => ({id:'0198f5c4-0000-4000-8000-000000000001',date:Date.parse('2026-10-11T12:00:00Z'),
   number:'2610.1-00.0000001', prescriber:{nome:'Médico Sintético OpenPEP',crm:'000001',uf:'SP',cpf:'52998224725'},body:{tipo:type,

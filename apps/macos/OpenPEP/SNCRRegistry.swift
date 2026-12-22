@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 import CryptoKit
+import OpenPEPDocumentos
 
 /// Homologation unless the professional explicitly activated production on this Mac.
 /// Each environment has its own gateway and its own registry file: numbers are never shared.

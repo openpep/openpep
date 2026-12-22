@@ -7,18 +7,40 @@ import WebKit
 /// Shared with the OpenPEP app (apps/macos), whose resources are laid out differently: hence script and asset URLs.
 /// The PDF never leaves the computer: the view loads no page and makes no request.
 /// tests/mac-app.test.js checks that the bytes equal those of the Node helper.
-@MainActor final class PDFPreparer {
-    struct Appearance: Encodable, Sendable {
-        let page: Int
-        let x, y, width, height: Double
-        let name: String
-        let icp: Bool
-        let brand: String
+@MainActor public final class PDFPreparer {
+    public struct Appearance: Encodable, Sendable {
+        public let page: Int
+        public let x, y, width, height: Double
+        public let name: String
+        public let icp: Bool
+        public let brand: String
         /// The date line under the name (Self.stampTime), or nil without the date.
-        var time: String? = nil
+        public var time: String? = nil
+
+        public init(
+            page: Int,
+            x: Double,
+            y: Double,
+            width: Double,
+            height: Double,
+            name: String,
+            icp: Bool,
+            brand: String,
+            time: String? = nil
+        ) {
+            self.page = page
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+            self.name = name
+            self.icp = icp
+            self.brand = brand
+            self.time = time
+        }
     }
     /// "em 16/12/2026 às 09:00 (UTC-3)": the time as this Mac's clock reads it, with its offset from UTC.
-    nonisolated static func stampTime(_ date: Date, zone: TimeZone = .current) -> String {
+    public nonisolated static func stampTime(_ date: Date, zone: TimeZone = .current) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "pt_BR")
         format.timeZone = zone
@@ -27,11 +49,13 @@ import WebKit
         let utc = offset == 0 ? "UTC" : "UTC" + (offset < 0 ? "-" : "+") + String(hours) + (minutes == 0 ? "" : String(format: ":%02d", minutes))
         return "em \(format.string(from: date)) (\(utc))"
     }
-    struct Prepared: Sendable {
-        let pdf: Data
-        let range: [Int]
+    public struct Prepared: Sendable {
+        public let pdf: Data
+        public let range: [Int]
+
+        public init(pdf: Data, range: [Int]) { self.pdf = pdf; self.range = range }
     }
-    static let assets = ["assets/fonts/pdf/inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf",
+    public static let assets = ["assets/fonts/pdf/inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf",
                          "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png", "assets/openpep-mark.png"]
     private let script: URL
     private let assetFiles: [String: URL]
@@ -39,13 +63,13 @@ import WebKit
     private var loaded = false
 
     /// The Assinador layout: prepare.js and the assets under their module paths in one folder.
-    convenience init(resources: URL) {
+    public convenience init(resources: URL) {
         self.init(script: resources.appendingPathComponent("prepare.js"),
                   assets: Dictionary(uniqueKeysWithValues: Self.assets.map { ($0, resources.appendingPathComponent($0)) }))
     }
 
     /// `assets` maps each key of `PDFPreparer.assets` to its file.
-    init(script: URL, assets: [String: URL]) {
+    public init(script: URL, assets: [String: URL]) {
         self.script = script
         assetFiles = assets
         let configuration = WKWebViewConfiguration()
@@ -69,14 +93,14 @@ import WebKit
     }
 
     /// With `dated`, the PDF's signature dictionary gets /M (the same instant as the stamp's date line).
-    func prepare(_ pdf: Data, appearance: Appearance?, date: Date = Date(), dated: Bool = false) async throws -> Prepared {
+    public func prepare(_ pdf: Data, appearance: Appearance?, date: Date = Date(), dated: Bool = false) async throws -> Prepared {
         var options: [String: Any] = ["format": "pkcs7", "date": ISO8601DateFormatter().string(from: date), "signingTime": dated]
         if let appearance { options["appearance"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(appearance)) }
         return try await prepare(pdf, options: String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self))
     }
 
     /// `options` is the JSON given to prepareSignature; the self-check passes the same JSON to Node.
-    func prepare(_ pdf: Data, options: String) async throws -> Prepared {
+    public func prepare(_ pdf: Data, options: String) async throws -> Prepared {
         try await load()
         let result: Any?
         do {

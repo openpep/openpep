@@ -3,6 +3,7 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+import OpenPEPDocumentos
 
 struct DoctorProfileSettingsView: View {
     private let defaults: UserDefaults

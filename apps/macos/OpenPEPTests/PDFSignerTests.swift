@@ -5,6 +5,7 @@ import PDFKit
 import SwiftUI
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 /// The Assinador section offers the signed copy under the name the patient import also uses.
 @MainActor

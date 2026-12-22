@@ -6,6 +6,7 @@ import Combine
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
+import OpenPEPDocumentos
 
 enum AppSelection: Hashable {
     case home

@@ -6,6 +6,7 @@ import Security
 import SwiftUI
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct CockpitRXTests {
     func vault() throws -> (URL, VaultSummary, SNCRRegistryStore) {

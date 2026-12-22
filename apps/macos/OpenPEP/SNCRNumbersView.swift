@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 import WebKit
+import OpenPEPDocumentos
 
 struct SNCRNumbersView: View {
     let store: SNCRRegistryStore

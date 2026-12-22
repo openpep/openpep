@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 import WebKit
+import OpenPEPDocumentos
 
 /// The original Cockpit RX PDF layout, bundled offline. No page or patient data is loaded remotely.
 @MainActor final class CockpitPDFRenderer: NSObject, WKNavigationDelegate {
@@ -29,8 +30,7 @@ import WebKit
         } catch { web = nil; throw error }
     }
     static func resource(_ name: String, _ ext: String) throws -> URL {
-        guard let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "CockpitPDF")
-            ?? Bundle.main.url(forResource: name, withExtension: ext) else {
+        guard let url = DocumentResources.bundle.url(forResource: name, withExtension: ext, subdirectory: "CockpitPDF") else {
             throw CockpitError.message("Os modelos de receita não estão disponíveis nesta instalação.")
         }
         return url
@@ -68,15 +68,4 @@ import WebKit
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loaded?.resume(throwing: CockpitError.invalidPDF); loaded = nil; web = nil; ready = false }
-}
-
-enum CockpitError: LocalizedError {
-    case message(String), invalidPDF, invalidRegistry
-    var errorDescription: String? {
-        switch self {
-        case .message(let value): value
-        case .invalidPDF: "Não foi possível preparar ou verificar o PDF. O documento não foi emitido."
-        case .invalidRegistry: "O registro de números não pôde ser conferido. Nenhum número foi reutilizado."
-        }
-    }
 }

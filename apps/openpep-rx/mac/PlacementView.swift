@@ -6,19 +6,21 @@ import SwiftUI
 
 /// PDF view where, while placing, a box follows the pointer over any page (also while scrolling)
 /// and a click fixes it; afterwards the stamp in the preview can be dragged elsewhere. Fractions refer to the visible, rotated crop box, as local/appearance.mjs expects.
-final class PlacementView: PDFView {
-    struct Placement: Sendable {
-        let page: Int
-        let x, y, width, height: Double
+public final class PlacementView: PDFView {
+    public struct Placement: Sendable {
+        public let page: Int
+        public let x, y, width, height: Double
+
+        public init(page: Int, x: Double, y: Double, width: Double, height: Double) { self.page = page; self.x = x; self.y = y; self.width = width; self.height = height }
     }
     private let marker = StampMarker()
     private var monitor: Any?
     private var size: CGFloat = 140
     private var onPlace: ((Placement) -> Void)?
     private var onCancel: (() -> Void)?
-    var isPlacing: Bool { monitor != nil }
+    public var isPlacing: Bool { monitor != nil }
 
-    func startPlacing(size: CGFloat, name: String, brand: String, time: String?, logo: NSImage?, icp: Bool,
+    public func startPlacing(size: CGFloat, name: String, brand: String, time: String?, logo: NSImage?, icp: Bool,
                       onPlace: @escaping (Placement) -> Void, onCancel: @escaping () -> Void) {
         stopPlacing()
         self.size = size; self.onPlace = onPlace; self.onCancel = onCancel
@@ -42,12 +44,12 @@ final class PlacementView: PDFView {
     /// The date line of the stamp being placed, kept when another certificate restyles it.
     private var time: String?
     /// Another certificate for a stamp already placed: the box dragged around shows its name and mark.
-    func restyle(name: String, brand: String, logo: NSImage?, icp: Bool) {
+    public func restyle(name: String, brand: String, logo: NSImage?, icp: Bool) {
         marker.configure(name: name, brand: brand, time: time, logo: logo, icp: icp)
         marker.needsDisplay = true
     }
 
-    func stopPlacing() {
+    public func stopPlacing() {
         guard let monitor else { return }
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
@@ -115,7 +117,7 @@ final class PlacementView: PDFView {
 
     /// After a placement, the stamp in the preview can be dragged to another spot; dropping it calls onMove.
     /// onGrab returns false when the stamp cannot move now (a preview or signature is being prepared).
-    func allowDragging(_ placement: Placement, onGrab: @escaping () -> Bool, onMove: @escaping (Placement) -> Void) {
+    public func allowDragging(_ placement: Placement, onGrab: @escaping () -> Bool, onMove: @escaping (Placement) -> Void) {
         clearPlaced()
         placed = placement; self.onGrab = onGrab; self.onMove = onMove
         window?.acceptsMouseMovedEvents = true
@@ -129,12 +131,12 @@ final class PlacementView: PDFView {
     }
 
     /// Whether a window point falls on the placed stamp, which is then dragged instead of the document.
-    func isOnPlacedStamp(_ locationInWindow: NSPoint) -> Bool {
+    public func isOnPlacedStamp(_ locationInWindow: NSPoint) -> Bool {
         guard let placed, let frame = frame(of: placed) else { return false }
         return frame.contains(convert(locationInWindow, from: nil))
     }
 
-    func clearPlaced() {
+    public func clearPlaced() {
         if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
         if grabOffset != nil { NSCursor.pop() }
         dragMonitor = nil; placed = nil; grabOffset = nil; onGrab = nil; onMove = nil
@@ -142,7 +144,7 @@ final class PlacementView: PDFView {
     }
 
     /// Where a placement sits now, in view coordinates: the inverse of placement(at:).
-    func frame(of p: Placement) -> NSRect? {
+    public func frame(of p: Placement) -> NSRect? {
         guard let page = document?.page(at: p.page - 1) else { return nil }
         let rect = convert(page.bounds(for: .cropBox), from: page)
         let w = p.width * rect.width, h = p.height * rect.height
@@ -196,7 +198,7 @@ final class PlacementView: PDFView {
 
     /// Swaps in another version of the same PDF (the preview, the signed file, the original again) without
     /// moving the reader: same scale and same scroll offset, so the stamp is seen where it was clicked.
-    func replaceKeepingPosition(_ replacement: PDFDocument?) {
+    public func replaceKeepingPosition(_ replacement: PDFDocument?) {
         let clip = documentView?.enclosingScrollView?.contentView
         let origin = clip?.bounds.origin, scale = scaleFactor, auto = autoScales
         autoScales = false
@@ -211,10 +213,10 @@ final class PlacementView: PDFView {
     }
 
     /// Scroll offset of the visible area, for SelfCheck --check-keep-position.
-    var scrollOrigin: NSPoint? { documentView?.enclosingScrollView?.contentView.bounds.origin }
+    public var scrollOrigin: NSPoint? { documentView?.enclosingScrollView?.contentView.bounds.origin }
 
     /// Headless check (SelfCheck --check-placement): the placement a click at this window point would give.
-    func placement(at windowPoint: NSPoint, size: CGFloat) -> Placement? {
+    public func placement(at windowPoint: NSPoint, size: CGFloat) -> Placement? {
         self.size = size
         return placement(at: windowPoint)
     }
@@ -267,13 +269,15 @@ final class StampMarker: NSView {
 }
 
 /// Shows the shared PlacementView in SwiftUI (the Assinador's window and the OpenPEP signing sheet).
-struct PDFHost: NSViewRepresentable {
-    let view: PlacementView
-    func makeNSView(context: Context) -> PlacementView { view }
-    func updateNSView(_ nsView: PlacementView, context: Context) {}
+public struct PDFHost: NSViewRepresentable {
+    public let view: PlacementView
+
+    public init(view: PlacementView) { self.view = view }
+    public func makeNSView(context: Context) -> PlacementView { view }
+    public func updateNSView(_ nsView: PlacementView, context: Context) {}
 }
 
 /// The CPF after the colon stays out of the stamp, as in local/appearance.mjs.
-func certificateName(_ name: String) -> String {
+public func certificateName(_ name: String) -> String {
     name.replacingOccurrences(of: #":\s*\d{11,14}\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
 }

@@ -4,6 +4,7 @@
 import AppKit
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("Direct document import batches")
 struct DocumentImportBatchTests {

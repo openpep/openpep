@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import OpenPEPDocumentos
 
 /// Talks to the gateway of the environment recorded in each intent; see SNCREnvironment.
 struct SNCRClient {

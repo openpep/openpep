@@ -5,4 +5,4 @@ fixtures/demo-cardiology-v1/vault/**/*.pdf binary
 output/pdf/*.pdf binary
 
 # Generated bundle: minified lines legitimately carry trailing whitespace.
-apps/macos/OpenPEP/Resources/CockpitPDF/renderer.js -whitespace linguist-generated
+apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/renderer.js -whitespace linguist-generated
