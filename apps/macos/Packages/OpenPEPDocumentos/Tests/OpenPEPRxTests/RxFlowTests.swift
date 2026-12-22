@@ -249,6 +249,30 @@ import Testing
         #expect(!model.suggestions(for: item).contains { $0.id == first.id } && model.store.records.count == 1)
     }
 
+    @Test func whatsAppOpensTheChatOfThePhoneInTheRegistry() throws {
+        // The registry writes phones without the country code; the link must carry it, whole.
+        let phone = try #require(ContactDestination.whatsApp(PatientInputText.brazilianPhone("11900000001")))
+        #expect(phone == "+5511900000001")
+        let url = try #require(DocumentHandoff.whatsAppURL(to: phone, message: "Olá"))
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "phone" }?.value == "5511900000001")
+        #expect(DocumentHandoff.whatsAppURL(to: "11900000001", message: "Olá") == nil)
+        #expect(ContactDestination.whatsApp("90000-0001") == nil && ContactDestination.whatsApp("+351 900 000 001") == "+351900000001")
+    }
+
+    @Test func whoCanReceiveTheDocuments() throws {
+        let email = try #require(DeliveryContact(channel: .email, registered: "paciente@example.org"))
+        #expect(DeliveryContact(channel: .email, registered: "a@example.org,b@example.org") == nil && DeliveryContact(channel: .whatsApp, registered: "") == nil)
+        var choice = DeliveryChoice(message: "")
+        #expect(choice.destination(among: [email]) == "paciente@example.org" && choice.canOpen(among: [email], requiresContact: true))
+        choice.channel = .whatsApp
+        // No phone in the registry: the record's documents stop here; elsewhere the person picks or types a valid one.
+        #expect(!choice.canOpen(among: [email], requiresContact: true) && choice.canOpen(among: [email], requiresContact: false))
+        choice.typed = "1234"
+        #expect(!choice.canOpen(among: [email], requiresContact: false))
+        choice.typed = "(11) 90000-0001"
+        #expect(choice.destination(among: [email]) == "+5511900000001" && !choice.canOpen(among: [email], requiresContact: true))
+    }
+
     @Test func aChangedPDFIsNotDelivered() async throws {
         let model = try model(), identity = try syntheticIdentity(); try compose(model, types: []); try await model.review()
         let item = try await model.prepare(model.reviewing[0]); try await model.finish(item, signed: signed(item, model, identity: identity))

@@ -4,6 +4,13 @@ import AppKit
 
 /// Hands signed PDFs to the person's e-mail or WhatsApp. Nothing is sent here: the person sends it in that app.
 @MainActor public enum DocumentHandoff {
+    /// Opens the chosen app. The returned mail service must be kept until the compose window opened.
+    public static func open(_ choice: DeliveryChoice, among contacts: [DeliveryContact], files: [URL], subject: String) throws -> NSSharingService? {
+        let destination = choice.destination(among: contacts)
+        if choice.channel == .email { return try email(to: destination, files: files, message: choice.message, subject: subject) }
+        try whatsApp(to: destination, files: files, message: choice.message)
+        return nil
+    }
     /// The archived PDFs themselves, without rendering a second copy.
     public static func attachmentItems(files: [URL], message: String) throws -> [Any] {
         guard !files.isEmpty else { throw CockpitError.message("Nenhum PDF foi selecionado.") }
@@ -38,8 +45,10 @@ import AppKit
         }
         NSWorkspace.shared.activateFileViewerSelecting(files)
     }
-    /// WhatsApp Web on the phone's chat with the message; without a phone, wa.me lets the person choose the chat.
+    /// WhatsApp Web on the phone's chat with the message (ContactDestination.whatsApp); without a phone, wa.me lets the person choose the chat.
     public nonisolated static func whatsAppURL(to destination: String?, message: String) -> URL? {
+        // Without the country code the chat could be somebody else's.
+        if let destination, !destination.hasPrefix("+") { return nil }
         var url = URLComponents(string: destination == nil ? "https://wa.me/" : "https://web.whatsapp.com/send")!
         url.queryItems = (destination.map { [URLQueryItem(name: "phone", value: String($0.dropFirst()))] } ?? [])
             + [URLQueryItem(name: "text", value: message)]

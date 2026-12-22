@@ -210,10 +210,10 @@ struct CockpitRXTests {
         let archived = try ClinicalDocumentArchiver().archive(pending, patient: registered, encounterID: nil,
             deviceID: clinicalVault.manifest.deviceID, expectedVaultID: clinicalVault.manifest.vaultID)
         #expect(try Data(contentsOf: archived.pdf.originalURL) == signed)
-        let attachments = try DocumentDeliveryView.attachmentItems(files: [archived.pdf.originalURL], message: "Ensaio sintético")
+        let attachments = try DocumentHandoff.attachmentItems(files: [archived.pdf.originalURL], message: "Ensaio sintético")
         #expect(attachments.count == 2 && attachments[1] as? URL == archived.pdf.originalURL)
         #expect(try Data(contentsOf: #require(attachments[1] as? URL)) == signed)
-        #expect(throws: (any Error).self) { try DocumentDeliveryView.attachmentItems(files: [URL(string: "https://synthetic.invalid/document.pdf")!], message: "") }
+        #expect(throws: (any Error).self) { try DocumentHandoff.attachmentItems(files: [URL(string: "https://synthetic.invalid/document.pdf")!], message: "") }
         let retry = try ClinicalDocumentArchiver().archive(pending, patient: registered, encounterID: nil,
             deviceID: clinicalVault.manifest.deviceID, expectedVaultID: clinicalVault.manifest.vaultID)
         #expect(retry.pdf.assetID == archived.pdf.assetID)

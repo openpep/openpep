@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import AppKit
 import SwiftUI
+import OpenPEPDocumentos
 import Testing
 @testable import OpenPEP
 
@@ -13,21 +14,21 @@ struct SignedPDFSendingTests {
     private let date = ISO8601DateFormatter().date(from: "2026-09-05T18:00:00Z")!
 
     @Test func aTypedRecipientIsAnEmailOrAMobileWithTheCountryCode() {
-        #expect(SignedPDFSendView.typedDestination("medica.sintetica@example.org", for: .email) == "medica.sintetica@example.org")
-        #expect(SignedPDFSendView.typedDestination("sem-arroba", for: .email) == nil)
-        #expect(SignedPDFSendView.typedDestination("(11) 90000-0001", for: .phone) == "+5511900000001")
-        #expect(SignedPDFSendView.typedDestination("011 90000-0001", for: .phone) == "+5511900000001")
-        #expect(SignedPDFSendView.typedDestination("+351 900 000 001", for: .phone) == "+351900000001")
-        #expect(SignedPDFSendView.typedDestination("+0 11 90000-0001", for: .phone) == nil)
-        #expect(SignedPDFSendView.typedDestination("1234", for: .phone) == nil)
-        #expect(SignedPDFSendView.typedDestination("   ", for: .phone) == nil)
+        #expect(DeliveryChoice.typedDestination("medica.sintetica@example.org", for: .email) == "medica.sintetica@example.org")
+        #expect(DeliveryChoice.typedDestination("sem-arroba", for: .email) == nil)
+        #expect(DeliveryChoice.typedDestination("(11) 90000-0001", for: .whatsApp) == "+5511900000001")
+        #expect(DeliveryChoice.typedDestination("011 90000-0001", for: .whatsApp) == "+5511900000001")
+        #expect(DeliveryChoice.typedDestination("+351 900 000 001", for: .whatsApp) == "+351900000001")
+        #expect(DeliveryChoice.typedDestination("+0 11 90000-0001", for: .whatsApp) == nil)
+        #expect(DeliveryChoice.typedDestination("1234", for: .whatsApp) == nil)
+        #expect(DeliveryChoice.typedDestination("   ", for: .whatsApp) == nil)
     }
 
     @Test func whatsAppOpensTheChatOrLetsThePersonChooseIt() throws {
-        let chat = try #require(DocumentDeliveryView.whatsAppURL(to: "+5511900000001", message: "Olá + segue"))
+        let chat = try #require(DocumentHandoff.whatsAppURL(to: "+5511900000001", message: "Olá + segue"))
         #expect(chat.host == "web.whatsapp.com" && chat.path == "/send")
         #expect(chat.query?.contains("phone=5511900000001") == true && chat.query?.contains("%2B") == true)
-        let choose = try #require(DocumentDeliveryView.whatsAppURL(to: nil, message: "Olá"))
+        let choose = try #require(DocumentHandoff.whatsAppURL(to: nil, message: "Olá"))
         #expect(choose.host == "wa.me" && choose.query?.contains("phone") == false && choose.query?.contains("text=") == true)
     }
 

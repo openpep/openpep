@@ -93,35 +93,18 @@ struct RxRecordView: View {
     }
 }
 
-/// Handoff only: the person completes sending in their own app.
 struct RxDeliveryView: View {
     let model: RxModel
     let records: [RxRecord]
     let onClose: () -> Void
-    @State private var message = "Olá, seguem os documentos da sua consulta. Em caso de dúvida, entre em contato com o consultório."
-    @State private var service: NSSharingService?
-    @State private var error: String?
-    private var patient: RxPatient? { model.store.patient(records.first?.draft.patientID) }
-    private var phone: String? { ContactDestination.phone(patient?.document.phone ?? "") }
-    private var email: String? { ContactDestination.email(patient?.email ?? "") }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack { Text("Enviar documentos").font(.title2); Spacer(); Button("Fechar", action: onClose).keyboardShortcut(.cancelAction) }
-            Text(records.map(\.draft.title).joined(separator: ", ")).foregroundStyle(.secondary)
-            if records.contains(where: { $0.environment == .homologation }) { Label("Há documento de ensaio, sem validade clínica.", systemImage: "testtube.2").foregroundStyle(.orange) }
-            TextField("Mensagem", text: $message, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
-            Text("O e-mail abre com os PDFs anexados. O WhatsApp abre com a mensagem, e os PDFs aparecem no Finder para você anexar. Quem envia é você.")
-                .font(.callout).foregroundStyle(.secondary)
-            if email == nil || phone == nil { Text("Sem \(email == nil ? "e-mail" : "telefone")\(email == nil && phone == nil ? " e telefone" : "") no cadastro, você escolhe o destinatário no próprio aplicativo.").font(.callout).foregroundStyle(.secondary) }
-            if let error { Text(error).foregroundStyle(.red) }
-            HStack {
-                Spacer()
-                Button("Abrir WhatsApp") { open { try DocumentHandoff.whatsApp(to: phone, files: $0, message: message) } }
-                Button("Abrir e-mail") { open { service = try DocumentHandoff.email(to: email, files: $0, message: message, subject: "Documentos da consulta") } }.buttonStyle(.borderedProminent)
-            }
-        }.padding(24).frame(width: 520)
+    private var contacts: [DeliveryContact] {
+        let patient = model.store.patient(records.first?.draft.patientID)
+        return [DeliveryContact(channel: .email, registered: patient?.email ?? ""),
+                DeliveryContact(channel: .whatsApp, registered: patient?.document.phone ?? "")].compactMap { $0 }
     }
-    private func open(_ work: ([URL]) throws -> Void) {
-        do { try work(model.deliveryFiles(records)); error = nil } catch { self.error = error.localizedDescription }
+    var body: some View {
+        DocumentDeliverySheet(patientName: records.first?.draft.patient.name, documents: records.map(\.draft.title).joined(separator: ", "),
+            notice: records.contains { $0.environment == .homologation } ? "Há documento de ensaio, sem validade clínica." : nil,
+            contacts: contacts, requiresContact: false, files: { try model.deliveryFiles(records) }, onClose: onClose)
     }
 }

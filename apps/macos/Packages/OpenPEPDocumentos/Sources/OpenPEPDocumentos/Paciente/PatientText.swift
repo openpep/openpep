@@ -178,6 +178,13 @@ public enum ContactDestination {
         guard (7...15).contains(digits.count) else { return nil }
         return value.hasPrefix("+") ? "+" + digits : digits
     }
+    /// A phone WhatsApp can open: always with the country code, +55 added to a Brazilian number with area code.
+    public static func whatsApp(_ value: String) -> String? {
+        guard let phone = phone(value) else { return nil }
+        if phone.hasPrefix("+") { return phone.dropFirst().first == "0" ? nil : phone }
+        let digits = phone.drop { $0 == "0" }
+        return (10...11).contains(digits.count) ? "+55" + digits : nil
+    }
     public static func email(_ value: String) -> String? {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 254, value.unicodeScalars.allSatisfy({
