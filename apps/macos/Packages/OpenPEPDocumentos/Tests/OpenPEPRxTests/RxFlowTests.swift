@@ -262,6 +262,9 @@ import Testing
         model.composition.prescription!.draft.medications[0].recipeOverride = "SIMPLE"
         try await model.review()
         #expect(model.reviewing.map(\.numberedType) == [nil])
+        // The choice does not follow the item to another medication.
+        model.composition.prescription!.draft.medications[0].typedName = "Tramadol 50 mg"
+        await #expect(throws: (any Error).self) { try await model.review() }
     }
 
     /// Tab walks every field in reading order with the keyboard navigation of macOS left as it comes.

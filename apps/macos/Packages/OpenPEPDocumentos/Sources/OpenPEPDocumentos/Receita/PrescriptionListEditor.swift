@@ -44,14 +44,6 @@ public struct PrescriptionListEditor: View {
                 }
             } message: { Text("Confirme que ele não exige retenção, notificação ou controle especial. A escolha vale só para este nome e pode ser desfeita em Mais opções.") }
     }
-    /// "Receita simples" was chosen for a name; another name needs the check again.
-    private func nameBinding(_ item: Binding<CockpitPrescription.Medication>) -> Binding<String> {
-        Binding(get: { item.wrappedValue.nome }, set: { name in
-            var next = item.wrappedValue
-            if next.nome != name, next.recipeOverride == "SIMPLE" { next.recipeOverride = nil }
-            next.nome = name; item.wrappedValue = next
-        })
-    }
     /// Shown after a review stopped: the way out is next to the medication, not only in "Mais opções".
     @ViewBuilder private func typeChoice(_ medication: CockpitPrescription.Medication) -> some View {
         if error != nil, let catalog {
@@ -84,7 +76,7 @@ public struct PrescriptionListEditor: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        TextField("Medicamento", text: nameBinding(item), axis: .vertical).lineLimit(1...3).font(.title3.weight(.semibold))
+                        TextField("Medicamento", text: item.typedName, axis: .vertical).lineLimit(1...3).font(.title3.weight(.semibold))
                             .textFieldStyle(.roundedBorder).controlSize(.large)
                             .accessibilityLabel("Medicamento").onSubmit { searching = medication.id }
                         Button("Buscar medicamento e apresentação", systemImage: "magnifyingglass") { searching = medication.id }
