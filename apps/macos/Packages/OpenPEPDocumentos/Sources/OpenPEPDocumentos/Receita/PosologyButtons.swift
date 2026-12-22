@@ -82,7 +82,7 @@ extension PosologySuggestion {
 extension CockpitPrescription.Medication {
     private var includedNotes: [String] { (assistance?.notes ?? []).filter(posologia.contains) }
     /// What is left of the text without the catalog's instructions.
-    private var bareDosage: String {
+    var bareDosage: String {
         var text = posologia
         for note in includedNotes { text = text.replacingOccurrences(of: " " + note, with: "").replacingOccurrences(of: note, with: "") }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -67,6 +67,9 @@ struct PosologySuggestionsTests {
         #expect(!medication.asksBeforeUsing(all[1], among: all)); medication.use(all[1], among: all)
         #expect(medication.posologia == ([all[1].plan.text] + notes.prefix(2)).joined(separator: " "))
         #expect(medication.quantidade == all[1].plan.quantity.map(String.init))
+        // Signed like this, it counts as the same dosage, not as another one.
+        let own = OwnPosologies([.init(date: .now, patientName: "Paciente Sintético", medications: [medication])])
+        #expect(PosologySuggestion.all(for: medication, own: own, common: nil).map(\.plan.text).sorted() == all.map(\.plan.text).sorted())
         for note in notes.prefix(2) { try medication.toggleInstruction(note, recipeType: "RET") }
         #expect(medication.posologia == all[1].plan.text)
         medication.posologia += " Texto do médico."

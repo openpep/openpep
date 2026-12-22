@@ -86,7 +86,8 @@ public struct OwnPosologies: Sendable {
         for source in sources.sorted(by: { $0.date < $1.date }) {
             let names = Set(MedicationName.tokens(source.patientName).filter { $0.count > 2 })
             for item in source.medications {
-                let text = item.posologia.trimmingCharacters(in: .whitespacesAndNewlines)
+                // The catalog's instructions have their own button; with them, each combination would be another dosage.
+                let text = item.bareDosage
                 guard !text.isEmpty, !text.contains("__"), let key = PosologyKey(item),
                       // A text that names the patient belongs to that patient alone.
                       names.isDisjoint(with: MedicationName.tokens(text)) else { continue }
