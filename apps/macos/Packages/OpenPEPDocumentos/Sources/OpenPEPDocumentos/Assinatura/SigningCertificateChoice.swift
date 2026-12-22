@@ -88,7 +88,7 @@ extension DocumentCertificate {
 
     public var chainNote: String {
         icp ? "Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação."
-            : "A cadeia deste certificado não chegou a uma AC Raiz da ICP-Brasil embutida no OpenPEP."
+            : "A cadeia deste certificado não chegou a uma AC Raiz da ICP-Brasil embutida no \(DocumentResources.appName)."
     }
 }
 
@@ -122,7 +122,7 @@ public struct SigningCertificatePicker: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(settingPreferred ? "Certificado preferido" : "Certificado para assinar").font(.title2)
             Text(settingPreferred ? "Usado sem perguntar a cada sessão; na hora de assinar ainda dá para trocar."
-                : "VIDaaS Connect ou certificado A1 do Keychain. A escolha vale até fechar o OpenPEP ou bloquear a tela.")
+                : "VIDaaS Connect ou certificado A1 do Keychain. A escolha vale até fechar o \(DocumentResources.appName) ou bloquear a tela.")
                 .foregroundStyle(.secondary)
             if !certificates.isEmpty {
                 Picker("Certificado", selection: Binding(get: { selected }, set: { selected = $0; picked = true })) {

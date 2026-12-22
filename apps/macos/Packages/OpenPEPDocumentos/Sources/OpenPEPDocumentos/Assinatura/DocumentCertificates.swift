@@ -88,10 +88,11 @@ public enum DocumentStamp {
     /// The bytes to sign, with or without a stamp. With `dated`, as in the OpenPEP Assinador, one instant goes to the stamp's
     /// date line and the PDF's /M; the signature then also gets the CMS signing time (LocalPDFSigner.sign(signingTime:)).
     @MainActor public static func prepare(_ pdf: Data, appearance: PDFPreparer.Appearance?, dated: Bool, with preparer: PDFPreparer,
-                                   now: Date = Date()) async throws -> LocalPDFSignaturePreparation {
+                                   now: Date = Date(), profile: SignatureProfile? = nil) async throws -> LocalPDFSignaturePreparation {
         var appearance = appearance
         if dated { appearance?.time = PDFPreparer.stampTime(now) }
-        let prepared = try await preparer.prepare(pdf, appearance: appearance, date: now, dated: dated)
+        let prepared = if let profile { try await preparer.prepare(pdf, options: profile.options(appearance: appearance, date: now, dated: dated)) }
+            else { try await preparer.prepare(pdf, appearance: appearance, date: now, dated: dated) }
         return try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
     }
 

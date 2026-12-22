@@ -47,7 +47,7 @@ import WebKit
                 arguments: ["input": input, "fonts": fonts], in: nil, contentWorld: .page)
         } catch {
             if let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String {
-                throw CockpitError.message(message)
+                throw CockpitError.message(message.replacingOccurrences(of: "Error: ", with: ""))
             }
             throw error
         }
