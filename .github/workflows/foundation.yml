@@ -110,6 +110,10 @@ jobs:
         run: npm test
         working-directory: apps/openpep-rx
 
+      - name: Check the signature bundle of the OpenPEP app
+        run: node scripts/build-openpep-prepare.mjs --check
+        working-directory: apps/openpep-rx
+
       - name: Build the source distribution
         run: npm run release
         working-directory: apps/openpep-rx

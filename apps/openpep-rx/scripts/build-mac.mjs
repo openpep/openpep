@@ -14,7 +14,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {build} from 'esbuild';
+import {bundlePrepare, packageLicenses} from './bundle-prepare.mjs';
 import {makeDMG} from './mac-dmg.mjs';
 if (process.platform !== 'darwin') throw Error('O aplicativo para Mac requer macOS e Xcode Command Line Tools.');
 const flag = process.argv.indexOf('--notarize'), profile = flag < 0 ? null : process.argv[flag + 1];
@@ -32,20 +32,8 @@ await rm(app, {recursive: true, force: true});
 await mkdir(join(contents, 'MacOS'), {recursive: true});
 await mkdir(resources, {recursive: true});
 
-// WebKit has no node:fs: the app hands the four assets over as bytes, keyed by their path in the module.
-const shims = {name: 'native-shims', setup(b) {
-  b.onResolve({filter: /^node:fs\/promises$/}, () => ({path: 'fs', namespace: 'shim'}));
-  b.onLoad({filter: /.*/, namespace: 'shim'}, () => ({loader: 'js', contents:
-    "export const readFile = async url => { const key = String(url).replace(/^.*\\/openpep-rx\\//, ''); const bytes = globalThis.openpepAssets?.[key]; if (!bytes) throw Error('Recurso ausente: ' + key); return bytes; };"}));
-}};
-// Fallbacks for a bare JavaScriptCore; WebKit provides both.
-const prelude = `if (typeof URL === 'undefined') globalThis.URL = class URL {
-  constructor(path, base = '') { const parts = []; for (const part of (path.startsWith('file:') ? path : base.replace(/[^/]*$/, '') + path).replace(/^file:\\/\\//, '').split('/')) part === '..' ? parts.pop() : part !== '.' && parts.push(part); this.href = 'file://' + parts.join('/'); }
-  toString() { return this.href; } };
-if (typeof setTimeout === 'undefined') globalThis.setTimeout = (f, ms, ...a) => { Promise.resolve().then(() => f(...a)); return 0; };`;
-const bundle = await build({metafile: true, entryPoints: [join(root, 'mac/prepare-entry.mjs')], bundle: true, format: 'iife', platform: 'neutral', mainFields: ['module', 'main'],
-  outfile: join(resources, 'prepare.js'), plugins: [shims], banner: {js: prelude}, legalComments: 'eof', logLevel: 'warning',
-  define: {'import.meta.url': '"file:///openpep-rx/local/module.mjs"'}});
+const {code, packages} = await bundlePrepare();
+writeFileSync(join(resources, 'prepare.js'), code);
 
 const swift = [join(root, 'local/LocalPDFSigner.swift'), ...(await readdir(join(root, 'mac'))).filter(f => f.endsWith('.swift')).sort().map(f => join(root, 'mac', f))];
 const cache = await mkdtemp(join(tmpdir(), 'openpep-mac-swift-'));
@@ -75,16 +63,10 @@ for (const [from, to] of [['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE'], ['LICENS
   ['assets/icp-brasil/PROVENANCE.md', 'LICENSES/ICP-Brasil-PROVENANCE.md']])
   await cp(join(root, from), join(resources, to), {recursive: true});
 // Every npm package that esbuild put into prepare.js, with its version, declared license and license file.
-const packages = [...new Set(Object.keys(bundle.metafile.inputs).flatMap(input => {
-  const match = input.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
-  return match ? [match.pop().replace(/^node_modules\/|\/$/g, '')] : [];
-}))].sort();
 const lines = ['Pacotes npm incluídos em Resources/prepare.js (lista gerada pelo build a partir do esbuild).', ''];
-for (const name of packages) {
-  const dir = join(root, 'node_modules', name), meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  const files = (await readdir(dir)).filter(file => /^(licen[cs]e|copying)/i.test(file));
+for (const {name, version, license, dir, files} of packageLicenses(packages)) {
   for (const file of files) await cp(join(dir, file), join(resources, 'LICENSES/third-party', `${name.replace('/', '__')}-${file}`));
-  lines.push(`- ${name} ${meta.version}: ${meta.license ?? 'licença não declarada'}; ` + (files.length
+  lines.push(`- ${name} ${version}: ${license}; ` + (files.length
     ? `texto em third-party/${name.replace('/', '__')}-${files[0]}.` : 'o pacote não traz arquivo de licença; vale a licença declarada no seu package.json.'));
 }
 lines.push('', 'Avisos de licença embutidos no código dessas bibliotecas estão ao fim de prepare.js.', '');

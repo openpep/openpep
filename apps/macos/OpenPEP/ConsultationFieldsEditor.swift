@@ -105,6 +105,9 @@ struct ConsultationFieldsEditor: View {
     @State private var showsModels = false
     @State private var modelSearch = ""
     @State private var reviewSnapshot: ConsultationReviewSnapshot?
+    /// Documents signed in a review, by patient, encounter and fingerprint, offered again when the review reopens.
+    @State private var signedPreviews: [String: ConsultationDocumentPreview] = [:]
+    private var signedScope: String { (previousPatient?.patientID ?? "") + "/" + (cockpitEncounterID ?? "") + "/" }
     @State private var deliveryCompleted = false
 
     #if DEBUG
@@ -180,7 +183,10 @@ struct ConsultationFieldsEditor: View {
                     reviewSnapshot = nil
                 }, onClose: { reviewSnapshot = nil },
                 onApprove: onApprove, onFinish: { reviewSnapshot = nil; onFinish?() }, deliveryPatient: previousPatient,
-                onDelivered: { deliveryCompleted = true; reviewSnapshot = nil })
+                onDelivered: { deliveryCompleted = true; reviewSnapshot = nil },
+                signed: Dictionary(signedPreviews.compactMap { key, value in key.hasPrefix(signedScope) ? (value.fingerprint, value) : nil },
+                    uniquingKeysWith: { first, _ in first }),
+                onSigned: { signedPreviews[signedScope + $0.fingerprint] = $0 })
         }
         .sheet(isPresented: Binding(get: { templateSection != nil }, set: { if !$0 { templateSection = nil } })) {
             templateEditor

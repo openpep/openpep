@@ -390,11 +390,6 @@ import UniformTypeIdentifiers
     }
 }
 
-/// The CPF after the colon stays out of the stamp, as in local/appearance.mjs.
-func certificateName(_ name: String) -> String {
-    name.replacingOccurrences(of: #":\s*\d{11,14}\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-}
-
 /// The issuing CA's common name, as the system reads it.
 func issuerName(_ der: Data) -> String? {
     guard let certificate = SecCertificateCreateWithData(nil, der as CFData),

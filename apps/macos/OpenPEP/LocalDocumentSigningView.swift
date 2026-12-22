@@ -1,14 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import PDFKit
 import SwiftUI
 
 /// One reviewed document, one explicit certificate operation. The caller archives exact bytes.
+/// Without placement the signature is invisible, as prepared by the PDF renderer; a click on the preview places a
+/// visible stamp (with the ICP-Brasil mark when the chain was checked), prepared as in the OpenPEP Assinador.
 struct LocalDocumentSigningView: View {
     let document: PreparedClinicalDocument
     let onSigned: (PreparedClinicalDocument) async throws -> Void
     let onClose: () -> Void
     @State private var renderer = CockpitPDFRenderer()
+    @State private var pdfView = PlacementView()
+    @State private var stampPreparer: PDFPreparer?
+    /// The renderer's invisible signature field, kept to go back to it.
+    @State private var invisible: LocalPDFSignaturePreparation?
     @State private var preparation: LocalPDFSignaturePreparation?
+    @State private var stamped = false
+    @State private var placing = false
     @State private var certificates: [DocumentCertificate] = []
     @State private var anchors: ICPBrasil.Anchors?
     @State private var chainNote: String?
@@ -17,42 +26,68 @@ struct LocalDocumentSigningView: View {
     @State private var confirming = false
     @State private var busy = false
     @State private var confirmsDiscard = false
+    @State private var hint: String?
     @State private var error: String?
+    private var choice: DocumentCertificate? { certificates.first { $0.id == selected } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("Assinar · " + document.title).font(.title2); Spacer(); Button("Fechar") { if signed == nil { onClose() } else { confirmsDiscard = true } }.disabled(busy) }
             Text("Ensaio sintético · VIDaaS Connect ou certificado A1 do Keychain").foregroundStyle(.secondary)
-            ClinicalPDFPreview(data: signed?.data ?? preparation?.pdf ?? document.data)
-                .id(SNCRRegistry.hash(signed?.data ?? preparation?.pdf ?? document.data)).frame(minHeight: 420)
+            PDFHost(view: pdfView).frame(minHeight: 420)
             Picker("Certificado", selection: $selected) {
                 Text("Selecionar certificado").tag("")
                 ForEach(certificates) { Text($0.label).tag($0.id) }
-            }.disabled(busy || signed != nil)
+            }.disabled(busy || placing || signed != nil)
             if let chainNote { Text(chainNote).font(.callout).foregroundStyle(.secondary) }
             HStack {
-                Button("Consultar VIDaaS Connect") { list(.vidaas) }.disabled(busy || signed != nil)
-                Button("Usar certificado do Keychain") { list(.keychain) }.disabled(busy || signed != nil)
+                Button("Consultar VIDaaS Connect") { list(.vidaas) }.disabled(busy || placing || signed != nil)
+                Button("Usar certificado do Keychain") { list(.keychain) }.disabled(busy || placing || signed != nil)
+                Spacer()
+                Button(placing ? "Cancelar posicionamento" : "Posicionar assinatura") { togglePlacing() }
+                    .disabled(busy || choice == nil || stampPreparer == nil || invisible == nil || signed != nil)
+                if stamped { Button("Sem marca visual") { resetStamp() }.disabled(busy || signed != nil) }
+            }
+            HStack {
+                if let hint { Text(hint).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button(signed == nil ? "Assinar…" : "Tentar guardar PDF") {
                     if signed == nil { confirming = true } else { save() }
-                }.buttonStyle(.borderedProminent).disabled(busy || preparation == nil || selected.isEmpty)
+                }.buttonStyle(.borderedProminent).disabled(busy || placing || preparation == nil || selected.isEmpty)
             }
             if let error { Text(error).foregroundStyle(.red) }
         }.padding(24).frame(minWidth: 600, idealWidth: 800, minHeight: 700)
         .interactiveDismissDisabled(busy || signed != nil)
         .task {
-            do { anchors = try DocumentCertificate.anchors(); preparation = try await renderer.prepareSignature(document.data); list(.vidaas) }
-            catch { self.error = error.localizedDescription }
+            pdfView.autoScales = true
+            pdfView.displayMode = .singlePageContinuous
+            pdfView.document = PDFDocument(data: document.data)
+            stampPreparer = try? DocumentStamp.preparer()
+            do {
+                anchors = try DocumentCertificate.anchors()
+                let prepared = try await renderer.prepareSignature(document.data)
+                invisible = prepared
+                preparation = prepared
+                // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.
+                show(prepared.pdf)
+                hint = "Sem posicionamento, a assinatura não aparece na página."
+                list(.vidaas)
+            } catch { self.error = error.localizedDescription }
         }
+        .onDisappear { pdfView.stopPlacing(); pdfView.clearPlaced() }
         .confirmationDialog("Fechar sem guardar o PDF assinado?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
             Button("Descartar esta cópia", role: .destructive, action: onClose)
         } message: { Text("A guarda não foi concluída. Fechar descarta esta cópia da assinatura; você pode continuar e tentar guardar novamente.") }
         .confirmationDialog("Assinar o PDF exibido com o certificado selecionado?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Confirmar assinatura") { sign() }
         } message: { Text("O VIDaaS ou o macOS podem solicitar autorização. A operação não será repetida automaticamente.") }
-        .onChange(of: selected) { chainNote = note(for: certificates.first { $0.id == selected }) }
+        .onChange(of: selected) {
+            chainNote = note(for: choice)
+            // The stamp carries the certificate's name and mark: another certificate needs a new placement.
+            if stamped { resetStamp() }
+        }
     }
+    private func show(_ data: Data) { pdfView.replaceKeepingPosition(PDFDocument(data: data)) }
     /// Lists one source at a time; the other source's certificates stay in the picker.
     private func list(_ source: LocalPDFSigner.Source) {
         guard let anchors, !busy else { return }
@@ -67,7 +102,7 @@ struct LocalDocumentSigningView: View {
                     error = source == .vidaas ? "Nenhum certificado VIDaaS disponível. Abra e autentique o VIDaaS Connect."
                         : "Nenhum certificado ICP-Brasil com chave no Keychain deste Mac."
                 }
-                chainNote = note(for: certificates.first { $0.id == selected })
+                chainNote = note(for: choice)
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -76,8 +111,57 @@ struct LocalDocumentSigningView: View {
         return certificate.icp ? "Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação."
             : "A cadeia deste certificado não chegou a uma AC Raiz da ICP-Brasil embutida no OpenPEP."
     }
+    // MARK: Visible stamp
+    private func togglePlacing() {
+        if placing { pdfView.stopPlacing(); placing = false; hint = "Posicionamento cancelado."; return }
+        guard let choice else { return }
+        resetStamp()
+        placing = true; error = nil
+        hint = "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
+        pdfView.startPlacing(size: DocumentStamp.size, name: certificateName(choice.identity.name), brand: DocumentStamp.brand(choice.source),
+            time: nil, logo: DocumentStamp.logo(icp: choice.icp), icp: choice.icp,
+            onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
+    }
+    private func place(_ placement: PlacementView.Placement) {
+        placing = false
+        guard let choice, let stampPreparer else { return }
+        let appearance = PDFPreparer.Appearance(page: placement.page, x: placement.x, y: placement.y, width: placement.width,
+            height: placement.height, name: choice.identity.name, icp: choice.icp, brand: DocumentStamp.brand(choice.source))
+        busy = true; preparation = nil; hint = "Preparando a prévia…"
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let prepared = try await stampPreparer.prepare(document.data, appearance: appearance)
+                preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
+                stamped = true
+                show(prepared.pdf)
+                pdfView.allowDragging(placement, onGrab: { grab() }, onMove: { place($0) })
+                hint = "Assinatura posicionada. Para mudar o local, arraste-a."
+            } catch {
+                self.error = error.localizedDescription
+                resetStamp()
+            }
+        }
+    }
+    /// The stamp was picked up in the preview: the document without it, in the same spot, until it is dropped.
+    private func grab() -> Bool {
+        guard !busy, signed == nil else { return false }
+        preparation = nil
+        show(document.data)
+        hint = "Solte a assinatura no novo local."
+        return true
+    }
+    private func resetStamp() {
+        if placing { pdfView.stopPlacing(); placing = false }
+        pdfView.clearPlaced()
+        if stamped || preparation == nil { show(invisible?.pdf ?? document.data) }
+        stamped = false
+        preparation = invisible
+        hint = invisible == nil ? nil : "Sem posicionamento, a assinatura não aparece na página."
+    }
+    // MARK: Signing
     private func sign() {
-        guard let preparation, let choice = certificates.first(where: { $0.id == selected }) else { return }
+        guard let preparation, let choice else { return }
         busy = true; error = nil
         let (id, source) = (choice.id, choice.source)
         Task { @MainActor in
@@ -88,6 +172,9 @@ struct LocalDocumentSigningView: View {
                 try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
                 signed = try PreparedClinicalDocument(title: document.title, data: data, sourceText: document.sourceText,
                     professional: document.professional, doctorIdentity: document.doctorIdentity, createdAt: document.createdAt)
+                pdfView.clearPlaced()
+                show(data)
+                hint = nil
                 busy = false; save()
             } catch { self.error = error.localizedDescription; busy = false }
         }

@@ -3,7 +3,8 @@
 import Foundation
 import WebKit
 
-/// Runs local/prepare-pdf.mjs, bundled by scripts/build-mac.mjs, in a hidden WebKit view.
+/// Runs local/prepare-pdf.mjs, bundled by scripts/bundle-prepare.mjs, in a hidden WebKit view.
+/// Shared with the OpenPEP app (apps/macos), whose resources are laid out differently: hence script and asset URLs.
 /// The PDF never leaves the computer: the view loads no page and makes no request.
 /// tests/mac-app.test.js checks that the bytes equal those of the Node helper.
 @MainActor final class PDFPreparer {
@@ -32,12 +33,21 @@ import WebKit
     }
     static let assets = ["assets/fonts/pdf/inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf",
                          "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png", "assets/openpep-mark.png"]
-    private let resources: URL
+    private let script: URL
+    private let assetFiles: [String: URL]
     private let web: WKWebView
     private var loaded = false
 
-    init(resources: URL) {
-        self.resources = resources
+    /// The Assinador layout: prepare.js and the assets under their module paths in one folder.
+    convenience init(resources: URL) {
+        self.init(script: resources.appendingPathComponent("prepare.js"),
+                  assets: Dictionary(uniqueKeysWithValues: Self.assets.map { ($0, resources.appendingPathComponent($0)) }))
+    }
+
+    /// `assets` maps each key of `PDFPreparer.assets` to its file.
+    init(script: URL, assets: [String: URL]) {
+        self.script = script
+        assetFiles = assets
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         web = WKWebView(frame: .zero, configuration: configuration)
@@ -45,10 +55,13 @@ import WebKit
 
     private func load() async throws {
         if loaded { return }
-        let script = try String(contentsOf: resources.appendingPathComponent("prepare.js"), encoding: .utf8)
-        _ = try await web.callAsyncJavaScript(script + "\nreturn true;", contentWorld: .page)
+        let code = try String(contentsOf: script, encoding: .utf8)
+        _ = try await web.callAsyncJavaScript(code + "\nreturn true;", contentWorld: .page)
         var assets: [String: String] = [:]
-        for key in Self.assets { assets[key] = try Data(contentsOf: resources.appendingPathComponent(key)).base64EncodedString() }
+        for key in Self.assets {
+            guard let file = assetFiles[key] else { throw LocalSignerError.message("Recurso ausente do aplicativo: \(key).") }
+            assets[key] = try Data(contentsOf: file).base64EncodedString()
+        }
         _ = try await web.callAsyncJavaScript(
             "globalThis.openpepAssets = Object.fromEntries(Object.entries(assets).map(([key, value]) => [key, Uint8Array.fromBase64(value)])); return true;",
             arguments: ["assets": assets], contentWorld: .page)

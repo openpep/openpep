@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import AppKit
 import PDFKit
+import SwiftUI
 
 /// PDF view where, while placing, a box follows the pointer over any page (also while scrolling)
 /// and a click fixes it; afterwards the stamp in the preview can be dragged elsewhere. Fractions refer to the visible, rotated crop box, as local/appearance.mjs expects.
@@ -248,4 +249,16 @@ final class StampMarker: NSView {
                 .draw(with: NSRect(x: left, y: y, width: bounds.width - left - 4 * k, height: font.pointSize * 1.4), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
         }
     }
+}
+
+/// Shows the shared PlacementView in SwiftUI (the Assinador's window and the OpenPEP signing sheet).
+struct PDFHost: NSViewRepresentable {
+    let view: PlacementView
+    func makeNSView(context: Context) -> PlacementView { view }
+    func updateNSView(_ nsView: PlacementView, context: Context) {}
+}
+
+/// The CPF after the colon stays out of the stamp, as in local/appearance.mjs.
+func certificateName(_ name: String) -> String {
+    name.replacingOccurrences(of: #":\s*\d{11,14}\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
 }

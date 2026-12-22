@@ -41,12 +41,6 @@ struct AssinadorApp: App {
     }
 }
 
-struct PDFHost: NSViewRepresentable {
-    let view: PlacementView
-    func makeNSView(context: Context) -> PlacementView { view }
-    func updateNSView(_ nsView: PlacementView, context: Context) {}
-}
-
 struct ContentView: View {
     @StateObject private var model = SignerModel()
     @ObservedObject private var preferences = Preferences.shared
