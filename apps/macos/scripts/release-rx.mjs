@@ -41,7 +41,10 @@ try {
     ['assets/icp-brasil/PROVENANCE.md', 'LICENSES/ICP-Brasil-PROVENANCE.md']]) cpSync(join(rx, from), join(resources, to), {recursive: true});
 
   if (!provisioning) {
-    run('codesign', ['--force', '--sign', '-', app]);
+    const sandbox = join(work, 'sandbox.plist');
+    cpSync(join(mac, 'OpenPEPRx/OpenPEPRx.entitlements'), sandbox);
+    run('plutil', ['-remove', 'keychain-access-groups', sandbox]); // needs the provisioning profile
+    run('codesign', ['--force', '--options', 'runtime', '--entitlements', sandbox, '--sign', '-', app]);
     console.log(`Aplicativo montado (assinatura ad hoc; o cofre de números não abre): ${app}`);
     process.exitCode = 0;
   } else await release();
