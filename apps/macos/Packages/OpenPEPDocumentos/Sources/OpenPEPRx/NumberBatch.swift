@@ -3,7 +3,7 @@
 import Foundation
 import OpenPEPDocumentos
 
-/// A file of numbers: downloaded from the request page of rx.openpep.com.br, or written by a transfer.
+/// A file of numbers: downloaded from openpep.com.br/sncr/, or written by a transfer.
 /// It carries the SNCR's own answer, read again here with the same rules as a request made by the app.
 public struct NumberBatch: Codable, Equatable, Sendable {
     public static let format = "openpep-rx.numeros"

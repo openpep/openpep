@@ -58,6 +58,9 @@ jobs:
       - name: Check PDF bundle and models
         run: make cockpit-pdf-check
 
+      - name: Test the SNCR request page
+        run: make website-check
+
   vaultctl:
     name: vaultctl
     runs-on: ubuntu-latest

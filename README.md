@@ -22,9 +22,10 @@ Um prontuário ambulatorial brasileiro de código aberto, com transcrição, int
 |---|---|---|
 | **OpenPEP** | O prontuário: aplicativo nativo para Mac, em SwiftUI | [`apps/macos`](apps/macos) |
 | **OpenPEP-Rx** | Módulo independente de prescrição: interface no navegador, serviço local, SQLite e numeração SNCR. Não substitui o aplicativo nativo | [`apps/openpep-rx`](apps/openpep-rx/README.md) |
+| **OpenPEP Rx para Mac** | Em desenvolvimento: aplicativo nativo só para receitas e documentos, com cofre local de números do SNCR. Começa em ensaio | [`apps/macos/OpenPEPRx`](apps/macos/OpenPEPRx), com o núcleo em [`apps/macos/Packages/OpenPEPDocumentos`](apps/macos/Packages/OpenPEPDocumentos) |
 | **OpenPEP Assinador** | Aplicativo para Mac que assina qualquer PDF com certificado ICP-Brasil (A1 do Acesso às Chaves ou VIDaaS). [Baixe a versão 0.1.0](https://github.com/openpep/openpep/releases/tag/assinador-mac-v0.1.0), notarizada pela Apple | [`apps/openpep-rx/mac`](apps/openpep-rx/README.md#openpep-assinador-para-mac), com o núcleo de assinatura do OpenPEP-Rx |
 | **Schemas e `vaultctl`** | Validam a estrutura da pasta do prontuário, independentemente do aplicativo | [`packages/protocol-schema`](packages/protocol-schema), [`tools/vaultctl`](tools/vaultctl) |
-| **Site** | openpep.com.br, incluindo a página do OpenPEP-Rx | [`website`](website) |
+| **Site** | openpep.com.br, incluindo a página do OpenPEP-Rx e a de [pedido de números do SNCR](website/sncr) | [`website`](website) |
 
 ## O que já está no aplicativo
 
@@ -83,7 +84,7 @@ make check
 make mac-check
 ```
 
-Abra `apps/macos/OpenPEP.xcodeproj` no Xcode, selecione **OpenPEP → My Mac** e execute com `⌘R`. Configure a assinatura de desenvolvimento localmente, sem versionar credenciais. `make mac-check` compila e testa sem assinatura de código.
+Abra `apps/macos/OpenPEP.xcodeproj` no Xcode, selecione **OpenPEP → My Mac** (ou **OpenPEPRxApp**, para o OpenPEP Rx) e execute com `⌘R`. Configure a assinatura de desenvolvimento localmente, sem versionar credenciais. `make mac-check` compila e testa sem assinatura de código. O cofre de números do OpenPEP Rx usa o Keychain e só abre em um app assinado; `node apps/macos/scripts/release-rx.mjs` monta e verifica o release.
 
 No aplicativo, escolha **Explorar demonstração** ou crie um prontuário em uma pasta vazia. A configuração rápida orienta a chave OpenAI, o teste da conexão e a permissão do microfone; também é possível continuar só com recursos locais. Novos áudios ficam em `recordings/`, dentro do prontuário.
 

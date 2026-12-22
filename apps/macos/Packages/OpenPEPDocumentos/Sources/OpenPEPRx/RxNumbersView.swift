@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct RxNumbersView: View {
     static let cnpjKey = "openpep.sncr.platform.cnpj"
     static let callback = URL(string: "https://rx.openpep.com.br/sncr/retorno")!
-    static let page = URL(string: "https://rx.openpep.com.br/sncr/")!
+    static let page = URL(string: "https://openpep.com.br/sncr/")!
     @Bindable var model: RxModel
     let onCompose: () -> Void
     @State private var type = "NRB"

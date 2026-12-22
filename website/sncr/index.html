@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Pedir números do SNCR — OpenPEP Rx</title>
+<meta name="description" content="Peça números do SNCR com o seu gov.br e baixe um arquivo para o OpenPEP Rx para Mac.">
+<link rel="icon" href="/rx/assets/openpep-logo.png"><link rel="stylesheet" href="/sncr/sncr.css"><script type="module" src="/sncr/pedido.js"></script>
+</head>
+<body>
+<header><a href="/rx/"><img src="/rx/assets/openpep-logo.png" width="36" height="36" alt="">OpenPEP Rx</a></header>
+<main>
+<h1>Pedir números do SNCR</h1>
+<p>Entre com o seu gov.br e baixe os números em um arquivo, para importar no OpenPEP Rx para Mac. Use esta página quando o login não abrir no app.</p>
+<form>
+<label>Ambiente<select name="environment"><option value="hmg">Homologação (ensaio, sem validade)</option><option value="prd">Produção</option></select></label>
+<label>Tipo<select name="type"><option value="NRA">Notificação A</option><option value="NRB" selected>Notificação B</option><option value="NRB2">Notificação B2</option><option value="NRR">Retinoides sistêmicos</option><option value="NRT">Talidomida</option><option value="RCE">Controle especial (bloco de 1000)</option><option value="RET">Sujeita a retenção (bloco de 1000)</option></select></label>
+<div class="row"><label>CRM<input name="crm" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" autocomplete="off" required></label><label>UF<select name="uf" required><option value="">—</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></label></div>
+<label id="campo-quantidade">Quantidade<input name="quantity" type="number" min="1" max="50" value="10" required></label>
+<label id="campo-cnpj" hidden>CNPJ do mantenedor da plataforma<input name="cnpj" inputmode="numeric" maxlength="18" autocomplete="off" required></label>
+<label id="campo-producao" class="check" hidden><input name="confirmo" type="checkbox"><span>Estes números têm validade e contam na minha cota da Anvisa.</span></label>
+<p id="erro" role="alert"></p>
+<div><button class="button">Entrar com gov.br</button></div>
+</form>
+<noscript><p>Esta página precisa de JavaScript: o pedido é feito pelo seu navegador.</p></noscript>
+<h2>O que passa por aqui</h2>
+<p class="muted">O CRM, a autorização e os números vão do seu navegador à Anvisa e voltam direto para ele. No fim do login, o gov.br devolve a esta página um código de sessão, no endereço. Ele serve uma vez, por 30 segundos, e pode constar no registro de acesso da hospedagem; os números não passam por ela. Não há conta nem banco de dados.</p>
+</main>
+</body></html>
