@@ -2,6 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
+extension CockpitPrescription.Medication {
+    /// The name as typed. "Receita simples" was chosen for one name, so another name goes through the check again.
+    public var typedName: String {
+        get { nome }
+        set {
+            if newValue != nome, recipeOverride == "SIMPLE" { recipeOverride = nil }
+            nome = newValue
+        }
+    }
+}
+
 /// One editable list; output documents retain independent identities and number reservations.
 public struct UnifiedPrescription: Codable, Equatable, Sendable {
     public static let marker = PrescriptionDraftMarker.text

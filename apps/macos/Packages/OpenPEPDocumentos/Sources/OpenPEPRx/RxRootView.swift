@@ -109,7 +109,11 @@ public struct RxSettingsView: View {
         }
         .frame(width: 760, height: 680)
         .confirmationDialog("Fechar sem salvar os dados do médico?", isPresented: $confirmsClosing, titleVisibility: .visible) {
-            Button("Descartar alterações", role: .destructive) { doctor = model.doctor; dismiss() }
+            Button("Descartar alterações", role: .destructive) {
+                doctor = model.doctor
+                // The window refuses to close while this question is still attached to it.
+                Task { try? await Task.sleep(for: .milliseconds(400)); dismiss() }
+            }
             Button("Continuar editando", role: .cancel) { pane = .doctor }
         } message: { Text("Há alterações em Dados do médico que ainda não foram salvas.") }
         .confirmationDialog(confirms == .production ? "Ativar a produção neste Mac?" : "Voltar ao ensaio?",
