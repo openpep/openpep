@@ -16,16 +16,11 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bundlePrepare, packageLicenses} from './bundle-prepare.mjs';
 import {makeDMG} from './mac-dmg.mjs';
+import {developerID, gatekeeper, notarize as submitTo} from './mac-notary.mjs';
 if (process.platform !== 'darwin') throw Error('O aplicativo para Mac requer macOS e Xcode Command Line Tools.');
 const flag = process.argv.indexOf('--notarize'), profile = flag < 0 ? null : process.argv[flag + 1];
 if (flag >= 0 && !profile) throw Error('Informe o perfil do notarytool: npm run build:mac -- --notarize <perfil>.');
 const identity = profile ? process.env.OPENPEP_MAC_SIGN_IDENTITY || developerID() : '-';
-function developerID() {
-  const found = [...new Set([...execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], {encoding: 'utf8'})
-    .matchAll(/"(Developer ID Application: [^"]+)"/g)].map(m => m[1]))];
-  if (found.length !== 1) throw Error(`Esperava um certificado Developer ID Application no Keychain e encontrei ${found.length}; defina OPENPEP_MAC_SIGN_IDENTITY.`);
-  return found[0];
-}
 const root = fileURLToPath(new URL('../', import.meta.url));
 const app = join(root, 'mac/build/OpenPEP Assinador.app'), contents = join(app, 'Contents'), resources = join(contents, 'Resources');
 await rm(app, {recursive: true, force: true});
@@ -79,23 +74,7 @@ if (!profile) { console.log(`Aplicativo pronto (assinatura ad hoc, não notariza
 
 const version = readFileSync(join(root, 'mac/Info.plist'), 'utf8').match(/CFBundleShortVersionString<\/key>\s*<string>([^<]+)/)[1];
 const name = `OpenPEP-Assinador-${version}.dmg`, tag = `assinador-mac-v${version}`, dmg = join(root, 'mac/build', name);
-// notarytool can exit 0 on a rejected submission, so the decision comes from the JSON status.
-function notarize(file, staple = file) {
-  const submit = spawnSync('xcrun', ['notarytool', 'submit', file, '--keychain-profile', profile, '--wait', '--output-format', 'json'], {encoding: 'utf8'});
-  let result = {};
-  try { result = JSON.parse(submit.stdout); } catch {}
-  if (result.status !== 'Accepted') {
-    if (result.id) execFileSync('xcrun', ['notarytool', 'log', result.id, '--keychain-profile', profile], {stdio: 'inherit'});
-    throw Error(`Notarização não aceita (${result.status ?? 'sem resposta'}): ${submit.stderr || submit.stdout}`.trim());
-  }
-  execFileSync('xcrun', ['stapler', 'staple', staple], {stdio: 'inherit'});
-  execFileSync('xcrun', ['stapler', 'validate', staple], {stdio: 'inherit'});
-  return result.id;
-}
-function gatekeeper(type, file) {
-  const check = spawnSync('spctl', ['--assess', '-vv', '--type', type, ...(type === 'open' ? ['--context', 'context:primary-signature'] : []), file], {encoding: 'utf8'});
-  if (check.status !== 0 || !/source=Notarized Developer ID/.test(check.stderr)) throw Error(`O Gatekeeper não aceitou ${file}: ${check.stderr}`);
-}
+const notarize = (file, staple) => submitTo(profile, file, staple);
 // The app is notarized and stapled first, so it still opens offline once copied out of the DMG.
 const upload = join(root, 'mac/build/notarize-upload.zip');
 rmSync(upload, {force: true});

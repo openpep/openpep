@@ -81,7 +81,7 @@ public struct RxIssuing: Identifiable, Sendable {
 
     // MARK: Environment and vault
 
-    private func openVault() {
+    public func openVault() {
         vault = nil
         do { vault = try NumberVault(directory: numbersFolder, environment: environment, secrets: secrets); vaultIssue = nil; try reconcile() }
         catch { vaultIssue = error.localizedDescription }

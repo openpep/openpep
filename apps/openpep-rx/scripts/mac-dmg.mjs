@@ -12,11 +12,11 @@ import {basename, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const volume = 'OpenPEP Assinador', link = 'Aplicativos';
+const link = 'Aplicativos';
 // Kept in step with mac-dmg-background.swift: a 660 × 400 window, icons centred at (165, 190) and (495, 190).
 const layout = {width: 660, height: 400, icon: 128, app: [165, 190], applications: [495, 190]};
 
-export async function makeDMG(app, dmg) {
+export async function makeDMG(app, dmg, {volume = 'OpenPEP Assinador', title = 'Para instalar, arraste o Assinador até Aplicativos'} = {}) {
   if (existsSync(`/Volumes/${volume}`)) throw Error(`Ejete o volume “${volume}” antes de gerar o DMG: o Finder o localiza pelo nome.`);
   const work = await mkdtemp(join(tmpdir(), 'openpep-mac-dmg-')), stage = join(work, 'stage'), writable = join(work, 'rw.dmg');
   let mount = null;
@@ -26,7 +26,7 @@ export async function makeDMG(app, dmg) {
     symlinkSync('/Applications', join(stage, link));
     const tool = join(work, 'mac-dmg-background');
     execFileSync('xcrun', ['swiftc', '-O', '-module-cache-path', join(work, 'cache'), join(root, 'scripts/mac-dmg-background.swift'), '-o', tool], {stdio: 'inherit'});
-    execFileSync(tool, [join(root, '../../assets/brand/openpep-logo.png'), work], {stdio: 'inherit'});
+    execFileSync(tool, [join(root, '../../assets/brand/openpep-logo.png'), work, title], {stdio: 'inherit'});
     // One TIFF with both resolutions, so the Finder picks the sharp one on Retina screens.
     execFileSync('tiffutil', ['-cathidpicheck', join(work, 'background.png'), join(work, 'background@2x.png'), '-out',
       join(stage, '.background/background.tiff')], {stdio: 'inherit'});

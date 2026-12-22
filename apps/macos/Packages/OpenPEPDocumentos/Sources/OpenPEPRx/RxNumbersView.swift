@@ -29,6 +29,7 @@ struct RxNumbersView: View {
             VStack(alignment: .leading, spacing: 22) {
                 if let issue = model.vaultIssue {
                     Label(issue, systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.red)
+                    Button("Tentar de novo") { model.openVault() }
                     Text("Enquanto isso, receitas simples e outros documentos continuam funcionando.").font(.callout).foregroundStyle(.secondary)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
