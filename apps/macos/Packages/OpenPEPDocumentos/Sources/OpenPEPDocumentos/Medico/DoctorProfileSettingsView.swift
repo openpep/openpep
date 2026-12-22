@@ -9,15 +9,24 @@ public struct DoctorProfileSettingsView: View {
     public typealias PostalCodeSearch = @Sendable (String) async throws -> [String: String]
     private let defaults: UserDefaults
     private let postalCodeSearch: PostalCodeSearch?
-    @State private var profile: DoctorProfile
+    private let showsStamp: Bool
+    private let onSave: () -> Void
+    private let draft: Binding<DoctorProfile>?
+    @State private var ownDraft: DoctorProfile
     @State private var savedProfile: DoctorProfile
     @State private var error: String?
 
-    public init(defaults: UserDefaults = .standard, postalCodeSearch: PostalCodeSearch? = nil) {
+    private var edited: Binding<DoctorProfile> { draft ?? $ownDraft }
+    private var profile: DoctorProfile { get { edited.wrappedValue } nonmutating set { edited.wrappedValue = newValue } }
+
+    /// `draft` keeps the edits outside this view, for a screen that may drop it before they are saved.
+    public init(defaults: UserDefaults = .standard, postalCodeSearch: PostalCodeSearch? = nil, draft: Binding<DoctorProfile>? = nil,
+                showsStamp: Bool = true, onSave: @escaping () -> Void = {}) {
+        self.draft = draft; self.showsStamp = showsStamp; self.onSave = onSave
         self.postalCodeSearch = postalCodeSearch
         self.defaults = defaults
         let profile = DoctorProfileStore.load(defaults: defaults)
-        _profile = State(initialValue: profile)
+        _ownDraft = State(initialValue: profile)
         _savedProfile = State(initialValue: profile)
     }
 
@@ -27,29 +36,29 @@ public struct DoctorProfileSettingsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Identificação").font(.headline)
                     HStack(alignment: .top, spacing: 16) {
-                        DoctorProfileField("Nome completo", text: $profile.fullName)
-                        DoctorProfileField("Nome preferido", text: $profile.preferredName, prompt: "Como deseja aparecer no início")
+                        DoctorProfileField("Nome completo", text: edited.fullName)
+                        DoctorProfileField("Nome preferido", text: edited.preferredName, prompt: "Como deseja aparecer no início")
                     }
                     HStack(alignment: .top, spacing: 16) {
-                        DoctorProfileField("Especialidade", text: $profile.specialty)
-                        DoctorProfileField("CRM / UF", text: $profile.registration, prompt: "CRM 123456 / RS",
+                        DoctorProfileField("Especialidade", text: edited.specialty)
+                        DoctorProfileField("CRM / UF", text: edited.registration, prompt: "CRM 123456 / RS",
                             formatter: DoctorProfileInput.crm, issue: DoctorProfileInput.crmIssue(profile.registration))
-                        DoctorProfileField("RQE", text: $profile.rqe, formatter: { String(PatientInputText.asciiDigits($0).prefix(8)) })
+                        DoctorProfileField("RQE", text: edited.rqe, formatter: { String(PatientInputText.asciiDigits($0).prefix(8)) })
                     }
                     HStack(alignment: .top, spacing: 16) {
-                        DoctorProfileField("CPF", text: $profile.cpf, prompt: "000.000.000-00",
+                        DoctorProfileField("CPF", text: edited.cpf, prompt: "000.000.000-00",
                             formatter: PatientInputText.cpf, issue: DoctorProfileInput.cpfIssue(profile.cpf))
-                        DoctorProfileField("Telefone", text: $profile.phone, prompt: "(00) 00000-0000",
+                        DoctorProfileField("Telefone", text: edited.phone, prompt: "(00) 00000-0000",
                             formatter: DoctorProfileInput.phone, issue: DoctorProfileInput.phoneIssue(profile.phone))
-                        DoctorProfileField("E-mail", text: $profile.email, prompt: "nome@exemplo.com",
+                        DoctorProfileField("E-mail", text: edited.email, prompt: "nome@exemplo.com",
                             issue: DoctorProfileInput.emailIssue(profile.email))
                     }
-                    Toggle("Incluir CPF nos documentos", isOn: $profile.printsCPF)
+                    Toggle("Incluir CPF nos documentos", isOn: edited.printsCPF)
                 }.padding(12)
             }
             VStack(alignment: .leading, spacing: 14) {
                 Text("Consultórios").font(.headline)
-                ForEach($profile.offices) { $office in
+                ForEach(edited.offices) { $office in
                     GroupBox {
                         VStack(alignment: .leading, spacing: 16) {
                             HStack {
@@ -85,13 +94,13 @@ public struct DoctorProfileSettingsView: View {
                             Button("Remover imagem") { profile.signaturePNG = nil; profile.appliesSignatureImage = false }
                         }
                     }
-                    Toggle("Aplicar imagem da assinatura nos documentos", isOn: $profile.appliesSignatureImage)
+                    Toggle("Aplicar imagem da assinatura nos documentos", isOn: edited.appliesSignatureImage)
                         .disabled(profile.signaturePNG == nil)
                     Text("A imagem reproduz sua assinatura manuscrita. Não é uma assinatura digital com certificado.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            PreferredCertificateSettings()
+            PreferredCertificateSettings(showsStamp: showsStamp)
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Text(profile == savedProfile ? "Dados salvos" : "Alterações não salvas")
@@ -102,6 +111,7 @@ public struct DoctorProfileSettingsView: View {
                         try DoctorProfileStore.save(profile, defaults: defaults)
                         savedProfile = profile
                         error = nil
+                        onSave()
                     } catch { self.error = "Não foi possível salvar os dados do médico." }
                 }.buttonStyle(.borderedProminent)
                     .disabled(profile == savedProfile || !DoctorProfileInput.issues(profile).isEmpty)

@@ -54,15 +54,16 @@ public struct RxSettingsView: View {
     @State private var error: String?
     enum Pane { case doctor, issuing }
     @State private var pane: Pane
+    @State private var doctor: DoctorProfile
     public init(model: RxModel) { self.init(model: model, pane: .doctor) }
     init(model: RxModel, pane: Pane) {
-        self.model = model; _pane = State(initialValue: pane)
+        self.model = model; _pane = State(initialValue: pane); _doctor = State(initialValue: model.doctor)
         _cnpj = AppStorage(wrappedValue: "", RxNumbersView.cnpjKey, store: model.defaults)
         _format = AppStorage(wrappedValue: SignatureProfile.Format.cms.rawValue, RxModel.formatKey, store: model.defaults)
     }
     public var body: some View {
         TabView(selection: $pane) {
-            Tab("Dados do médico", systemImage: "person.text.rectangle", value: Pane.doctor) { ScrollView { DoctorProfileSettingsView(defaults: model.defaults).padding(24) } }
+            Tab("Dados do médico", systemImage: "person.text.rectangle", value: Pane.doctor) { ScrollView { DoctorProfileSettingsView(defaults: model.defaults, draft: $doctor, showsStamp: false, onSave: model.doctorSaved).padding(24) } }
             Tab("Emissão", systemImage: "checkmark.seal", value: Pane.issuing) {
                 Form {
                     Section("Ambiente") {
@@ -83,7 +84,7 @@ public struct RxSettingsView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     Section("SNCR") {
-                        TextField("CNPJ do mantenedor da ferramenta", text: $cnpj)
+                        TextField("CNPJ do mantenedor da ferramenta", text: $cnpj, prompt: Text("00.000.000/0000-00"))
                         Text("A Anvisa pede este CNPJ só nas faixas de controle especial e de retenção.").font(.callout).foregroundStyle(.secondary)
                     }
                 }.formStyle(.grouped)
