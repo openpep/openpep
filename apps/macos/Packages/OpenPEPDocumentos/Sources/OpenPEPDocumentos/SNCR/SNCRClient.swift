@@ -1,32 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
-import OpenPEPDocumentos
+
+/// Where an app keeps its numbers. Every step is written before the next one, so an interruption never
+/// repeats a request nor loses an answer.
+public protocol NumberLedgerStore {
+    var environment: SNCREnvironment { get }
+    /// Marks a prepared request as sent, before any network operation. Throws when it was already processed.
+    func claim(_ intent: SNCRClient.Intent) throws
+    /// The answer as it came, before it is read. An app may choose to keep only the outcome.
+    func keepResponse(_ body: Data, http: Int, for intent: SNCRClient.Intent) throws
+    func finish(_ intent: SNCRClient.Intent, outcome: SNCRClient.Outcome, http: Int?) throws
+}
 
 /// Talks to the gateway of the environment recorded in each intent; see SNCREnvironment.
-struct SNCRClient {
-    static func allowsAuthorization(_ url: URL) -> Bool {
+public struct SNCRClient {
+    public static func allowsAuthorization(_ url: URL) -> Bool {
         guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
               let host = url.host?.lowercased() else { return false }
         return ["anvisa.gov.br", "acesso.gov.br"].contains { host == $0 || host.hasSuffix("." + $0) }
     }
-    struct Intent {
-        var environment: SNCREnvironment = .homologation
-        let id: UUID
-        let state: String
-        let createdAt: Date
-        let callback: URL
-        let type: String
-        let quantity: Int
-        let registration: String
-        let uf: String
-        let cnpj: String
-        var loginURL: URL {
+    public struct Intent: Sendable {
+        public var environment: SNCREnvironment = .homologation
+        public let id: UUID
+        public let state: String
+        public let createdAt: Date
+        public let callback: URL
+        public let type: String
+        public let quantity: Int
+        public let registration: String
+        public let uf: String
+        public let cnpj: String
+        public var loginURL: URL {
             var url = URLComponents(url: environment.gateway.appending(path: "auth/login"), resolvingAgainstBaseURL: false)!
             url.queryItems = [.init(name: "client_url", value: callback.absoluteString), .init(name: "state", value: state)]
             return url.url!
         }
-        func session(from url: URL, now: Date = Date()) throws -> String {
+        public func session(from url: URL, now: Date = Date()) throws -> String {
             guard now.timeIntervalSince(createdAt) >= 0, now.timeIntervalSince(createdAt) <= 300,
                   url.scheme == callback.scheme, url.host == callback.host, url.port == callback.port,
                   url.path == callback.path, url.user == nil, url.password == nil, url.fragment == nil,
@@ -39,26 +49,56 @@ struct SNCRClient {
             }
             return session
         }
-        var requestBody: [String: Any] {
+        public var requestBody: [String: Any] {
             if ["RCE", "RET"].contains(type) { return ["conselho":"CRM", "tipo":type, "documento":registration, "uf":uf, "cnpj":cnpj] }
             return ["receita":type, "conselho":"CRM", "uf":uf, "documento":registration, "quantidade":quantity]
         }
+
+        public init(
+            environment: SNCREnvironment = .homologation,
+            id: UUID,
+            state: String,
+            createdAt: Date,
+            callback: URL,
+            type: String,
+            quantity: Int,
+            registration: String,
+            uf: String,
+            cnpj: String
+        ) {
+            self.environment = environment
+            self.id = id
+            self.state = state
+            self.createdAt = createdAt
+            self.callback = callback
+            self.type = type
+            self.quantity = quantity
+            self.registration = registration
+            self.uf = uf
+            self.cnpj = cnpj
+        }
     }
-    typealias Transport = (URLRequest) async throws -> (Data, HTTPURLResponse)
-    let send: Transport
-    init(send: @escaping Transport = SNCRTransport.send) { self.send = send }
-    func execute(_ intent: Intent, returnedURL: URL, store: SNCRRegistryStore) async throws {
+    public enum Outcome: Equatable, Sendable {
+        case received([String])
+        /// The SNCR refused the request; no number was issued.
+        case refused
+        /// The login was not confirmed, so no number was asked for.
+        case notSent
+        /// Sent, but the answer did not arrive: numbers may have been issued. Never repeated.
+        case uncertain
+        /// The answer does not match the request.
+        case quarantine
+    }
+    public typealias Transport = (URLRequest) async throws -> (Data, HTTPURLResponse)
+    public let send: Transport
+    public init(send: @escaping Transport) { self.send = send }
+    public init() { send = SNCRTransport.send }
+    public func execute(_ intent: Intent, returnedURL: URL, store: some NumberLedgerStore) async throws {
         guard store.environment == intent.environment else { throw CockpitError.invalidRegistry }
         let sessionID = try intent.session(from: returnedURL)
         // Claim before any network operation: duplicate callback cannot exchange or submit twice.
-        try store.update { registry in
-            guard let i = registry.requests.firstIndex(where: { $0.id == intent.id }), registry.requests[i].state == "prepared",
-                  registry.requests[i].type == intent.type, registry.requests[i].quantity == intent.quantity else {
-                throw CockpitError.message("Este pedido já foi processado. Confira o registro de números.")
-            }
-            registry.requests[i].state = "sending"
-        }
-        var status = "uncertain", http: Int?, received: [String] = []
+        try store.claim(intent)
+        var outcome = Outcome.notSent, http: Int?
         do {
             var tokenURL = URLComponents(url: intent.environment.gateway.appending(path: "auth/token"), resolvingAgainstBaseURL: false)!
             tokenURL.queryItems = [.init(name: "session_id", value: sessionID)]
@@ -79,34 +119,29 @@ struct SNCRClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue("https://" + intent.callback.host!, forHTTPHeaderField: "Origin")
+            outcome = .uncertain
             let (body, numberResponse) = try await send(request); http = numberResponse.statusCode
-            if numberResponse.statusCode == 204 || (400..<500).contains(numberResponse.statusCode) { status = "refused" }
+            try store.keepResponse(body, http: numberResponse.statusCode, for: intent)
+            if numberResponse.statusCode == 204 || (400..<500).contains(numberResponse.statusCode) { outcome = .refused }
             else if (200..<300).contains(numberResponse.statusCode) {
-                status = "quarantine"
+                outcome = .quarantine
                 if body.count <= 262144, numberResponse.mimeType == "application/json",
                    let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                    let numbers = try? Self.numbers(object, type: intent.type, quantity: intent.quantity) {
-                    status = "received"; received = numbers
+                    outcome = .received(numbers)
                 }
             }
         } catch { /* category only: never persist URL, session_id, token or provider error body */ }
-        try store.update { registry in
-            guard let i = registry.requests.firstIndex(where: { $0.id == intent.id }), registry.requests[i].state == "sending" else { throw CockpitError.invalidRegistry }
-            if received.contains(where: { value in registry.numbers.contains { $0.id == value } }) { status = "quarantine"; received = [] }
-            registry.requests[i].state = status; registry.requests[i].http = http
-            if status == "received" {
-                registry.numbers += received.map { .init(id: $0, requestID: intent.id, prescriber: registry.requests[i].prescriber, type: intent.type) }
-            }
-        }
+        try store.finish(intent, outcome: outcome, http: http)
     }
-    static func numbers(_ object: [String: Any], type: String, quantity: Int) throws -> [String] {
+    public static func numbers(_ object: [String: Any], type: String, quantity: Int) throws -> [String] {
         var numbers: [String]
         if ["RCE","RET"].contains(type) {
             guard quantity == 1000, object["quantidade"] as? Int == 1000,
-                  let start = object["inicio"] as? String, let end = object["fim"] as? String,
-                  SNCRRegistry.validNumber(start), SNCRRegistry.validNumber(end), start.dropLast(7) == end.dropLast(7),
-                  let first = Int(start.suffix(7)), let last = Int(end.suffix(7)), last - first == 999 else { throw CockpitError.invalidRegistry }
-            numbers = (first...last).map { String(start.dropLast(7)) + String(format: "%07d", $0) }
+                  let start = (object["inicio"] as? String).flatMap(SNCRNumbering.split), let end = (object["fim"] as? String).flatMap(SNCRNumbering.split),
+                  start.prefix == end.prefix, start.sequence.count == end.sequence.count,
+                  let first = Int(start.sequence), let last = Int(end.sequence), last - first == 999 else { throw CockpitError.invalidRegistry }
+            numbers = (first...last).map { start.prefix + String(format: "%0\(start.sequence.count)ld", $0) }
         } else {
             let raw = object["numeroReceita"] ?? object["numerosReceita"] ?? object["numeracoesReceita"]
             if let list = raw as? [String] { numbers = list }
@@ -117,7 +152,7 @@ struct SNCRClient {
             } else { throw CockpitError.invalidRegistry }
             guard !numbers.isEmpty, numbers.count <= quantity else { throw CockpitError.invalidRegistry }
         }
-        guard numbers.allSatisfy(SNCRRegistry.validNumber), Set(numbers).count == numbers.count else { throw CockpitError.invalidRegistry }
+        guard numbers.allSatisfy(SNCRNumbering.validNumber), Set(numbers.map(SNCRNumbering.canonical)).count == numbers.count else { throw CockpitError.invalidRegistry }
         return numbers
     }
 }

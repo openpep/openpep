@@ -20,6 +20,7 @@ mac-bootstrap: check-mac-environment
 		-scheme OpenPEP
 
 mac-check: check-mac-environment
+	swift test --package-path apps/macos/Packages/OpenPEPDocumentos
 	xcodebuild test -quiet \
 		-project apps/macos/OpenPEP.xcodeproj \
 		-scheme OpenPEP \

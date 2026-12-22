@@ -3,22 +3,6 @@
 import Foundation
 import OpenPEPDocumentos
 
-/// Homologation unless the professional explicitly activated production on this Mac.
-/// Each environment has its own gateway and its own registry file: numbers are never shared.
-enum SNCREnvironment: String, Codable, CaseIterable, Sendable {
-    case homologation, production
-    static let defaultsKey = "openpep.sncr.environment"
-    static var current: SNCREnvironment {
-        SNCREnvironment(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .homologation
-    }
-    var gateway: URL {
-        URL(string: self == .production ? "https://api-gateway.prd.apps.anvisa.gov.br/api-sncr/api/v1/"
-            : "https://api-gateway.hmg.apps.anvisa.gov.br/api-sncr/api/v1/")!
-    }
-    var registryFilename: String { self == .production ? "prescribing-production.json" : "prescribing-homologation.json" }
-    var label: String { self == .production ? "produção" : "homologação" }
-}
-
 // Optional local registry; old vaults are unchanged until the first explicit request.
 // A number never becomes available again after reservation, including interrupted signing.
 struct SNCRRegistry: Codable {
@@ -60,7 +44,7 @@ struct SNCRRegistry: Codable {
         guard format == "openpep-sncr-registry-v1", vaultID.range(of: "^vlt_[a-f0-9-]{36}$", options: .regularExpression) != nil,
               requests.count <= 10_000, numbers.count <= 100_000,
               Set(requests.map(\.id)).count == requests.count,
-              Set(numbers.map(\.id)).count == numbers.count,
+              Set(numbers.map { SNCRNumbering.canonical($0.id) }).count == numbers.count,
               Set(numbers.compactMap(\.documentID)).count == numbers.compactMap(\.documentID).count else { throw CockpitError.invalidRegistry }
         let requestsByID = Dictionary(uniqueKeysWithValues: requests.map { ($0.id, $0) })
         let states = ["prepared", "sending", "received", "refused", "uncertain", "quarantine", "cancelled"]
@@ -169,5 +153,34 @@ struct SNCRRegistryStore {
         if let coordinationError { throw coordinationError }
         guard let result else { throw CockpitError.invalidRegistry }
         return try result.get()
+    }
+}
+
+extension SNCRRegistryStore: NumberLedgerStore {
+    func claim(_ intent: SNCRClient.Intent) throws {
+        try update { registry in
+            guard let i = registry.requests.firstIndex(where: { $0.id == intent.id }), registry.requests[i].state == "prepared",
+                  registry.requests[i].type == intent.type, registry.requests[i].quantity == intent.quantity else {
+                throw CockpitError.message("Este pedido já foi processado. Confira o registro de números.")
+            }
+            registry.requests[i].state = "sending"
+        }
+    }
+    /// The vault registry is a plain file: it keeps the outcome, never the answer's body.
+    func keepResponse(_ body: Data, http: Int, for intent: SNCRClient.Intent) throws {}
+    func finish(_ intent: SNCRClient.Intent, outcome: SNCRClient.Outcome, http: Int?) throws {
+        try update { registry in
+            guard let i = registry.requests.firstIndex(where: { $0.id == intent.id }), registry.requests[i].state == "sending" else { throw CockpitError.invalidRegistry }
+            let kept = Set(registry.numbers.map { SNCRNumbering.canonical($0.id) })
+            registry.requests[i].http = http
+            switch outcome {
+            case let .received(numbers) where !numbers.contains(where: { kept.contains(SNCRNumbering.canonical($0)) }):
+                registry.requests[i].state = "received"
+                registry.numbers += numbers.map { .init(id: $0, requestID: intent.id, prescriber: registry.requests[i].prescriber, type: intent.type) }
+            case .received, .quarantine: registry.requests[i].state = "quarantine"
+            case .refused: registry.requests[i].state = "refused"
+            case .notSent, .uncertain: registry.requests[i].state = "uncertain"
+            }
+        }
     }
 }
