@@ -93,8 +93,10 @@ struct RxComposeView: View {
         do { try model.choose(patient); error = nil } catch { self.error = error.localizedDescription }
     }
     @ViewBuilder private var prescription: some View {
-        if model.composition.prescription != nil {
-            PrescriptionListEditor(composition: Binding(get: { model.composition.prescription! }, set: { model.composition.prescription = $0 }),
+        if let shown = model.composition.prescription {
+            // "Limpar" removes the prescription while the editor is still on screen: it reads the last one and writes nothing back.
+            PrescriptionListEditor(composition: Binding(get: { model.composition.prescription ?? shown },
+                set: { if model.composition.prescription != nil { model.composition.prescription = $0 } }),
                 catalog: model.catalog, showsDetails: $showsDetails, error: $error)
             Text("Uma lista só: na revisão, cada medicamento vai para o receituário que a apresentação exige.").font(.callout).foregroundStyle(.secondary)
         }

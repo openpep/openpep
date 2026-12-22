@@ -290,6 +290,24 @@ import Testing
                          "01001-000", "Rua Fictícia", "20", "ap 9", "Bairro Exemplo", "São Paulo", "SP"])
     }
 
+    /// The editor is read once more while it leaves the screen, when the prescription no longer exists.
+    @Test func clearingWithThePrescriptionOnScreenKeepsTheAppOpen() async throws {
+        for typing in [false, true] {
+            let model = try model()
+            if model.store.patients.isEmpty { try compose(model) } else { try model.choose(try #require(model.store.patients.first)) }
+            let host = NSHostingView(rootView: RxRootView(model: model))
+            let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil); defer { window.orderOut(nil) }
+            func settle() async throws { for _ in 0..<8 { try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded() } }
+            func field(_ view: NSView) -> NSTextField? { (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view.subviews.lazy.compactMap(field).first }
+            try await settle()
+            if typing { #expect(window.makeFirstResponder(try #require(field(host)))) }
+            model.clear(); try await settle()
+            // Nothing left on the screen writes the discarded prescription back.
+            #expect(model.composition == RxComposition())
+        }
+    }
+
     @Test func removingTheDefaultOfficeChoosesAnother() {
         var profile = DoctorProfile(); let first = DoctorOffice(name: "A"), second = DoctorOffice(name: "B")
         profile.offices = [first, second]; profile.defaultOfficeID = first.id
