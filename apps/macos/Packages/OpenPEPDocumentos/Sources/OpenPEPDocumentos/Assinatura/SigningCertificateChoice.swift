@@ -278,18 +278,20 @@ public struct PreferredCertificateSettings: View {
                 }
                 Text("Fica guardada neste Mac só a identificação do certificado. Cada assinatura continua sendo confirmada, e o VIDaaS ou o macOS podem pedir autorização.")
                     .font(.caption).foregroundStyle(.secondary)
-                Divider()
-                Picker("Tamanho do selo no Assinador", selection: $stampSize) {
-                    ForEach(SigningCertificateMemory.stampSizes, id: \.1) { Text($0.0).tag($0.1) }
+                if showsStamp {
+                    Divider()
+                    Picker("Tamanho do selo no Assinador", selection: $stampSize) {
+                        ForEach(SigningCertificateMemory.stampSizes, id: \.1) { Text($0.0).tag($0.1) }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: stampSize) { _, size in SigningCertificateMemory.shared.stampSize = size }
+                    Toggle("Incluir data e hora nas assinaturas do Assinador", isOn: $includesTime)
+                        .onChange(of: includesTime) { _, on in SigningCertificateMemory.shared.includesTime = on }
+                    Text("Usa o relógio deste Mac: fica gravada na assinatura e aparece no selo, como “em 16/12/2026 às 09:00 (UTC-3)”. "
+                         + "É a hora declarada por quem assina, não um carimbo do tempo de uma autoridade certificadora. "
+                         + "Vale para o Assinador da barra lateral; os documentos do prontuário seguem como antes.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .pickerStyle(.segmented)
-                .onChange(of: stampSize) { _, size in SigningCertificateMemory.shared.stampSize = size }
-                Toggle("Incluir data e hora nas assinaturas do Assinador", isOn: $includesTime)
-                    .onChange(of: includesTime) { _, on in SigningCertificateMemory.shared.includesTime = on }
-                Text("Usa o relógio deste Mac: fica gravada na assinatura e aparece no selo, como “em 16/12/2026 às 09:00 (UTC-3)”. "
-                     + "É a hora declarada por quem assina, não um carimbo do tempo de uma autoridade certificadora. "
-                     + "Vale para o Assinador da barra lateral; os documentos do prontuário seguem como antes.")
-                    .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
         .sheet(isPresented: $picking) {
@@ -301,5 +303,7 @@ public struct PreferredCertificateSettings: View {
         }
     }
 
-    public init() {}
+    private let showsStamp: Bool
+    /// `showsStamp`: the size and time of the Assinador's stamp, for an app that has the Assinador.
+    public init(showsStamp: Bool = true) { self.showsStamp = showsStamp }
 }
