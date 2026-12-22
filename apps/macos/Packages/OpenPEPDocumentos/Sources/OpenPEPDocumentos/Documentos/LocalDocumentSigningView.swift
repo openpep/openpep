@@ -72,6 +72,10 @@ public struct LocalDocumentSigningView: View {
     public var memory = SigningCertificateMemory.shared
     /// Workspace: a PDF dropped over the document opens in its place.
     public var onOpen: ((URL) -> Void)?
+    /// Runs once the certificate answered and right before its key is used. When it throws, nothing is signed.
+    public var onWillSign: ((DocumentCertificate) throws -> Void)?
+    /// Health document marks, certification and format; the signature is then always dated.
+    public var profile: SignatureProfile?
     /// Workspace: "Enviar…" for the saved signed copy.
     public var onSend: (() -> Void)?
 
@@ -96,7 +100,11 @@ public struct LocalDocumentSigningView: View {
             stampPreparer = try? DocumentStamp.preparer()
             do {
                 anchors = try DocumentCertificate.anchors()
-                let prepared = try await renderer.prepareSignature(pdf)
+                let prepared: LocalPDFSignaturePreparation
+                if let profile, let stampPreparer {
+                    prepared = try await DocumentStamp.prepare(pdf, appearance: nil, dated: true, with: stampPreparer, profile: profile)
+                    preparedDated = true
+                } else { prepared = try await renderer.prepareSignature(pdf) }
                 invisible = prepared
                 preparation = prepared
                 // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.
@@ -398,7 +406,7 @@ public struct LocalDocumentSigningView: View {
         hint = layout == .workspace ? nil : "Leve a caixa até o local da assinatura, rolando o documento se precisar, e clique para fixar. Esc cancela."
         placedSize = layout == .workspace ? memory.stampSize : DocumentStamp.size
         pdfView.startPlacing(size: placedSize, name: certificateName(certificate.identity.name), brand: DocumentStamp.brand(certificate.source),
-            time: layout == .workspace && memory.includesTime ? PDFPreparer.stampTime(Date()) : nil,
+            time: profile != nil || layout == .workspace && memory.includesTime ? PDFPreparer.stampTime(Date()) : nil,
             logo: DocumentStamp.logo(icp: certificate.icp), icp: certificate.icp,
             onPlace: { place($0) }, onCancel: { placing = false; hint = "Posicionamento cancelado." })
     }
@@ -419,8 +427,8 @@ public struct LocalDocumentSigningView: View {
         defer { busy = false }
         do {
             // Only the Assinador dates its signatures; the record's documents are signed as before.
-            let dated = layout == .workspace && memory.includesTime
-            let prepared = try await DocumentStamp.prepare(pdf, appearance: appearance, dated: dated, with: stampPreparer)
+            let dated = profile != nil || layout == .workspace && memory.includesTime
+            let prepared = try await DocumentStamp.prepare(pdf, appearance: appearance, dated: dated, with: stampPreparer, profile: profile)
             preparation = prepared; preparedDated = dated
             stamped = true
             show(prepared.pdf)
@@ -448,7 +456,7 @@ public struct LocalDocumentSigningView: View {
         stamped = false
         placement = nil
         preparation = invisible
-        preparedDated = false
+        preparedDated = profile != nil
         hint = invisible == nil || layout == .workspace ? nil : "Sem posicionamento, a assinatura não aparece na página."
     }
 
@@ -459,7 +467,7 @@ public struct LocalDocumentSigningView: View {
     private func sign() {
         guard let preparation, let certificate else { return }
         busy = true; error = nil
-        let choice = SigningCertificateChoice(certificate), dated = preparedDated
+        let choice = SigningCertificateChoice(certificate), dated = preparedDated, profile = profile
         Task { @MainActor in
             // Looked up again right before signing, so a token session that changed since is not used.
             let identity: LocalPDFSigner.Identity
@@ -475,7 +483,11 @@ public struct LocalDocumentSigningView: View {
                 return
             }
             do {
-                let data = try await Task.detached(priority: .userInitiated) { try LocalPDFSigner.sign(preparation, with: identity, signingTime: dated) }.value
+                try onWillSign?(DocumentCertificate(identity: identity, source: certificate.source, icp: certificate.icp))
+                let data = try await Task.detached(priority: .userInitiated) {
+                    if profile?.format == .pades { try PAdESSigner.sign(preparation, with: identity) }
+                    else { try LocalPDFSigner.sign(preparation, with: identity, signingTime: dated) }
+                }.value
                 try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
                 signed = data
                 pdfView.clearPlaced()

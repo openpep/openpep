@@ -7,7 +7,8 @@ import SwiftUI
 
 /// Typesets the full text into A4 pages. The same bytes drive preview, archival and printing.
 public enum ClinicalDocumentPDF {
-    public static func make(title: String, patientName: String, professional: String, body: String, doctorIdentity: DoctorDocumentIdentity? = nil, date: Date = Date()) throws -> Data {
+    public static let trialFooter = "OpenPEP · ensaio sintético · conferir assinatura no arquivo"
+    public static func make(title: String, patientName: String, professional: String, body: String, doctorIdentity: DoctorDocumentIdentity? = nil, date: Date = Date(), footer: String = trialFooter) throws -> Data {
         guard !body.contains(PrescriptionDraftMarker.text) else { throw CockpitError.message("Revise esta receita na lista de medicamentos para gerar os formulários correspondentes.") }
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ConsultationFieldsError.emptyDocument }
         guard body.utf8.count <= 300_000, title.count <= 300, patientName.count <= 500,
@@ -17,7 +18,7 @@ public enum ClinicalDocumentPDF {
             let combined = PDFDocument()
             for part in parts {
                 let data = try make(title: title, patientName: patientName, professional: professional,
-                                    body: part, doctorIdentity: doctorIdentity, date: date)
+                                    body: part, doctorIdentity: doctorIdentity, date: date, footer: footer)
                 guard let pdf = PDFDocument(data: data) else { throw ConsultationFieldsError.emptyDocument }
                 for index in 0..<pdf.pageCount { if let page = pdf.page(at: index) { combined.insert(page, at: combined.pageCount) } }
                 guard combined.pageCount <= 250 else { throw ConsultationFieldsError.tooLarge }
@@ -97,7 +98,7 @@ public enum ClinicalDocumentPDF {
                     CTFrameDraw(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(value), CFRange(location: 0, length: 0), path, nil), context)
                 }
             }
-            let footer = NSAttributedString(string: "OpenPEP · ensaio sintético · conferir assinatura no arquivo · página \(index + 1) de \(frames.count)",
+            let footer = NSAttributedString(string: "\(footer) · página \(index + 1) de \(frames.count)",
                                             attributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.black])
             context.textPosition = CGPoint(x: 48, y: expandedFooter ? 18 : 32)
             CTLineDraw(CTLineCreateWithAttributedString(footer), context)

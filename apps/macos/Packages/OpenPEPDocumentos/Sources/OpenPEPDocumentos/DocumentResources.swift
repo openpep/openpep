@@ -5,6 +5,8 @@ import Foundation
 /// The models, fonts, ICP-Brasil chains and scripts shipped with this package.
 public enum DocumentResources {
     public static let bundle = Bundle.module
+    /// The app the person is using, for texts shown by views that more than one app has.
+    public static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "OpenPEP"
 }
 
 public enum CockpitError: LocalizedError {
