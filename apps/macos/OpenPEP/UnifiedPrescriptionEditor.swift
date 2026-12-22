@@ -4,7 +4,7 @@ import SwiftUI
 import OpenPEPDocumentos
 
 struct UnifiedPrescriptionEditor: View {
-    private static let bundledCatalog = try? CockpitMedicationCatalog.load()
+    static let bundledCatalog = try? CockpitMedicationCatalog.load()
     @Binding var text: String
     let patient: PatientSummary
     let encounterID: String?

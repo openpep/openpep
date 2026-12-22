@@ -8,6 +8,10 @@ public struct PrescriptionRenewal: Identifiable, Equatable, Sendable {
     public let date: Date
     public let medications: [CockpitPrescription.Medication]
 
+    public init(id: String, date: Date, medications: [CockpitPrescription.Medication]) {
+        self.id = id; self.date = date; self.medications = medications
+    }
+
     /// Most recent day first. The same item signed twice on a day appears once.
     public static func days(_ documents: [(date: Date, medications: [CockpitPrescription.Medication])], calendar: Calendar = .current) -> [Self] {
         Dictionary(grouping: documents) { calendar.startOfDay(for: $0.date) }.compactMap { day, documents in

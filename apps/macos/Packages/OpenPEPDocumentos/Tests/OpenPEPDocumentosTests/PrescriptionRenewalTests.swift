@@ -30,4 +30,15 @@ struct PrescriptionRenewalTests {
         let catalog = try CockpitMedicationCatalog.load(); var composition = try list(); composition.locked = true
         #expect(throws: (any Error).self) { try composition.renew([Item(nome: "Item sintético")], catalog: catalog) }
     }
+    @MainActor @Test func thePanelOffersOnlyWhatTheListDoesNotHave() throws {
+        let catalog = try CockpitMedicationCatalog.load(), entry = try #require(catalog.entries.first { $0.recipeType == "NRB" })
+        var composition = try list(); try composition.choose(entry, for: composition.draft.medications[0].id)
+        let controlled = composition.draft.medications[0], plain = Item(nome: "Item sintético", concentracao: "10 mg", forma: "comprimido")
+        let renewal = PrescriptionRenewal(id: "dia", date: .now, medications: [controlled, plain])
+        #expect(PrescriptionRenewalPanel.open(renewal, list: []) == [controlled.id, plain.id])
+        var again = plain; again.id = UUID()
+        #expect(PrescriptionRenewalPanel.open(renewal, list: [again]) == [controlled.id])
+        #expect(PrescriptionRenewalPanel.type(of: controlled, catalog: catalog).label == "Notificação B")
+        #expect([0, 1, 2].map(PrescriptionRenewalPanel.action) == ["Renovar", "Renovar 1 medicamento", "Renovar 2 medicamentos"])
+    }
 }

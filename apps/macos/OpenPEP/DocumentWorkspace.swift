@@ -73,6 +73,8 @@ struct PreviousPrescription: Identifiable {
         try list.renew(medications.filter { chosen.contains($0.id) }, catalog: catalog)
         return list.text
     }
+    /// Nil for free text.
+    var renewal: PrescriptionRenewal? { medications.isEmpty ? nil : .init(id: id, date: date, medications: medications) }
     static func from(_ patient: PatientSummary) -> [Self] {
         patient.encounters.sorted { $0.metadata.startedAt > $1.metadata.startedAt }.compactMap { encounter in
             guard case let .verified(finalization) = encounter.finalizationStatus,
