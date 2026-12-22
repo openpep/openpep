@@ -6,8 +6,16 @@ import Foundation
 public struct CockpitMedicationCatalog: Decodable, Sendable {
     public let version: Int
     public let entries: [Entry]
+    public let controlled: ControlledSubstances
 
-    public init(version: Int, entries: [Entry]) { self.version = version; self.entries = entries }
+    public init(version: Int, entries: [Entry]) {
+        self.version = version; self.entries = entries; controlled = ControlledSubstances(entries: entries)
+    }
+    private enum CodingKeys: String, CodingKey { case version, entries }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(version: try values.decode(Int.self, forKey: .version), entries: try values.decode([Entry].self, forKey: .entries))
+    }
     public struct Plan: Codable, Equatable, Identifiable, Sendable {
         public var label: String
         public var text: String

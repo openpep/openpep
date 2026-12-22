@@ -133,7 +133,7 @@ struct UnifiedPrescriptionEditor: View {
     }
     private func label(_ document: CockpitPrescription) -> String {
         let name = CockpitPrescription.names[document.tipo] ?? document.tipo
-        return name + " · " + (document.tipo == "SIMPLE" ? "\(document.medications.count) medicamento(s)" : (document.medications.first?.nome ?? ""))
+        return name + " · " + (document.tipo == "SIMPLE" ? "\(document.medications.count) medicamento(s)" : (document.medications.first?.printedName ?? ""))
     }
     private func review() {
         guard let composition, let catalog else { return }

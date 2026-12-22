@@ -70,7 +70,7 @@ public struct RxDraft: Codable, Equatable, Identifiable, Sendable {
     }
     public var summary: String {
         switch content {
-        case let .prescription(draft): draft.medications.map(\.nome).filter { !$0.isEmpty }.joined(separator: ", ")
+        case let .prescription(draft): draft.medications.map(\.printedName).filter { !$0.isEmpty }.joined(separator: ", ")
         case let .text(_, _, body): String(body.split(separator: "\n").first ?? "").prefix(80).description
         }
     }
