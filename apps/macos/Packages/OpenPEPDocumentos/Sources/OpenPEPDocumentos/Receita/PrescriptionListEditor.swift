@@ -9,6 +9,7 @@ public struct PrescriptionListEditor: View {
     @Binding public var showsDetails: Bool
     @Binding public var error: String?
     private let posologies: PosologySource?
+    @State private var pendingUse: (id: UUID, item: PosologySuggestion, all: [PosologySuggestion])?
     @State private var preview: (id: UUID, text: String)?
     @State private var requests: [UUID: Int] = [:]
     @State private var confirmingSimple: CockpitPrescription.Medication?
@@ -43,12 +44,20 @@ public struct PrescriptionListEditor: View {
                     Button("Trocar medicamento") { apply(replacement, id: id); pendingSelection = nil }
                 }
             }
+        .confirmationDialog("Substituir o que você escreveu?", isPresented: Binding(get: { pendingUse != nil }, set: { if !$0 { pendingUse = nil } }), titleVisibility: .visible) {
+            if let pending = pendingUse { Button("Substituir") { medicationBinding(pending.id).wrappedValue.use(pending.item, among: pending.all); pendingUse = nil } }
+            Button("Manter", role: .cancel) { pendingUse = nil }
+        } message: { if let pendingUse { Text(pendingUse.item.plan.text) } }
         .confirmationDialog("Emitir \(confirmingSimple?.printedName ?? "") em receita simples?", isPresented: Binding(
             get: { confirmingSimple != nil }, set: { if !$0 { confirmingSimple = nil } }), titleVisibility: .visible) {
                 if let item = confirmingSimple {
                     Button("Usar receita simples") { medicationBinding(item.id).recipeOverride.wrappedValue = "SIMPLE"; error = nil; confirmingSimple = nil }
                 }
             } message: { Text("Confirme que ele não exige retenção, notificação ou controle especial. A escolha vale só para este nome e pode ser desfeita em Mais opções.") }
+    }
+    /// Asks first only when the doctor wrote something else there.
+    private func use(_ item: PosologySuggestion, for medication: CockpitPrescription.Medication, among all: [PosologySuggestion]) {
+        if medication.asksBeforeUsing(item, among: all) { pendingUse = (medication.id, item, all) } else { medicationBinding(medication.id).wrappedValue.use(item, among: all) }
     }
     /// Shown after a review stopped: the way out is next to the medication, not only in "Mais opções".
     @ViewBuilder private func typeChoice(_ medication: CockpitPrescription.Medication) -> some View {
@@ -109,21 +118,17 @@ public struct PrescriptionListEditor: View {
                 }.frame(width: 95)
             }
             if !suggestions.isEmpty || medication.posologia.contains("__") {
-                PosologyButtons(medication: item, suggestions: suggestions,
+                PosologyButtons(medication: medication, suggestions: suggestions, onUse: { use($0, for: medication, among: suggestions) },
                     onHide: { posologies?.hide($0) }, onPreview: { preview = $0.map { (medication.id, $0) } })
             }
             typeChoice(medication)
-            if let catalog {
-                CockpitMedicationAssistanceView(medication: item, catalog: catalog,
-                    recipeType: medication.recipeOverride ?? medication.assistance?.recipeType ?? "SIMPLE",
-                    keepsSelection: true, showsSearch: false, compact: true) { entry in apply(.entry(entry), id: medication.id) }
-            }
             if medication.assistance == nil, medication.catalog == nil, !medication.concentracao.isEmpty || !medication.forma.isEmpty {
                 Text([medication.concentracao, medication.forma].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            DisclosureGroup("Mais opções") {
-                Form {
+            MedicationSections(medication: item, recipeType: medication.recipeOverride ?? medication.assistance?.recipeType ?? "SIMPLE",
+                onUse: { plan in use(PosologySuggestion(calculated: plan), for: medication, among: suggestions) }) {
+                VStack(alignment: .leading, spacing: 12) { Form {
                     Picker("Receituário", selection: Binding(get: { medication.recipeOverride ?? "AUTO" }, set: { item.recipeOverride.wrappedValue = $0 == "AUTO" ? nil : $0 })) {
                         Text("Automático pela apresentação").tag("AUTO")
                         ForEach(["SIMPLE"] + SNCRNumbering.types, id: \.self) { Text(CockpitPrescription.names[$0] ?? $0).tag($0) }
@@ -135,7 +140,9 @@ public struct PrescriptionListEditor: View {
                         TextField("Tempo de tratamento", text: item.tempo)
                         TextField("Outras orientações", text: item.orientacoes)
                     }
-                }.frame(maxWidth: 420).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                }.frame(maxWidth: 420, alignment: .leading)
+                    if let entry = medication.assistance, entry.matches(medication) { SuggestionSources(entry: entry) }
+                }
             }.font(.callout)
             Divider()
         }
