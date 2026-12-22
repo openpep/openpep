@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import PDFKit
 import SwiftUI
+import OpenPEPDocumentos
 
 /// One reviewed document, one explicit certificate operation. The caller archives exact bytes: a document the
 /// app prepared, or a loose PDF of the patient that is then imported. Without placement the signature is invisible, as prepared by the PDF renderer; a click on the preview places a

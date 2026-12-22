@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {prescriptionContent} from '../src/receita-doc.mjs';
-const catalog = JSON.parse(await readFile(new URL('../../../apps/macos/OpenPEP/Resources/CockpitPDF/medication-assistance.json', import.meta.url)));
+const catalog = JSON.parse(await readFile(new URL('../../../apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/medication-assistance.json', import.meta.url)));
 const entries = catalog.entries;
 
 test('presentation sentinels keep their type, exemption and device distinctions', () => {

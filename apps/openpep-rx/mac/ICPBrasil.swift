@@ -12,17 +12,17 @@ import Security
 /// UTF8String together, and the real hierarchy has a CA (AC SAFEWEB CD V12) whose link only matches that way.
 /// Ed448 is not verified (the Security framework lacks it); in ICP-Brasil it is used only by the metrology
 /// branch under AC Raiz v6, which certifies measuring instruments, so such chains come out false here.
-enum ICPBrasil {
-    struct Anchors: @unchecked Sendable {
+public enum ICPBrasil {
+    public struct Anchors: @unchecked Sendable {
         let roots: [Certificate]
         let intermediates: [Certificate]
-        init(roots: [Data], intermediates: [Data]) {
+        public init(roots: [Data], intermediates: [Data]) {
             self.roots = roots.compactMap(Certificate.init)
             self.intermediates = intermediates.compactMap(Certificate.init)
         }
     }
 
-    static func certificates(pem: String) -> [Data] {
+    public static func certificates(pem: String) -> [Data] {
         pem.components(separatedBy: "-----BEGIN CERTIFICATE-----").dropFirst().compactMap { block in
             guard let body = block.components(separatedBy: "-----END CERTIFICATE-----").first else { return nil }
             return Data(base64Encoded: body.filter { !$0.isWhitespace })
@@ -30,12 +30,12 @@ enum ICPBrasil {
     }
 
     /// The roots in assets/icp-brasil/ac-raiz and the intermediates of ac-intermediarias.crt, copied into the app.
-    static func load(from resources: URL) throws -> Anchors {
+    public static func load(from resources: URL) throws -> Anchors {
         try load(folder: resources.appendingPathComponent("assets/icp-brasil"))
     }
 
     /// The same files read from an `icp-brasil` folder, as the OpenPEP app (apps/macos) copies it.
-    static func load(folder: URL) throws -> Anchors {
+    public static func load(folder: URL) throws -> Anchors {
         let rootFiles = try FileManager.default.contentsOfDirectory(at: folder.appendingPathComponent("ac-raiz"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "crt" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         let roots = try rootFiles.flatMap { certificates(pem: try String(contentsOf: $0, encoding: .utf8)) }
@@ -49,7 +49,7 @@ enum ICPBrasil {
 
     /// `extra` are certificates found next to the signer (the keychain chain); the embedded intermediates complete it.
     /// `allowCA` exists only for the self-check that runs the embedded CAs themselves as if they were signers.
-    static func chains(_ leaf: Data, extra: [Data] = [], anchors: Anchors, at date: Date = Date(), allowCA: Bool = false) -> Bool {
+    public static func chains(_ leaf: Data, extra: [Data] = [], anchors: Anchors, at date: Date = Date(), allowCA: Bool = false) -> Bool {
         guard let signer = Certificate(leaf), allowCA || !signer.isCA, signer.valid(at: date) else { return false }
         let rootSet = Set(anchors.roots.map(\.der))
         let pool = (extra.compactMap(Certificate.init) + anchors.intermediates).filter { !rootSet.contains($0.der) } + anchors.roots

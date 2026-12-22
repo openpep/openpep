@@ -5,6 +5,7 @@ import PDFKit
 import Security
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 /// The tests run inside the app, so Bundle.main is OpenPEP.app.
 /// The signer and the ICP-Brasil check shared with the OpenPEP Assinador (apps/openpep-rx), as built into this app.

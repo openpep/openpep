@@ -22,7 +22,7 @@ const entries = merge(...catalogs).flatMap(s => s.apresentacoes.map(p => {
 }));
 if (new Set(entries.map(e=>e.id)).size !== entries.length) throw Error('Apresentações duplicadas.');
 const bytes = Buffer.from(JSON.stringify({version:1, entries}));
-const target = new URL('../../apps/macos/OpenPEP/Resources/CockpitPDF/medication-assistance.json',import.meta.url);
+const target = new URL('../../apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/medication-assistance.json',import.meta.url);
 if (process.argv.includes('--check')) {
   if (!(await readFile(target)).equals(bytes)) throw Error('Catálogo assistido desatualizado; reconstrua o bundle.');
 } else await writeFile(target,bytes);

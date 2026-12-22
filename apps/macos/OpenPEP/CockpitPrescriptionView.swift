@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 import PDFKit
+import OpenPEPDocumentos
 
 struct CockpitPrescriptionView: View {
     let patient: PatientSummary

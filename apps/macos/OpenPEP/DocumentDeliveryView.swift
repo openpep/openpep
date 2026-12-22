@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import OpenPEPDocumentos
 
 struct DocumentDelivery: Identifiable {
     let id = UUID()

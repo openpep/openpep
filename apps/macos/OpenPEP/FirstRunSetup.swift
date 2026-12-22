@@ -4,6 +4,7 @@
 import AVFoundation
 import Combine
 import SwiftUI
+import OpenPEPDocumentos
 
 @MainActor
 enum FirstRunSetup {

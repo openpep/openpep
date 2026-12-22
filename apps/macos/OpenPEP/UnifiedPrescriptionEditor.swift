@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import OpenPEPDocumentos
 
 struct UnifiedPrescriptionEditor: View {
     private static let bundledCatalog = try? CockpitMedicationCatalog.load()

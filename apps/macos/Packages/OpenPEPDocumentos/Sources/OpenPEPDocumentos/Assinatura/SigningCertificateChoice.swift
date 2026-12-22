@@ -5,15 +5,15 @@ import UniformTypeIdentifiers
 
 /// The certificate that signs documents, named by the SHA-256 of the certificate and its source. Neither the key
 /// nor the certificate is kept: the key stays with VIDaaS Connect or the keychain, and every signature is confirmed.
-struct SigningCertificateChoice: Codable, Equatable, Sendable {
-    let id: String
-    let vidaas: Bool
-    let name: String
-    var source: LocalPDFSigner.Source { vidaas ? .vidaas : .keychain }
-    var label: String { certificateName(name) + (vidaas ? " · VIDaaS" : " · A1 do Keychain") }
+public struct SigningCertificateChoice: Codable, Equatable, Sendable {
+    public let id: String
+    public let vidaas: Bool
+    public let name: String
+    public var source: LocalPDFSigner.Source { vidaas ? .vidaas : .keychain }
+    public var label: String { certificateName(name) + (vidaas ? " · VIDaaS" : " · A1 do Keychain") }
 
-    init(id: String, vidaas: Bool, name: String) { self.id = id; self.vidaas = vidaas; self.name = name }
-    init(_ certificate: DocumentCertificate) {
+    public init(id: String, vidaas: Bool, name: String) { self.id = id; self.vidaas = vidaas; self.name = name }
+    public init(_ certificate: DocumentCertificate) {
         // ICP-Brasil names end with the CPF: only the name is kept.
         self.init(id: certificate.id, vidaas: certificate.source == .vidaas, name: certificateName(certificate.identity.name))
     }
@@ -22,27 +22,27 @@ struct SigningCertificateChoice: Codable, Equatable, Sendable {
 /// The certificate is asked at the first signature and kept for the session: until the app quits, or the screen
 /// locks or the Mac sleeps, as the app's authentication session. It can also be kept in Ajustes as the preferred
 /// one. One that stops answering, such as an ended VIDaaS session or a removed or expired A1, is asked again.
-@MainActor final class SigningCertificateMemory {
-    static let shared = SigningCertificateMemory()
-    static let preferredKey = "documentSigning.preferredCertificate"
+@MainActor public final class SigningCertificateMemory {
+    public static let shared = SigningCertificateMemory()
+    public static let preferredKey = "documentSigning.preferredCertificate"
     private let defaults: UserDefaults
-    private(set) var session: SigningCertificateChoice?
+    public private(set) var session: SigningCertificateChoice?
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    var preferred: SigningCertificateChoice? {
+    public var preferred: SigningCertificateChoice? {
         get { defaults.data(forKey: Self.preferredKey).flatMap { try? JSONDecoder().decode(SigningCertificateChoice.self, from: $0) } }
         set {
             if let newValue, let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: Self.preferredKey) }
             else { defaults.removeObject(forKey: Self.preferredKey) }
         }
     }
-    static let includesTimeKey = "documentSigning.assinadorIncludesTime"
-    static let stampSizeKey = "documentSigning.assinadorStampSize"
+    public static let includesTimeKey = "documentSigning.assinadorIncludesTime"
+    public static let stampSizeKey = "documentSigning.assinadorStampSize"
     /// The OpenPEP Assinador's stamp widths, in points.
-    static let stampSizes: [(String, CGFloat)] = [("Pequena", 140), ("Média", 180), ("Grande", 230)]
+    public static let stampSizes: [(String, CGFloat)] = [("Pequena", 140), ("Média", 180), ("Grande", 230)]
     /// Width of the Assinador's stamp; Pequena, as in the OpenPEP Assinador, until another is chosen.
-    var stampSize: CGFloat {
+    public var stampSize: CGFloat {
         get {
             let saved = CGFloat(defaults.double(forKey: Self.stampSizeKey))
             return Self.stampSizes.contains { $0.1 == saved } ? saved : 140
@@ -51,21 +51,21 @@ struct SigningCertificateChoice: Codable, Equatable, Sendable {
     }
     /// The Assinador's signatures carry this Mac's date and time (CMS signing time, the PDF's /M and the stamp line). On by default,
     /// as in the OpenPEP Assinador; the record's documents are signed without it.
-    var includesTime: Bool {
+    public var includesTime: Bool {
         get { defaults.object(forKey: Self.includesTimeKey) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Self.includesTimeKey) }
     }
     /// The session's choice first, then the preferred one.
-    var current: SigningCertificateChoice? { session ?? preferred }
+    public var current: SigningCertificateChoice? { session ?? preferred }
 
-    func use(_ choice: SigningCertificateChoice, asPreferred: Bool = false) {
+    public func use(_ choice: SigningCertificateChoice, asPreferred: Bool = false) {
         session = choice
         if asPreferred { preferred = choice }
     }
-    func endSession() { session = nil }
+    public func endSession() { session = nil }
     /// The certificate did not answer: the session forgets it. A preferred one stays in Ajustes and is tried
     /// again next time, for instance once VIDaaS Connect is authenticated again.
-    func didNotAnswer(_ choice: SigningCertificateChoice) {
+    public func didNotAnswer(_ choice: SigningCertificateChoice) {
         if session == choice { session = nil }
     }
 }
@@ -73,7 +73,7 @@ struct SigningCertificateChoice: Codable, Equatable, Sendable {
 extension DocumentCertificate {
     /// The remembered certificate, looked up again in its source, with the ICP-Brasil chain checked again. A keychain
     /// certificate whose chain no longer checks, such as an expired A1, is not used.
-    static func resolve(_ choice: SigningCertificateChoice, anchors: ICPBrasil.Anchors) async throws -> DocumentCertificate {
+    public static func resolve(_ choice: SigningCertificateChoice, anchors: ICPBrasil.Anchors) async throws -> DocumentCertificate {
         try await Task.detached(priority: .userInitiated) {
             let identity = try LocalPDFSigner.current(choice.id, from: choice.source)
             let chain = LocalPDFSigner.chain(of: identity.certificate)
@@ -86,7 +86,7 @@ extension DocumentCertificate {
         }.value
     }
 
-    var chainNote: String {
+    public var chainNote: String {
         icp ? "Cadeia ICP-Brasil conferida neste computador, sem consulta de revogação."
             : "A cadeia deste certificado não chegou a uma AC Raiz da ICP-Brasil embutida no OpenPEP."
     }
@@ -95,11 +95,11 @@ extension DocumentCertificate {
 /// Lists the certificates of VIDaaS Connect and of this Mac's keychain and returns the one chosen.
 /// As in the OpenPEP Assinador, each source shows up as soon as it answers, the keychain first: the keychain answers
 /// at once, while asking the tokens waits on VIDaaS Connect, which can hold it for half a minute when open but not answering.
-struct SigningCertificatePicker: View {
+public struct SigningCertificatePicker: View {
     /// From Ajustes the choice is always the preferred one.
-    var settingPreferred = false
-    let onChoose: (DocumentCertificate, Bool) -> Void
-    let onCancel: () -> Void
+    public var settingPreferred = false
+    public let onChoose: (DocumentCertificate, Bool) -> Void
+    public let onCancel: () -> Void
     @State private var found: [LocalPDFSigner.Source: [DocumentCertificate]] = [:]
     @State private var notes: [LocalPDFSigner.Source: String] = [:]
     @State private var pending: Set<LocalPDFSigner.Source> = []
@@ -118,7 +118,7 @@ struct SigningCertificatePicker: View {
         Self.order.filter { !pending.contains($0) }.compactMap { notes[$0] } + [anchorsIssue].compactMap { $0 }
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(settingPreferred ? "Certificado preferido" : "Certificado para assinar").font(.title2)
             Text(settingPreferred ? "Usado sem perguntar a cada sessão; na hora de assinar ainda dá para trocar."
@@ -157,6 +157,12 @@ struct SigningCertificatePicker: View {
         // Back from Acesso às Chaves the list shows what was imported meanwhile. Only the keychain is read again, as it
         // answers at once; VIDaaS is asked when the sheet opens and on Consultar de novo, as the help says.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in load([.keychain]) }
+    }
+
+    public init(settingPreferred: Bool = false, onChoose: @escaping (DocumentCertificate, Bool) -> Void, onCancel: @escaping () -> Void) {
+        self.settingPreferred = settingPreferred
+        self.onChoose = onChoose
+        self.onCancel = onCancel
     }
 
     /// Each source is read on its own, so a keychain that cannot be read never hides VIDaaS, and a VIDaaS Connect
@@ -199,11 +205,11 @@ struct SigningCertificatePicker: View {
 
 /// How to get a certificate onto the list, as in the OpenPEP Assinador: an A1 file goes into Acesso às Chaves;
 /// VIDaaS needs the Connect open.
-struct CertificateHelp: View {
-    static let vidaasConnect = URL(string: "https://validcertificadora.com.br/pages/o-que-e-o-vidaas-connect")!
+public struct CertificateHelp: View {
+    public static let vidaasConnect = URL(string: "https://validcertificadora.com.br/pages/o-que-e-o-vidaas-connect")!
     @State private var note: String?
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Certificado A1 (arquivo .pfx ou .p12)").fontWeight(.semibold)
@@ -225,6 +231,8 @@ struct CertificateHelp: View {
         }
         .font(.callout)
     }
+
+    public init() {}
 
     /// Hands the .pfx or .p12 to Acesso às Chaves, which asks for its password and imports it into the login keychain,
     /// as a double click in the Finder would. OpenPEP reads neither the file nor the password; the list is consulted
@@ -248,13 +256,13 @@ struct CertificateHelp: View {
 }
 
 /// Ajustes › Dados do médico: the certificate used without asking, until it stops answering.
-struct PreferredCertificateSettings: View {
+public struct PreferredCertificateSettings: View {
     @State private var preferred = SigningCertificateMemory.shared.preferred
     @State private var picking = false
     @State private var includesTime = SigningCertificateMemory.shared.includesTime
     @State private var stampSize = SigningCertificateMemory.shared.stampSize
 
-    var body: some View {
+    public var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Certificado digital").font(.headline)
@@ -292,4 +300,6 @@ struct PreferredCertificateSettings: View {
             }, onCancel: { picking = false })
         }
     }
+
+    public init() {}
 }

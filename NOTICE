@@ -31,7 +31,7 @@ homologation or endorsement of OpenPEP by ITI.
 
 To place a visible signature, the macOS app also compiles
 apps/openpep-rx/mac/PDFPreparer.swift and PlacementView.swift and bundles
-apps/macos/OpenPEP/Resources/AssinaturaPDF/assinatura-pdf.js, generated from
+apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/AssinaturaPDF/assinatura-pdf.js, generated from
 apps/openpep-rx/local/prepare-pdf.mjs by
 apps/openpep-rx/scripts/build-openpep-prepare.mjs; the licenses of the npm
 packages inside it are in assinatura-pdf-NOTICES.txt next to it.

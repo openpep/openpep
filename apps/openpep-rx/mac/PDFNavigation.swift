@@ -5,11 +5,11 @@ import PDFKit
 
 /// Viewing aids for the Assinador's document: whole-page fit, zoom steps and dragging to pan.
 /// Kept apart from PlacementView, which the OpenPEP documents share.
-@MainActor enum PDFNavigation {
-    static let zoomSteps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4]
+@MainActor public enum PDFNavigation {
+    public static let zoomSteps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4]
 
     /// The scale at which `page` fits entirely in the view, with a small margin; nil before the view has a size.
-    static func fitScale(_ view: PDFView, page: PDFPage) -> CGFloat? {
+    public static func fitScale(_ view: PDFView, page: PDFPage) -> CGFloat? {
         let box = page.bounds(for: view.displayBox)
         let rotated = page.rotation % 180 != 0
         let (w, h) = rotated ? (box.height, box.width) : (box.width, box.height)
@@ -20,7 +20,7 @@ import PDFKit
     }
 
     /// Shows the whole current page (the first, right after opening). Returns false if the view has no size yet.
-    @discardableResult static func fitPage(_ view: PDFView, page: PDFPage? = nil) -> Bool {
+    @discardableResult public static func fitPage(_ view: PDFView, page: PDFPage? = nil) -> Bool {
         guard let page = page ?? view.currentPage ?? view.document?.page(at: 0), let scale = fitScale(view, page: page) else { return false }
         view.autoScales = false
         view.scaleFactor = scale
@@ -30,7 +30,7 @@ import PDFKit
     }
 
     /// The next zoom step up or down from the current scale.
-    static func step(_ view: PDFView, up: Bool) {
+    public static func step(_ view: PDFView, up: Bool) {
         let current = view.scaleFactor
         let next = up ? zoomSteps.first { $0 > current * 1.01 } : zoomSteps.last { $0 < current * 0.99 }
         guard let next else { return }
@@ -40,11 +40,11 @@ import PDFKit
 }
 
 /// Dragging the document moves it, like the hand tool, except while the stamp is being placed.
-@MainActor final class PanByDragging {
+@MainActor public final class PanByDragging {
     private var monitor: Any?
     private var last: NSPoint?
 
-    init(_ view: PlacementView) {
+    public init(_ view: PlacementView) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self, weak view] event in
             let box = PanEventBox(event: event)
             return MainActor.assumeIsolated { () -> PanEventBox in
@@ -55,7 +55,7 @@ import PDFKit
     }
 
     /// Ends the dragging, for a view that goes away while the app keeps running (the Assinador inside OpenPEP).
-    func stop() {
+    public func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         if last != nil { NSCursor.pop() }
         monitor = nil; last = nil

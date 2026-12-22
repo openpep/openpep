@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import OpenPEPDocumentos
 
 /// Offline snapshot of the Cockpit RX catalog. Suggestions always require professional review.
 struct CockpitMedicationCatalog: Decodable {
@@ -96,8 +97,7 @@ struct CockpitMedicationCatalog: Decodable {
         }
     }
     static func load() throws -> Self {
-        guard let url = Bundle.main.url(forResource: "medication-assistance", withExtension: "json", subdirectory: "CockpitPDF")
-                ?? Bundle.main.url(forResource: "medication-assistance", withExtension: "json") else { throw CockpitError.message("Catálogo assistido indisponível nesta instalação.") }
+        guard let url = DocumentResources.bundle.url(forResource: "medication-assistance", withExtension: "json", subdirectory: "CockpitPDF") else { throw CockpitError.message("Catálogo assistido indisponível nesta instalação.") }
         let catalog = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         guard catalog.version == 1, Set(catalog.entries.map(\.id)).count == catalog.entries.count else { throw CockpitError.message("Não foi possível conferir o catálogo assistido.") }
         return catalog

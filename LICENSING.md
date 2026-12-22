@@ -101,7 +101,7 @@ O aviso original permanece em
 
 As resoluções exatas estão em `Package.resolved` e nos arquivos `package-lock.json`.
 Os avisos das bibliotecas do renderizador instaladas pelo npm acompanham
-`apps/macos/OpenPEP/Resources/CockpitPDF/THIRD-PARTY-NOTICES.txt`. O pacote
+`apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/THIRD-PARTY-NOTICES.txt`. O pacote
 `@pdf-lib/fontkit` já é distribuído com código de terceiros embutido, como
 `iconv-lite`, `buffer`, `ieee754` (BSD-3-Clause) e o decodificador brotli
 (Apache-2.0). Esse código foi levantado a partir do `rollup.config.js` e do

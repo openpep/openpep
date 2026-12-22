@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 /// The certificate asked once per session, or kept as preferred, and asked again when it stops answering.
 @MainActor struct SigningCertificateChoiceTests {

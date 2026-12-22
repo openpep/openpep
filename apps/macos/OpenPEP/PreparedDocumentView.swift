@@ -6,6 +6,7 @@ import CoreText
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
+import OpenPEPDocumentos
 
 enum DocumentProfessionalSettings {
     static let nameKey = "openpep.documents.professional-name"
