@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct CockpitMedicationAssistanceTests {
     func draft() -> CockpitPrescription {

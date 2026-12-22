@@ -2,6 +2,7 @@
 
 import CryptoKit
 import Foundation
+import OpenPEPDocumentos
 
 struct PatientAIContext: Sendable {
     let patient: PatientSummary

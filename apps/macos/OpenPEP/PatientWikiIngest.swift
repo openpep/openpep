@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// Incremental update of a multi-page wiki. The sources the wiki already cites keep their labels,
 /// in the order summary.md lists them; the new sources get the next labels, F(n+1) onward. The model

@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
-import OpenPEPDocumentos
 
 /// One editable list; output documents retain independent identities and number reservations.
-struct UnifiedPrescription: Codable, Equatable {
-    static let marker = PrescriptionDraftMarker.text
-    var draft: CockpitPrescription
-    var legacyText: String = ""
-    var locked = false
-    var resumedDocumentID: UUID? = nil
+public struct UnifiedPrescription: Codable, Equatable, Sendable {
+    public static let marker = PrescriptionDraftMarker.text
+    public var draft: CockpitPrescription
+    public var legacyText: String = ""
+    public var locked = false
+    public var resumedDocumentID: UUID? = nil
 
-    init(patient: PatientSummary, text: String) throws {
+    public init(patient: DocumentPatient, text: String) throws {
         if text.contains(Self.marker) {
             guard let start = text.range(of: Self.marker), let end = text.range(of: " -->", range: start.upperBound..<text.endIndex),
                   text[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -26,7 +25,7 @@ struct UnifiedPrescription: Codable, Equatable {
             legacyText = text
         }
     }
-    func proposal(for patient: PatientSummary) throws -> Self {
+    public func proposal(for patient: DocumentPatient) throws -> Self {
         var result = try Self(patient: patient, text: "")
         result.legacyText = legacyText
         result.draft.medications = draft.medications.map { item in
@@ -34,7 +33,7 @@ struct UnifiedPrescription: Codable, Equatable {
         }
         return result
     }
-    var text: String {
+    public var text: String {
         guard !legacyText.isEmpty || draft.medications.contains(where: { !$0.nome.isEmpty || !$0.posologia.isEmpty }) else { return "" }
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(self) else { return "" }
@@ -43,10 +42,10 @@ struct UnifiedPrescription: Codable, Equatable {
     }
     /// Keep literal clinical prose available to the existing LLM/IPS extraction pipeline.
     /// The comment is UI state, not another clinical source or an instruction.
-    static func clinicalText(_ text: String) -> String {
+    public static func clinicalText(_ text: String) -> String {
         text.replacingOccurrences(of: #"<!-- openpep:prescription-v1 [A-Za-z0-9+/=]+ -->"#, with: "", options: .regularExpression)
     }
-    static func medicationText(_ items: [CockpitPrescription.Medication]) -> String {
+    public static func medicationText(_ items: [CockpitPrescription.Medication]) -> String {
         items.filter { !$0.nome.isEmpty }.map { medication in
             let description = [medication.nome, medication.concentracao, medication.forma].filter { !$0.isEmpty }.joined(separator: " · ")
             let quantity = [medication.quantidade, medication.unidade].filter { !$0.isEmpty }.joined(separator: " ")
@@ -54,9 +53,9 @@ struct UnifiedPrescription: Codable, Equatable {
                 + medication.posologia + (medication.orientacoes.isEmpty ? "" : "\n" + medication.orientacoes)
         }.joined(separator: "\n\n")
     }
-    static func type(for medication: CockpitPrescription.Medication, catalog: CockpitMedicationCatalog) throws -> String {
+    public static func type(for medication: CockpitPrescription.Medication, catalog: CockpitMedicationCatalog) throws -> String {
         if let value = medication.recipeOverride {
-            guard value == "SIMPLE" || SNCRRegistry.types.contains(value) else { throw CockpitError.invalidRegistry }
+            guard value == "SIMPLE" || SNCRNumbering.types.contains(value) else { throw CockpitError.invalidRegistry }
             return value
         }
         if let entry = medication.assistance {
@@ -75,13 +74,13 @@ struct UnifiedPrescription: Codable, Equatable {
         }
         return "SIMPLE"
     }
-    mutating func choose(_ entry: CockpitMedicationCatalog.Entry, for id: UUID) throws {
+    public mutating func choose(_ entry: CockpitMedicationCatalog.Entry, for id: UUID) throws {
         guard let index = draft.medications.firstIndex(where: { $0.id == id }) else { throw CockpitError.invalidRegistry }
         var single = draft; single.medications = [draft.medications[index]]
         try single.choose(entry, for: id)
         draft.medications[index] = single.medications[0]
     }
-    @MainActor func reviewedDocuments(catalog: CockpitMedicationCatalog, renderer: CockpitPDFRenderer) async throws -> [CockpitPrescription] {
+    @MainActor public func reviewedDocuments(catalog: CockpitMedicationCatalog, renderer: CockpitPDFRenderer) async throws -> [CockpitPrescription] {
         let proposed = try documents(catalog: catalog)
         if !locked {
             // A missing mandatory field in any output must be corrected before the first reservation.
@@ -94,7 +93,7 @@ struct UnifiedPrescription: Codable, Equatable {
         }
         return proposed
     }
-    func documents(catalog: CockpitMedicationCatalog) throws -> [CockpitPrescription] {
+    public func documents(catalog: CockpitMedicationCatalog) throws -> [CockpitPrescription] {
         if let resumedDocumentID {
             guard locked, resumedDocumentID == draft.id else { throw CockpitError.invalidRegistry }
             _ = try draft.input()

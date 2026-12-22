@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-struct CockpitMedicationAssistanceView: View {
-    @Binding var medication: CockpitPrescription.Medication
-    let catalog: CockpitMedicationCatalog
-    let recipeType: String
-    var keepsSelection = false
-    var showsSearch = true
-    var compact = false
-    let onSelect: (CockpitMedicationCatalog.Entry) -> Void
+public struct CockpitMedicationAssistanceView: View {
+    @Binding public var medication: CockpitPrescription.Medication
+    public let catalog: CockpitMedicationCatalog
+    public let recipeType: String
+    public var keepsSelection = false
+    public var showsSearch = true
+    public var compact = false
+    public let onSelect: (CockpitMedicationCatalog.Entry) -> Void
     @State private var searching = false
     @State private var query = ""
     @State private var pendingEntry: CockpitMedicationCatalog.Entry?
@@ -18,7 +18,7 @@ struct CockpitMedicationAssistanceView: View {
     @State private var weight = ""
     @State private var perKg: Double?
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsSearch { Button("Escolher medicamento e apresentação…", systemImage: "magnifyingglass") {
                 query = medication.nome; searching = true
@@ -100,6 +100,24 @@ struct CockpitMedicationAssistanceView: View {
             }.frame(height: 330)
             Text("Catálogo do Cockpit RX · selecione a apresentação para preencher os campos e o modelo de receita.").font(.caption).foregroundStyle(.secondary)
         }.padding(16).frame(width: 490)
+    }
+
+    public init(
+        medication: Binding<CockpitPrescription.Medication>,
+        catalog: CockpitMedicationCatalog,
+        recipeType: String,
+        keepsSelection: Bool = false,
+        showsSearch: Bool = true,
+        compact: Bool = false,
+        onSelect: @escaping (CockpitMedicationCatalog.Entry) -> Void
+    ) {
+        _medication = medication
+        self.catalog = catalog
+        self.recipeType = recipeType
+        self.keepsSelection = keepsSelection
+        self.showsSearch = showsSearch
+        self.compact = compact
+        self.onSelect = onSelect
     }
     private func choose(_ entry: CockpitMedicationCatalog.Entry) {
         guard entry.id != medication.assistance?.id else { return }

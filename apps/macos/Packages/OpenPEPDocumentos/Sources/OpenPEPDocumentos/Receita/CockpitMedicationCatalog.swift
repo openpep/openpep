@@ -1,66 +1,143 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
-import OpenPEPDocumentos
 
 /// Offline snapshot of the Cockpit RX catalog. Suggestions always require professional review.
-struct CockpitMedicationCatalog: Decodable {
-    let version: Int
-    let entries: [Entry]
-    struct Plan: Codable, Equatable, Identifiable {
-        var label: String
-        var text: String
-        var quantity: Int?
-        var days: Int?
-        var tempo: String?
-        var id: String { label + text }
+public struct CockpitMedicationCatalog: Decodable, Sendable {
+    public let version: Int
+    public let entries: [Entry]
+
+    public init(version: Int, entries: [Entry]) { self.version = version; self.entries = entries }
+    public struct Plan: Codable, Equatable, Identifiable, Sendable {
+        public var label: String
+        public var text: String
+        public var quantity: Int?
+        public var days: Int?
+        public var tempo: String?
+        public var id: String { label + text }
+
+        public init(label: String, text: String, quantity: Int? = nil, days: Int? = nil, tempo: String? = nil) {
+            self.label = label
+            self.text = text
+            self.quantity = quantity
+            self.days = days
+            self.tempo = tempo
+        }
     }
-    struct Entry: Codable, Equatable, Identifiable {
-        let id: String
-        let substanceID: String
-        let name: String
-        let keys: [String]
-        let concentration: String
-        let form: String
-        let unit: String
-        let quantity: Int?
-        let recipeType: String
-        let category: String
-        let sales: Int
-        let brands: [String]
-        let dose: String
-        let device: String
-        let plans: [Plan]
-        let notes: [String]
-        let calculator: Calculator?
-        let sources: [String]
-        let publication: String
-        let origin: String
-        var presentation: String {
+    public struct Entry: Codable, Equatable, Identifiable, Sendable {
+        public let id: String
+        public let substanceID: String
+        public let name: String
+        public let keys: [String]
+        public let concentration: String
+        public let form: String
+        public let unit: String
+        public let quantity: Int?
+        public let recipeType: String
+        public let category: String
+        public let sales: Int
+        public let brands: [String]
+        public let dose: String
+        public let device: String
+        public let plans: [Plan]
+        public let notes: [String]
+        public let calculator: Calculator?
+        public let sources: [String]
+        public let publication: String
+        public let origin: String
+        public var presentation: String {
             [concentration, form, dose, device, brands.first ?? "", quantity.map { "\($0) \(unit)" } ?? unit]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         }
-        func matches(_ medication: CockpitPrescription.Medication) -> Bool {
+
+        public init(
+            id: String,
+            substanceID: String,
+            name: String,
+            keys: [String],
+            concentration: String,
+            form: String,
+            unit: String,
+            quantity: Int?,
+            recipeType: String,
+            category: String,
+            sales: Int,
+            brands: [String],
+            dose: String,
+            device: String,
+            plans: [Plan],
+            notes: [String],
+            calculator: Calculator?,
+            sources: [String],
+            publication: String,
+            origin: String
+        ) {
+            self.id = id
+            self.substanceID = substanceID
+            self.name = name
+            self.keys = keys
+            self.concentration = concentration
+            self.form = form
+            self.unit = unit
+            self.quantity = quantity
+            self.recipeType = recipeType
+            self.category = category
+            self.sales = sales
+            self.brands = brands
+            self.dose = dose
+            self.device = device
+            self.plans = plans
+            self.notes = notes
+            self.calculator = calculator
+            self.sources = sources
+            self.publication = publication
+            self.origin = origin
+        }
+        public func matches(_ medication: CockpitPrescription.Medication) -> Bool {
             medication.nome == name && medication.concentracao == concentration && medication.forma == form && medication.unidade == unit
         }
     }
-    struct Calculator: Codable, Equatable {
-        let mgKgDia: Double
-        let mgKgDiaMax: Double?
-        let dosesDia: Int
-        let mgPorMl: Double?
-        let mgPorUnidade: Double?
-        let maxMgDia: Double?
-        let doseAcumuladaMgKg: [Double]?
-        let dias: Int
-        let texto: String
-        let componente: String?
-        var steps: [Double] {
+    public struct Calculator: Codable, Equatable, Sendable {
+        public let mgKgDia: Double
+        public let mgKgDiaMax: Double?
+        public let dosesDia: Int
+        public let mgPorMl: Double?
+        public let mgPorUnidade: Double?
+        public let maxMgDia: Double?
+        public let doseAcumuladaMgKg: [Double]?
+        public let dias: Int
+        public let texto: String
+        public let componente: String?
+        public var steps: [Double] {
             guard let max = mgKgDiaMax else { return [mgKgDia] }
             return Array(Set([mgKgDia, (mgKgDia + max) / 2, max])).sorted()
         }
+
+        public init(
+            mgKgDia: Double,
+            mgKgDiaMax: Double?,
+            dosesDia: Int,
+            mgPorMl: Double?,
+            mgPorUnidade: Double?,
+            maxMgDia: Double?,
+            doseAcumuladaMgKg: [Double]?,
+            dias: Int,
+            texto: String,
+            componente: String?
+        ) {
+            self.mgKgDia = mgKgDia
+            self.mgKgDiaMax = mgKgDiaMax
+            self.dosesDia = dosesDia
+            self.mgPorMl = mgPorMl
+            self.mgPorUnidade = mgPorUnidade
+            self.maxMgDia = maxMgDia
+            self.doseAcumuladaMgKg = doseAcumuladaMgKg
+            self.dias = dias
+            self.texto = texto
+            self.componente = componente
+        }
         /// Same rounding and bounds as Cockpit RX; no inferred schedule or patient weight.
-        func calculate(weight: Double, perKg: Double?, unit: String) throws -> (plan: Plan, explanation: String) {
+        public func calculate(weight: Double, perKg: Double?, unit: String) throws -> (plan: Plan, explanation: String) {
             func decimal(_ n: Double) -> String { n.formatted(.number.locale(Locale(identifier: "pt_BR")).precision(.fractionLength(0...1))) }
             guard weight.isFinite, mgKgDia > 0, dias > 0, dosesDia > 0 else { throw CockpitError.message("Confira o peso para calcular.") }
             if let capsule = mgPorUnidade {
@@ -96,13 +173,13 @@ struct CockpitMedicationCatalog: Decodable {
                     "\(decimal(mgKgDia)) mg/kg/dia\(cap), \(dosesDia) tomada(s): \(decimal(ml)) mL (\(decimal(mg)) mg) por tomada, \(dias) dias." + (quantity.map { " \($0) frasco(s)." } ?? ""))
         }
     }
-    static func load() throws -> Self {
+    public static func load() throws -> Self {
         guard let url = DocumentResources.bundle.url(forResource: "medication-assistance", withExtension: "json", subdirectory: "CockpitPDF") else { throw CockpitError.message("Catálogo assistido indisponível nesta instalação.") }
         let catalog = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         guard catalog.version == 1, Set(catalog.entries.map(\.id)).count == catalog.entries.count else { throw CockpitError.message("Não foi possível conferir o catálogo assistido.") }
         return catalog
     }
-    func search(_ query: String, type: String) -> [Entry] {
+    public func search(_ query: String, type: String) -> [Entry] {
         let words = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_BR"))
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
         return Array(entries.filter { entry in
