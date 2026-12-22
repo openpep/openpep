@@ -245,7 +245,7 @@ SPDX-FileCopyrightText = "2026 Carlos Pedrotti and OpenPEP contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
-path = ["tools/cockpit-pdf/data/**", "tools/cockpit-pdf/src/termos.json", "apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/medication-assistance.json"]
+path = ["tools/cockpit-pdf/data/**", "tools/cockpit-pdf/src/termos.json", "apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/medication-assistance.json", "apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/posologias-comuns.json"]
 precedence = "override"
 SPDX-FileCopyrightText = "NOASSERTION"
 SPDX-License-Identifier = "LicenseRef-Anvisa-Catalogs"

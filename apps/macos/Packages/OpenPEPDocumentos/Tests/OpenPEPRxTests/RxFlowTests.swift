@@ -234,6 +234,20 @@ import Testing
         #expect(throws: (any Error).self) { try model.renew(renewal, keeping: Set(kept.map(\.id))) }
     }
 
+    @Test func whatTheDoctorSignedIsOfferedForTheSameDrug() async throws {
+        let model = try model(), identity = try syntheticIdentity(); try compose(model, types: [])
+        let item = CockpitPrescription.Medication(nome: "Losartana potássica", concentracao: "50 mg", forma: "comprimido", quantidade: "60", posologia: "Tomar 1 comprimido às 7 h e às 19 h.")
+        model.composition.prescription!.draft.medications = [item]
+        #expect(!model.suggestions(for: item).contains { if case .own = $0.origin { true } else { false } })
+        try await model.review(); let issuing = try await model.prepare(model.reviewing[0])
+        try await model.finish(issuing, signed: signed(issuing, model, identity: identity))
+        let first = try #require(model.suggestions(for: item).first)
+        #expect(first.plan.text == item.posologia && first.plan.quantity == 60)
+        guard case .own(uses: 1, _) = first.origin else { Issue.record("deveria vir das receitas assinadas"); return }
+        model.hide(first)
+        #expect(!model.suggestions(for: item).contains { $0.id == first.id } && model.store.records.count == 1)
+    }
+
     @Test func aChangedPDFIsNotDelivered() async throws {
         let model = try model(), identity = try syntheticIdentity(); try compose(model, types: []); try await model.review()
         let item = try await model.prepare(model.reviewing[0]); try await model.finish(item, signed: signed(item, model, identity: identity))
