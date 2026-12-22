@@ -11,6 +11,8 @@ import OpenPEPDocumentos
 /// and how many numbers of each batch were already handed out. With that, a file older than this Mac's
 /// memory (a restored copy) is noticed, and numbers it still shows as free but were handed out are voided.
 public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
+    /// Whose vault it is. A backup only goes back to the same app, or the same free numbers would be in two vaults.
+    public enum Owner: String, Codable, Sendable { case rx, openpep }
     public enum RequestState: String, Codable, Sendable { case prepared, sending, received, refused, notSent, uncertain, quarantine, cancelled, imported }
     public enum NumberState: String, Codable, Sendable { case available, reserved, signing, issued, voided, transferred }
     public struct Request: Equatable, Identifiable, Sendable {
@@ -47,14 +49,14 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
         var requests: [Request] = [], numbers: [Number] = [], index: [String: Int] = [:], digests: Set<String> = []
     }
 
-    public let environment: SNCREnvironment
+    public let environment: SNCREnvironment, owner: Owner
     private let file: URL, signedFolder: URL, secrets: any VaultSecrets, lock = NSLock(), descriptor: Int32
     private let key: SymmetricKey
     private var memory: Memory, lines: [Data] = [], state = State()
 
     /// Opens the vault, creating it the first time. Only one app or window can hold it.
-    public init(directory: URL, environment: SNCREnvironment, secrets: any VaultSecrets) throws {
-        self.environment = environment; self.secrets = secrets
+    public init(directory: URL, environment: SNCREnvironment, secrets: any VaultSecrets, owner: Owner = .rx) throws {
+        self.environment = environment; self.owner = owner; self.secrets = secrets
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         file = Self.file(directory, environment)
         signedFolder = directory.appending(path: "assinados-" + environment.rawValue)
@@ -368,14 +370,17 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
         }
     }
 
-    private struct Backup: Codable { var vaultID: UUID; var environment: SNCREnvironment; var key: Data; var lines: [Data]; var createdAt: Date }
+    private struct Backup: Codable { var vaultID: UUID; var environment: SNCREnvironment; var key: Data; var lines: [Data]; var createdAt: Date
+        /// Absent in the first backups, which are all of OpenPEP Rx.
+        var owner: Owner?
+    }
     private struct BackupFile: Codable { var format = "openpep-rx.backup-numeros"; var version = 1; var createdAt: Date; var salt: Data; var sealed: Data }
 
     /// The backup and the recovery key that opens it. The key is shown once and kept nowhere.
     public func backup(now: Date = Date()) throws -> (file: Data, recoveryKey: String) {
         try lock.withLock {
             let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.prefix(20), salt = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-            let backup = Backup(vaultID: memory.vaultID, environment: environment, key: key.withUnsafeBytes { Data($0) }, lines: lines, createdAt: now)
+            let backup = Backup(vaultID: memory.vaultID, environment: environment, key: key.withUnsafeBytes { Data($0) }, lines: lines, createdAt: now, owner: owner)
             let sealed = try AES.GCM.seal(JSONEncoder().encode(backup), using: Self.backupKey(secret, salt)).combined!
             return (try JSONEncoder().encode(BackupFile(createdAt: now, salt: salt, sealed: sealed)), RecoveryKey.text(Data(secret)))
         }
@@ -389,7 +394,7 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
     /// Puts a backup in place of the vault. Numbers this Mac remembers handing out are voided. When nothing assures
     /// that no document was issued after the backup, every number it still shows as free is voided too.
     public static func restore(_ data: Data, recoveryKey: String, nothingIssuedSince: Bool, directory: URL, environment: SNCREnvironment,
-                               secrets: any VaultSecrets, now: Date = Date()) throws -> NumberVault {
+                               secrets: any VaultSecrets, owner: Owner = .rx, now: Date = Date()) throws -> NumberVault {
         guard let secret = RecoveryKey.data(recoveryKey), let file = try? JSONDecoder().decode(BackupFile.self, from: data),
               file.format == "openpep-rx.backup-numeros", file.version == 1, let box = try? AES.GCM.SealedBox(combined: file.sealed),
               let plain = try? AES.GCM.open(box, using: backupKey(secret, file.salt)) else {
@@ -397,6 +402,9 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
         }
         let backup = try JSONDecoder().decode(Backup.self, from: plain)
         guard backup.environment == environment else { throw CockpitError.message("Este backup é do ambiente de \(backup.environment.label).") }
+        guard backup.owner ?? .rx == owner else {
+            throw CockpitError.message("Este backup é do \(owner == .rx ? "OpenPEP" : "OpenPEP Rx") e só volta para ele. Para trazer os números, use Transferir naquele app e importe o arquivo aqui.")
+        }
         let key = SymmetricKey(data: backup.key)
         _ = try replay(backup.lines, key: key, vault: backup.vaultID, environment: environment)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -414,7 +422,7 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
             try secrets.write(JSONEncoder().encode(memory), account: account("memoria", environment))
         } catch { close(descriptor); throw error }
         close(descriptor)
-        let vault = try NumberVault(directory: directory, environment: environment, secrets: secrets)
+        let vault = try NumberVault(directory: directory, environment: environment, secrets: secrets, owner: owner)
         try vault.lock.withLock {
             try vault.append(.restored(at: now))
             guard !nothingIssuedSince else { return }

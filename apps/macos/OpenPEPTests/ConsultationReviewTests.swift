@@ -29,7 +29,7 @@ final class ReviewSecrets: VaultSecrets, @unchecked Sendable {
             input: .init(fullName: "Paciente Sintético", preferredName: nil, birthDate: nil, contacts: [], identifiers: [], alerts: []), createdAt: Date())
         store = SNCRRegistryStore(vaultURL: vault.url, vaultID: vault.manifest.vaultID, environment: .homologation)
         defaults = try #require(UserDefaults(suiteName: "openpep-review-test-" + UUID().uuidString))
-        desk = NumberDesk(directory: root.appending(path: "numeros"), secrets: ReviewSecrets(), defaults: defaults)
+        desk = NumberDesk(directory: root.appending(path: "numeros"), secrets: ReviewSecrets(), owner: .openpep, defaults: defaults)
         desk.open()
     }
     func draft(_ type: String) -> CockpitPrescription {
@@ -173,7 +173,7 @@ final class ReviewSecrets: VaultSecrets, @unchecked Sendable {
 
     @Test func aNumberGivenUpLeavesTheItemsToAnotherDocument() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let draft = draft("RCE"); try stock(draft)
+        var draft = draft("RCE"); draft.medications[0].id = draft.id; try stock(draft)
         let model = ConsultationReviewModel(texts: [], prescriptions: [draft], patient: patient, numbers: desk, onApprove: { _ in [] }, onArchive: archive)
         _ = try await model.prepare(draft.id.uuidString)
         var list = try UnifiedPrescription(patient: patient, text: ""); list.draft = draft; list.locked = true
@@ -186,6 +186,42 @@ final class ReviewSecrets: VaultSecrets, @unchecked Sendable {
         #expect(list.succeeds(before, desk) && !before.succeeds(list, desk))
         list.draft.medications[0].posologia = "Outro."
         #expect(!list.succeeds(before, desk))
+    }
+
+    @Test func theListStaysClosedWhileAnotherDocumentOfItMayExist() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let numbered = draft("RCE"); try stock(numbered)
+        var list = try UnifiedPrescription(patient: patient, text: ""); list.draft = draft("RCE"); list.locked = true
+        // As in a real list: a numbered document has the identity of its item, the simple one that of the list.
+        var item = numbered.medications[0]; item.id = numbered.id
+        list.draft.medications = [item, draft("SIMPLE").medications[0]]
+        let before = list
+        _ = try desk.onVault { try $0.reserve(RxDraft(numbered, patientID: patient.patientID, encounterID: nil), prescriber: numbered.prescriber.key) }
+        try desk.onVault { try $0.void(numbered.id, reason: "Desistência") }
+        #expect(list.leaveAbandoned(desk) && list.locked)
+        // Only the abandoned one changes; what may already be archived keeps its identity.
+        #expect(list.draft.id == before.draft.id && list.draft.medications[0].id != numbered.id && list.draft.medications[1] == before.draft.medications[1])
+        #expect(list.succeeds(before, desk))
+    }
+
+    /// The way back after closing the app: the list is read from the consultation's text and split again.
+    @Test func theListReadBackFromItsTextFindsItsNumber() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = try CockpitMedicationCatalog.load()
+        let entry = try #require(catalog.entries.first { $0.recipeType == "NRB" && $0.quantity != nil })
+        var list = try UnifiedPrescription(patient: patient, text: ""); list.draft = draft("NRB")
+        try list.choose(entry, for: list.draft.medications[0].id); list.draft.medications[0].posologia = "Uso sintético."
+        list.draft.date = Date()
+        func split() throws -> [CockpitPrescription] { try UnifiedPrescription(patient: patient, text: list.text).documents(catalog: catalog) }
+        let first = try split(); try stock(first[0])
+        let encounter = "enc_0198f5c2-0000-7000-8000-000000000009"
+        let model = ConsultationReviewModel(texts: [], prescriptions: first, patient: patient, encounterID: encounter, numbers: desk, onApprove: { _ in [] }, onArchive: archive,
+            onLock: { list.locked = true })
+        #expect(try await model.prepare(first[0].id.uuidString).number == number && list.locked)
+        desk.open()
+        let again = ConsultationReviewModel(texts: [], prescriptions: try split(), locked: true, patient: patient, encounterID: encounter, numbers: desk, onApprove: { _ in [] }, onArchive: archive)
+        #expect(again.documents.count == 1 && again.documents[0].warning == nil && again.documents[0].note == "Número já reservado")
+        #expect(try await again.prepare(first[0].id.uuidString).number == number && desk.vault?.numbers.count == 1)
     }
 
     @Test func aNumberIsFoundAgainFromAnotherConsultationContext() async throws {
@@ -205,7 +241,7 @@ final class ReviewSecrets: VaultSecrets, @unchecked Sendable {
     func theSignedAppReopensItsVaultWithTheKeychain() async throws {
         let secrets = KeychainSecrets(service: "br.com.openpep.numeros.teste." + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root); secrets.removeAll() }
-        let kept = NumberDesk(directory: root.appending(path: "cofre"), secrets: secrets, defaults: defaults), draft = draft("RCE")
+        let kept = NumberDesk(directory: root.appending(path: "cofre"), secrets: secrets, owner: .openpep, defaults: defaults), draft = draft("RCE")
         kept.open()
         #expect(kept.issue == nil)
         try kept.onVault { try $0.importBatch(NumberBatch(environment: .homologation, type: "RCE", crm: draft.prescriber.crm, uf: draft.prescriber.uf, issuedAt: Date(), list: [number]), prescriber: draft.prescriber) }
@@ -219,7 +255,7 @@ final class ReviewSecrets: VaultSecrets, @unchecked Sendable {
     @Test func theNumbersScreenFits() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let draft = draft("RCE"); try stock(draft)
-        let view = NSHostingView(rootView: OpenPEPNumbersView(desk: desk, prescriber: draft.prescriber, allowsEnvironmentChange: true, earlierNumbers: 3, onClose: {}))
+        let view = NSHostingView(rootView: OpenPEPNumbersView(desk: desk, prescriber: draft.prescriber, allowsEnvironmentChange: true, earlierNumbers: 3, onClose: {}).defaultAppStorage(defaults))
         view.frame = NSRect(x: 0, y: 0, width: 760, height: 680)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .aqua); window.contentView = view; window.orderFront(nil); view.layoutSubtreeIfNeeded()

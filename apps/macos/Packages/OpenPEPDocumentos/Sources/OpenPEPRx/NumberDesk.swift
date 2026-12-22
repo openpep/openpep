@@ -12,18 +12,18 @@ import OpenPEPDocumentos
     /// Grows with every change of the vault, which is not observable itself.
     public private(set) var version = 0
     public let defaults: UserDefaults
-    private let directory: URL, secrets: any VaultSecrets
+    private let directory: URL, secrets: any VaultSecrets, owner: NumberVault.Owner
     /// Runs on each opening, for the app to settle what an interruption left.
     @ObservationIgnored public var onOpen: (NumberVault) throws -> Void = { _ in }
 
-    public init(directory: URL, secrets: any VaultSecrets, defaults: UserDefaults = .standard) {
-        self.directory = directory; self.secrets = secrets; self.defaults = defaults
+    public init(directory: URL, secrets: any VaultSecrets, owner: NumberVault.Owner, defaults: UserDefaults = .standard) {
+        self.directory = directory; self.secrets = secrets; self.owner = owner; self.defaults = defaults
         environment = SNCREnvironment(rawValue: defaults.string(forKey: SNCREnvironment.defaultsKey) ?? "") ?? .homologation
     }
     public func open() {
         vault = nil
         do {
-            let opened = try NumberVault(directory: directory, environment: environment, secrets: secrets)
+            let opened = try NumberVault(directory: directory, environment: environment, secrets: secrets, owner: owner)
             vault = opened; issue = nil
             try onOpen(opened)
         } catch { issue = error.localizedDescription }
@@ -48,7 +48,7 @@ import OpenPEPDocumentos
     public func restore(_ data: Data, recoveryKey: String, nothingIssuedSince: Bool) throws {
         // The open vault holds the lock; if restoring fails it is opened again as it was.
         vault = nil
-        do { _ = try NumberVault.restore(data, recoveryKey: recoveryKey, nothingIssuedSince: nothingIssuedSince, directory: directory, environment: environment, secrets: secrets) }
+        do { _ = try NumberVault.restore(data, recoveryKey: recoveryKey, nothingIssuedSince: nothingIssuedSince, directory: directory, environment: environment, secrets: secrets, owner: owner) }
         catch { open(); throw error }
         open()
     }

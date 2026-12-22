@@ -72,7 +72,7 @@ public struct RxIssuing: Identifiable, Sendable {
         commonPosologies = try CommonPosologies.load()
         composer = RxComposer(catalog: catalog, renderer: CockpitPDFRenderer())
         self.defaults = defaults
-        desk = NumberDesk(directory: store.root.appending(path: "numeros"), secrets: secrets, defaults: defaults)
+        desk = NumberDesk(directory: store.root.appending(path: "numeros"), secrets: secrets, owner: .rx, defaults: defaults)
         composition = try store.composition()
         desk.onOpen = { [weak self] in try self?.reconcile($0) }
         openVault()

@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor enum OpenPEPNumbers {
     static let directory = URL.applicationSupportDirectory.appending(path: "Numeros SNCR")
     static let desk: NumberDesk = {
-        let desk = NumberDesk(directory: directory, secrets: KeychainSecrets(service: "br.com.openpep.numeros"))
+        let desk = NumberDesk(directory: directory, secrets: KeychainSecrets(service: "br.com.openpep.numeros"), owner: .openpep)
         desk.open()
         return desk
     }()
@@ -30,14 +30,16 @@ extension RxDraft {
 }
 
 @MainActor extension UnifiedPrescription {
-    /// A number given up stays with its document, so what is still in the list becomes another document, open to changes.
+    /// A number given up stays with its document, so its item becomes another document. The list opens to changes only when
+    /// nothing else in it could already be signed, archived or numbered.
     mutating func leaveAbandoned(_ desk: NumberDesk) -> Bool {
         func state(_ id: UUID) -> NumberVault.NumberState? { desk.number(of: id)?.state }
         let ids = [draft.id] + draft.medications.map(\.id)
         guard ids.contains(where: { state($0) == .voided }) else { return false }
+        let alone = draft.medications.allSatisfy { state($0.id) == .voided }
         if state(draft.id) == .voided { draft.id = UUID(); resumedDocumentID = nil }
         for index in draft.medications.indices where state(draft.medications[index].id) == .voided { draft.medications[index].id = UUID() }
-        if !ids.contains(where: { state($0) != nil && state($0) != .voided }) { locked = false }
+        if alone { locked = false }
         return true
     }
     /// The list of a number given up, coming back as other documents with the same items.
@@ -100,7 +102,7 @@ struct OpenPEPNumbersView: View {
             isPresented: Binding(get: { next != nil }, set: { if !$0 { next = nil } }), titleVisibility: .visible) {
             Button(next == .production ? "Ativar produção" : "Usar homologação") { if let next { desk.use(next) }; next = nil }
         } message: { Text(next == .production
-            ? "As receitas passam a usar números reais do SNCR e saem sem a marca de ensaio. Os estoques de homologação e produção são separados. O app confere a integridade da assinatura, não a política ICP-Brasil."
+            ? "As receitas passam a usar números reais do SNCR e saem sem a marca de ensaio. Os estoques de homologação e produção são separados. O app confere a integridade da assinatura, não a política ICP-Brasil; a responsabilidade pela emissão é do profissional."
             : "As receitas voltam a sair marcadas como ensaio, com os números de homologação. Os números de produção permanecem guardados.") }
     }
 }

@@ -209,10 +209,13 @@ struct NumberVaultTests {
         #expect(other.available("NRB", prescriber: who.key) == 3)
     }
 
-    /// A vault written before drafts could carry a consultation (branch main, December 2026), with one number in each state.
+    static func earlier() throws -> [String: String] {
+        var root = URL(fileURLWithPath: #filePath); for _ in 0..<7 { root.deleteLastPathComponent() }
+        return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: root.appending(path: "fixtures/number-vault-v1/reserved-issued-voided-signing.json")))
+    }
+    /// A vault written before drafts could carry a consultation (main at 0533dd2, December 2026), with one number in each state.
     @Test func aVaultWrittenByAnEarlierVersionStillOpens() throws {
-        let fixture = URL(fileURLWithPath: #filePath).pathComponents.dropLast(7).joined(separator: "/").dropFirst() + "/fixtures/number-vault-v1/reserved-issued-voided-signing.json"
-        let saved = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: String(fixture))))
+        let saved = try Self.earlier()
         func bytes(_ name: String) throws -> Data { try #require(saved[name].flatMap { Data(base64Encoded: $0) }) }
         try bytes("arquivo").write(to: file)
         for name in ["chave.homologation", "memoria.homologation"] { try secrets.write(bytes(name), account: name) }
@@ -222,6 +225,32 @@ struct NumberVaultTests {
         #expect(draft.id.uuidString == saved["documento"] && draft.hash == saved["resumo"] && draft.encounterID == nil)
         try vault.startSigning(draft); try vault.issued(draft.id, pdfHash: "x")
         #expect(try vault.reserve(syntheticDraft(), prescriber: who.key) == vault.numbers[3].id)
+    }
+
+    @Test func aBackupOnlyGoesBackToItsOwnApp() throws {
+        func restore(_ copy: (file: Data, recoveryKey: String), _ owner: NumberVault.Owner) throws -> NumberVault {
+            try NumberVault.restore(copy.file, recoveryKey: copy.recoveryKey, nothingIssuedSince: true, directory: temporaryFolder(), environment: .homologation, secrets: MemorySecrets(), owner: owner)
+        }
+        for (owner, other) in [(NumberVault.Owner.rx, NumberVault.Owner.openpep), (.openpep, .rx)] {
+            let vault = try NumberVault(directory: temporaryFolder(), environment: .homologation, secrets: MemorySecrets(), owner: owner)
+            try vault.importBatch(batch(syntheticNumbers(2)), prescriber: who)
+            let copy = try vault.backup()
+            #expect(throws: (any Error).self) { _ = try restore(copy, other) }
+            #expect(try restore(copy, owner).available("NRB", prescriber: who.key) == 2)
+        }
+        // Backups made before the mark are of OpenPEP Rx.
+        let saved = try Self.earlier(), copy = (file: try #require(saved["backup"].flatMap { Data(base64Encoded: $0) }), recoveryKey: try #require(saved["recuperacao"]))
+        #expect(throws: (any Error).self) { _ = try restore(copy, .openpep) }
+        #expect(try restore(copy, .rx).available("NRB", prescriber: who.key) == 2)
+    }
+
+    @Test func simultaneousReservationsNeverShareANumber() async throws {
+        let vault = try open(), key = who.key; try vault.importBatch(batch(syntheticNumbers(3)), prescriber: who)
+        let taken = await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<12 { group.addTask { try? vault.reserve(syntheticDraft(), prescriber: key) } }
+            var all: [String] = []; for await value in group { if let value { all.append(value) } }; return all
+        }
+        #expect(taken.count == 3 && Set(taken).count == 3)
     }
 
     @Test func aSignedDocumentWaitsSealedUntilItsNumberIsIssued() throws {
