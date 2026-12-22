@@ -38,8 +38,10 @@ import AppKit
         }
         NSWorkspace.shared.activateFileViewerSelecting(files)
     }
-    /// WhatsApp Web on the phone's chat with the message; without a phone, wa.me lets the person choose the chat.
+    /// WhatsApp Web on the phone's chat with the message (ContactDestination.whatsApp); without a phone, wa.me lets the person choose the chat.
     public nonisolated static func whatsAppURL(to destination: String?, message: String) -> URL? {
+        // Without the country code the chat could be somebody else's.
+        if let destination, !destination.hasPrefix("+") { return nil }
         var url = URLComponents(string: destination == nil ? "https://wa.me/" : "https://web.whatsapp.com/send")!
         url.queryItems = (destination.map { [URLQueryItem(name: "phone", value: String($0.dropFirst()))] } ?? [])
             + [URLQueryItem(name: "text", value: message)]
