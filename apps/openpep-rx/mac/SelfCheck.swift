@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import AppKit
 import Foundation
+import OpenPEPAssinador
 import PDFKit
 import Security
 
@@ -22,7 +23,7 @@ enum SelfCheck {
         case ("--check-prepare", 5):
             Task { @MainActor in
                 do {
-                    let preparer = PDFPreparer(resources: Bundle.main.resourceURL!)
+                    let preparer = try DocumentStamp.preparer()
                     let result = try await preparer.prepare(try Data(contentsOf: URL(fileURLWithPath: arguments[2])), options: arguments[4])
                     try result.pdf.write(to: URL(fileURLWithPath: arguments[3]))
                     print(result.range.map(String.init).joined(separator: " "))
@@ -38,7 +39,7 @@ enum SelfCheck {
             Task { @MainActor in
                 do {
                     let options = arguments[4], dated = (try? JSONSerialization.jsonObject(with: Data(options.utf8)) as? [String: Any])?["signingTime"] as? Bool == true
-                    let prepared = try await PDFPreparer(resources: Bundle.main.resourceURL!).prepare(try Data(contentsOf: URL(fileURLWithPath: arguments[2])), options: options)
+                    let prepared = try await DocumentStamp.preparer().prepare(try Data(contentsOf: URL(fileURLWithPath: arguments[2])), options: options)
                     var items: CFArray?
                     let imported = SecPKCS12Import(try Data(contentsOf: URL(fileURLWithPath: arguments[5])) as CFData,
                                                    [kSecImportExportPassphrase: arguments[6], kSecImportToMemoryOnly: true] as CFDictionary, &items)
@@ -139,7 +140,7 @@ enum SelfCheck {
             }
             exit(0)
         case ("--check-default", 3):
-            struct Pick: Decodable { let saved: DefaultCertificate?; let source: String; let listed: [String] }
+            struct Pick: Decodable { let remembered: String?; let listed: [String] }
             struct Expiry: Decodable { let notAfter: Date; let now: Date }
             struct Stamp: Decodable { let date: Date; let zone: String }
             struct Cases: Decodable { let picks: [Pick]; let expiry: [Expiry]; let stamps: [Stamp]; let suite: String }
@@ -147,25 +148,27 @@ enum SelfCheck {
             decoder.dateDecodingStrategy = .iso8601
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[2])), let cases = try? decoder.decode(Cases.self, from: data),
                   cases.suite.hasSuffix(".selfcheck") else { exit(1) }
-            let picks = cases.picks.map { DefaultCertificate.pick($0.saved, source: $0.source, listed: $0.listed) as Any? ?? NSNull() }
-            let expiry = cases.expiry.map { DefaultCertificate.expiryNotice($0.notAfter, now: $0.now) as Any? ?? NSNull() }
+            let picks = cases.picks.map { SigningCertificateMemory.preselected(remembered: $0.remembered, listed: $0.listed) as Any? ?? NSNull() }
+            let expiry = cases.expiry.map { DocumentCertificate.expiryNotice($0.notAfter, now: $0.now) as Any? ?? NSNull() }
             let stamps = cases.stamps.map { PDFPreparer.stampTime($0.date, zone: TimeZone(identifier: $0.zone)!) }
-            // Round trip: remember, read back in a new instance, change the size, forget, read back again.
+            // Round trip: what 0.1.1 kept is read once; then change, read back in a new instance, forget and read back again.
             let trip: [String: Bool] = MainActor.assumeIsolated {
                 guard let store = UserDefaults(suiteName: cases.suite) else { exit(1) }
                 store.removePersistentDomain(forName: cases.suite)
                 defer { store.removePersistentDomain(forName: cases.suite) }
-                let first = Preferences(store)
-                let empty = first.certificate == nil && first.size == 140 && first.includeTime
-                first.remember(DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA"))
-                first.size = 230
-                first.includeTime = false
-                let second = Preferences(store)
-                let kept = second.certificate == DefaultCertificate(id: "ab12", source: "vidaas", name: "MEDICA SINTETICA") && second.size == 230
-                second.forget()
-                let third = Preferences(store)
-                return ["startsEmpty": empty, "kept": kept, "forgotten": third.certificate == nil, "sizeKept": third.size == 230,
-                        "timeOffKept": !third.includeTime]
+                let empty = SigningCertificateMemory(defaults: store)
+                let startsEmpty = empty.preferred == nil && empty.stampSize == 140 && empty.includesTime
+                store.set(Data(#"{"id":"ab12","source":"vidaas","name":"MEDICA SINTETICA"}"#.utf8), forKey: "certificadoPadrao")
+                store.set(180.0, forKey: "tamanhoPadrao"); store.set(false, forKey: "dataHoraNaAssinatura")
+                let first = SigningCertificateMemory(defaults: store); first.importEarlierPreferences()
+                let earlier = first.preferred == SigningCertificateChoice(id: "ab12", vidaas: true, name: "MEDICA SINTETICA") && first.stampSize == 180 && !first.includesTime
+                first.stampSize = 230
+                let second = SigningCertificateMemory(defaults: store)
+                let kept = second.preferred?.id == "ab12" && second.stampSize == 230
+                second.preferred = nil
+                let third = SigningCertificateMemory(defaults: store); third.importEarlierPreferences()
+                return ["startsEmpty": startsEmpty, "earlierKept": earlier, "kept": kept, "forgotten": third.preferred == nil,
+                        "sizeKept": third.stampSize == 230, "timeOffKept": !third.includesTime]
             }
             let out = try! JSONSerialization.data(withJSONObject: ["picks": picks, "expiry": expiry, "stamps": stamps, "roundTrip": trip])
             print(String(decoding: out, as: UTF8.self))

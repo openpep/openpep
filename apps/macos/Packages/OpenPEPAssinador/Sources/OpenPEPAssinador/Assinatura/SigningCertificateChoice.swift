@@ -23,7 +23,12 @@ public struct SigningCertificateChoice: Codable, Equatable, Sendable {
 /// locks or the Mac sleeps, as the app's authentication session. It can also be kept in Ajustes as the preferred
 /// one. One that stops answering, such as an ended VIDaaS session or a removed or expired A1, is asked again.
 @MainActor public final class SigningCertificateMemory {
-    public static let shared = SigningCertificateMemory()
+    public static let shared: SigningCertificateMemory = {
+        let memory = SigningCertificateMemory()
+        if AssinadorResources.standalone { memory.importEarlierPreferences() }
+        memory.endWithTheMacSession()
+        return memory
+    }()
     public static let preferredKey = "documentSigning.preferredCertificate"
     private let defaults: UserDefaults
     public private(set) var session: SigningCertificateChoice?
@@ -63,6 +68,36 @@ public struct SigningCertificateChoice: Codable, Equatable, Sendable {
         if asPreferred { preferred = choice }
     }
     public func endSession() { session = nil }
+    private func endWithTheMacSession() {
+        let workspace = NSWorkspace.shared.notificationCenter, system = DistributedNotificationCenter.default()
+        for (center, name) in [(workspace, NSWorkspace.sessionDidResignActiveNotification), (workspace, NSWorkspace.willSleepNotification),
+                               (system, Notification.Name("com.apple.screenIsLocked")), (system, Notification.Name("com.apple.screensaver.didstart"))] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.endSession() } }
+        }
+    }
+    /// What the OpenPEP Assinador up to 0.1.1 kept, read once. The old values stay, for whoever goes back to it.
+    public func importEarlierPreferences() {
+        struct Earlier: Decodable { let id: String, source: String, name: String }
+        func take(_ old: String, _ new: String, _ value: (Any) -> Any?) {
+            guard defaults.object(forKey: new) == nil, let found = defaults.object(forKey: old).flatMap(value) else { return }
+            defaults.set(found, forKey: new)
+        }
+        let done = "documentSigning.importedEarlierPreferences"
+        guard !defaults.bool(forKey: done) else { return }
+        take("certificadoPadrao", Self.preferredKey) { value in
+            (value as? Data).flatMap { try? JSONDecoder().decode(Earlier.self, from: $0) }
+                .flatMap { try? JSONEncoder().encode(SigningCertificateChoice(id: $0.id, vidaas: $0.source == "vidaas", name: $0.name)) }
+        }
+        take("tamanhoPadrao", Self.stampSizeKey) { $0 as? Double }
+        take("dataHoraNaAssinatura", Self.includesTimeKey) { $0 as? Bool }
+        defaults.set(true, forKey: done)
+    }
+    /// Which listed certificate starts selected: the remembered one or, when it is missing, none, so another holder is
+    /// never selected in its place. Without a remembered one, the first.
+    public nonisolated static func preselected(remembered: String?, listed: [String]) -> String? {
+        if let remembered { return listed.contains(remembered) ? remembered : nil }
+        return listed.first
+    }
     /// The certificate did not answer: the session forgets it. A preferred one stays in Ajustes and is tried
     /// again next time, for instance once VIDaaS Connect is authenticated again.
     public func didNotAnswer(_ choice: SigningCertificateChoice) {
@@ -79,8 +114,8 @@ extension DocumentCertificate {
             let chain = LocalPDFSigner.chain(of: identity.certificate)
             let certificate = DocumentCertificate(identity: identity, source: choice.source,
                 icp: ICPBrasil.chains(identity.certificate, extra: Array(chain.dropFirst()), anchors: anchors))
-            guard certificate.source == .vidaas || certificate.icp else {
-                throw LocalSignerError.message("O certificado A1 escolhido não passa mais na conferência ICP-Brasil, por exemplo por ter vencido.")
+            guard certificate.source == .vidaas && !AssinadorResources.standalone || certificate.icp else {
+                throw LocalSignerError.message("O certificado " + (certificate.source == .vidaas ? "" : "A1 ") + "escolhido não passa mais na conferência ICP-Brasil, por exemplo por ter vencido.")
             }
             return certificate
         }.value
@@ -107,7 +142,7 @@ public struct SigningCertificatePicker: View {
     @State private var selected = ""
     /// A certificate clicked on the list stays chosen when another source answers later.
     @State private var picked = false
-    @State private var asPreferred = false
+    @State private var asPreferred = AssinadorResources.standalone && SigningCertificateMemory.shared.preferred == nil
     /// Open on first use (no preferred certificate yet), and whenever the list comes back empty.
     @State private var showHelp = SigningCertificateMemory.shared.preferred == nil
 
@@ -127,12 +162,15 @@ public struct SigningCertificatePicker: View {
             if !certificates.isEmpty {
                 Picker("Certificado", selection: Binding(get: { selected }, set: { selected = $0; picked = true })) {
                     ForEach(certificates) { certificate in
-                        Text(SigningCertificateChoice(certificate).label).tag(certificate.id)
+                        Text("\(SigningCertificateChoice(certificate).label)\n\(Text(certificate.detail).font(.caption).foregroundStyle(.secondary))").tag(certificate.id)
                     }
                 }
                 .pickerStyle(.radioGroup).labelsHidden()
             }
-            if let choice { Text(choice.chainNote).font(.callout).foregroundStyle(.secondary) }
+            if let choice {
+                Text(choice.chainNote).font(.callout).foregroundStyle(.secondary)
+                if let notice = choice.expiryNotice { Text(notice).font(.callout).foregroundStyle(.orange) }
+            }
             if !pending.isEmpty {
                 ProgressView(pending == [.vidaas] ? "Consultando o VIDaaS Connect…" : "Consultando os certificados…")
                     .controlSize(.small)
@@ -141,7 +179,7 @@ public struct SigningCertificatePicker: View {
             DisclosureGroup("Não encontrou o seu certificado?", isExpanded: $showHelp) { CertificateHelp().padding(.top, 6) }
                 .font(.callout)
             if !settingPreferred {
-                Toggle("Usar sempre este certificado (fica em Ajustes › Dados do médico)", isOn: $asPreferred)
+                Toggle(AssinadorResources.standalone ? "Usar como padrão (não perguntar de novo)" : "Usar sempre este certificado (fica em Ajustes › Dados do médico)", isOn: $asPreferred)
             }
             HStack {
                 Button("Consultar de novo") { load(Self.order) }.disabled(!pending.isEmpty)
@@ -193,13 +231,14 @@ public struct SigningCertificatePicker: View {
     }
 
     /// A certificate clicked on the list stays chosen while it is listed; until then the remembered one is preselected
-    /// as soon as its source answers, otherwise the first.
+    /// as soon as its source answers; without one, the first.
     private func select() {
         let ids = Set(certificates.map(\.id))
         if picked, ids.contains(selected) { return }
         picked = false
-        if let remembered = SigningCertificateMemory.shared.current?.id, ids.contains(remembered) { selected = remembered }
-        else if !ids.contains(selected) { selected = certificates.first?.id ?? "" }
+        let first = SigningCertificateMemory.preselected(remembered: SigningCertificateMemory.shared.current?.id, listed: certificates.map(\.id))
+        if let first, SigningCertificateMemory.shared.current != nil || !ids.contains(selected) { selected = first }
+        else if first == nil { selected = "" }
     }
 }
 
@@ -223,7 +262,7 @@ public struct CertificateHelp: View {
                 Text("Certificado em nuvem VIDaaS").fontWeight(.semibold)
                 Text("""
                 1. Instale o VIDaaS Connect para Mac, da Valid, e entre nele com o app VIDaaS do celular.
-                2. Deixe o Connect aberto enquanto assina: é por ele que o OpenPEP encontra o certificado.
+                2. Deixe o Connect aberto enquanto assina: é por ele que o \(AssinadorResources.appName) encontra o certificado.
                 3. Se o certificado não aparecer: no Connect, abra Meus certificados, clique em ⋯ no canto superior direito e escolha Recarregar certificados. Depois clique em Consultar de novo; se ainda faltar, feche e abra o OpenPEP.
                 """).foregroundStyle(.secondary)
                 Link("Baixar o VIDaaS Connect (site da Valid)", destination: Self.vidaasConnect)
@@ -262,6 +301,8 @@ public struct PreferredCertificateSettings: View {
     @State private var includesTime = SigningCertificateMemory.shared.includesTime
     @State private var stampSize = SigningCertificateMemory.shared.stampSize
 
+    private var standalone: Bool { AssinadorResources.standalone }
+
     public var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 14) {
@@ -279,19 +320,20 @@ public struct PreferredCertificateSettings: View {
                 Text("Fica guardada neste Mac só a identificação do certificado. Cada assinatura continua sendo confirmada, e o VIDaaS ou o macOS podem pedir autorização.")
                     .font(.caption).foregroundStyle(.secondary)
                 Divider()
-                Picker("Tamanho do selo no Assinador", selection: $stampSize) {
+                Picker(standalone ? "Tamanho do selo" : "Tamanho do selo no Assinador", selection: $stampSize) {
                     ForEach(SigningCertificateMemory.stampSizes, id: \.1) { Text($0.0).tag($0.1) }
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: stampSize) { _, size in SigningCertificateMemory.shared.stampSize = size }
-                Toggle("Incluir data e hora nas assinaturas do Assinador", isOn: $includesTime)
+                Toggle(standalone ? "Incluir data e hora na assinatura" : "Incluir data e hora nas assinaturas do Assinador", isOn: $includesTime)
                     .onChange(of: includesTime) { _, on in SigningCertificateMemory.shared.includesTime = on }
                 Text("Usa o relógio deste Mac: fica gravada na assinatura e aparece no selo, como “em 16/12/2026 às 09:00 (UTC-3)”. "
                      + "É a hora declarada por quem assina, não um carimbo do tempo de uma autoridade certificadora. "
-                     + "Vale para o Assinador da barra lateral; os outros documentos seguem como antes.")
+                     + (standalone ? "" : "Vale para o Assinador da barra lateral; os outros documentos seguem como antes."))
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
+        .onAppear { preferred = SigningCertificateMemory.shared.preferred; stampSize = SigningCertificateMemory.shared.stampSize }
         .sheet(isPresented: $picking) {
             SigningCertificatePicker(settingPreferred: true, onChoose: { chosen, _ in
                 SigningCertificateMemory.shared.use(SigningCertificateChoice(chosen), asPreferred: true)

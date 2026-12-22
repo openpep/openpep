@@ -30,11 +30,6 @@ public enum ICPBrasil {
     }
 
     /// The roots in assets/icp-brasil/ac-raiz and the intermediates of ac-intermediarias.crt, copied into the app.
-    public static func load(from resources: URL) throws -> Anchors {
-        try load(folder: resources.appendingPathComponent("assets/icp-brasil"))
-    }
-
-    /// The same files read from an `icp-brasil` folder, as the OpenPEP app (apps/macos) copies it.
     public static func load(folder: URL) throws -> Anchors {
         let rootFiles = try FileManager.default.contentsOfDirectory(at: folder.appendingPathComponent("ac-raiz"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "crt" }.sorted { $0.lastPathComponent < $1.lastPathComponent }

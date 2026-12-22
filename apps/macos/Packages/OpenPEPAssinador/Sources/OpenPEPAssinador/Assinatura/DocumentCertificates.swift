@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import AppKit
+import Security
 
 // LocalPDFSigner.swift and ICPBrasil.swift come from apps/openpep-rx (local/ and mac/), shared with the
 // OpenPEP Assinador; the ICP-Brasil roots and intermediates come from apps/openpep-rx/assets/icp-brasil.
@@ -31,7 +32,8 @@ public struct DocumentCertificate: Identifiable, Sendable {
         return try ICPBrasil.load(folder: folder)
     }
 
-    /// From the keychain only ICP-Brasil certificates are offered, as in the OpenPEP Assinador; VIDaaS lists all of its own.
+    /// From the keychain only ICP-Brasil certificates are offered, as in the OpenPEP Assinador; VIDaaS lists all of its own
+    /// in OpenPEP and OpenPEP Rx, and only ICP-Brasil ones in the OpenPEP Assinador.
     public static func list(_ source: LocalPDFSigner.Source, anchors: ICPBrasil.Anchors) async throws -> [DocumentCertificate] {
         try await Task.detached(priority: .userInitiated) { try listNow(source, anchors: anchors) }.value
     }
@@ -41,7 +43,7 @@ public struct DocumentCertificate: Identifiable, Sendable {
             let chain = LocalPDFSigner.chain(of: identity.certificate)
             return DocumentCertificate(identity: identity, source: source,
                 icp: ICPBrasil.chains(identity.certificate, extra: Array(chain.dropFirst()), anchors: anchors))
-        }.filter { source == .vidaas || $0.icp }
+        }.filter { source == .vidaas && !AssinadorResources.standalone || $0.icp }
     }
 
     /// The certificates of both sources, for screens that only show or pick names, read away from the main thread and
@@ -64,6 +66,37 @@ public struct DocumentCertificate: Identifiable, Sendable {
             }
         }
         if found.isEmpty, let vidaasError { throw vidaasError }
+    }
+}
+
+extension DocumentCertificate {
+    private var notAfter: Date? { ICPBrasil.Certificate(identity.certificate)?.notAfter }
+    /// Issuing CA and validity, to tell apart two certificates of the same holder.
+    public var detail: String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "pt_BR")
+        format.dateFormat = "MM/yyyy"
+        return [issuer, notAfter.map { "válido até " + format.string(from: $0) }].compactMap { $0 }.joined(separator: " · ")
+    }
+    public var expiryNotice: String? { notAfter.flatMap { Self.expiryNotice($0) } }
+    /// The issuing CA's common name, as the system reads it.
+    private var issuer: String? {
+        guard let certificate = SecCertificateCreateWithData(nil, identity.certificate as CFData),
+              let values = SecCertificateCopyValues(certificate, [kSecOIDX509V1IssuerName] as CFArray, nil) as? [String: Any],
+              let issuer = values[kSecOIDX509V1IssuerName as String] as? [String: Any],
+              let parts = issuer[kSecPropertyKeyValue as String] as? [[String: Any]] else { return nil }
+        return parts.first { ($0[kSecPropertyKeyLabel as String] as? String) == (kSecOIDCommonName as String) }?[kSecPropertyKeyValue as String] as? String
+    }
+    /// A warning for a certificate that has expired or expires within 30 days.
+    public static func expiryNotice(_ notAfter: Date, now: Date = Date()) -> String? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "pt_BR")
+        format.dateFormat = "dd/MM/yyyy"
+        let date = format.string(from: notAfter)
+        if notAfter < now { return "Este certificado venceu em \(date). Renove-o com a sua autoridade certificadora." }
+        let days = Int((notAfter.timeIntervalSince(now) / 86_400).rounded(.up))
+        guard days <= 30 else { return nil }
+        return "Este certificado vence em \(days) \(days == 1 ? "dia" : "dias"), em \(date)."
     }
 }
 
@@ -101,6 +134,6 @@ public enum DocumentStamp {
     }
 
     public static func brand(_ source: LocalPDFSigner.Source) -> String {
-        (source == .vidaas ? "VIDaaS" : "Certificado A1") + " · OpenPEP"
+        (source == .vidaas ? "VIDaaS" : "Certificado A1") + (AssinadorResources.standalone ? " · OpenPEP Assinador" : " · OpenPEP")
     }
 }

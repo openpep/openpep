@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Builds mac/build/OpenPEP Assinador.app: bundles local/prepare-pdf.mjs for WebKit, compiles the Swift
-// sources for arm64 and x86_64, copies assets and license texts, signs and compares the app with the
+// Builds mac/build/OpenPEP Assinador.app from the OpenPEPAssinador module (apps/macos/Packages), which OpenPEP and
+// OpenPEP Rx also use: compiles it and the app's own files (mac/) for arm64 and x86_64, copies its resources and license texts, signs and compares the app with the
 // Node helper (tests/mac-app.test.js). Uses only synthetic files; never reads a real certificate.
 // Signs ad hoc by default. `--notarize <notarytool profile>` signs with the Keychain's only
 // "Developer ID Application" identity (or OPENPEP_MAC_SIGN_IDENTITY) and hardened runtime, notarizes,
@@ -27,18 +27,26 @@ await rm(app, {recursive: true, force: true});
 await mkdir(join(contents, 'MacOS'), {recursive: true});
 await mkdir(resources, {recursive: true});
 
+const module = join(root, '../macos/Packages/OpenPEPAssinador/Sources/OpenPEPAssinador');
 const {code, packages} = await bundlePrepare();
-writeFileSync(join(resources, 'prepare.js'), code);
-
-const swift = [join(root, 'local/LocalPDFSigner.swift'), ...(await readdir(join(root, 'mac'))).filter(f => f.endsWith('.swift')).sort().map(f => join(root, 'mac', f))];
+if (!readFileSync(join(module, 'Resources/AssinaturaPDF/assinatura-pdf.js')).equals(Buffer.from(code)))
+  throw Error('assinatura-pdf.js está desatualizado; execute node scripts/build-openpep-prepare.mjs.');
+const moduleSwift = (await readdir(module, {recursive: true})).filter(f => f.endsWith('.swift')).sort().map(f => join(module, f));
+const appSwift = ['AssinadorApp.swift', 'SelfCheck.swift'].map(f => join(root, 'mac', f));
+// The same language settings as the module's Package.swift.
+const features = ['NonisolatedNonsendingByDefault', 'InferIsolatedConformances', 'MemberImportVisibility'].flatMap(f => ['-enable-upcoming-feature', f]);
 const cache = await mkdtemp(join(tmpdir(), 'openpep-mac-swift-'));
 try {
   // Universal binary: one compilation per architecture, joined with lipo.
   const slices = [];
   for (const arch of ['arm64', 'x86_64']) {
-    const out = join(cache, `OpenPEPAssinador-${arch}`);
-    execFileSync('xcrun', ['swiftc', '-swift-version', '6', '-O', '-parse-as-library', '-target', `${arch}-apple-macos15.2`, '-module-cache-path', cache,
-      ...swift, '-o', out], {stdio: 'inherit'});
+    const out = join(cache, `OpenPEPAssinador-${arch}`), lib = join(cache, arch);
+    await mkdir(lib);
+    const swiftc = (...args) => execFileSync('xcrun', ['swiftc', '-swift-version', '6', '-O', '-parse-as-library', ...features,
+      '-target', `${arch}-apple-macos15.2`, '-module-cache-path', cache, ...args], {stdio: 'inherit'});
+    swiftc('-wmo', '-emit-library', '-static', '-module-name', 'OpenPEPAssinador', '-emit-module', '-emit-module-path', join(lib, 'OpenPEPAssinador.swiftmodule'),
+      ...moduleSwift, '-o', join(lib, 'libOpenPEPAssinador.a'));
+    swiftc('-module-name', 'AssinadorApp', '-I', lib, '-L', lib, '-lOpenPEPAssinador', ...appSwift, '-o', out);
     slices.push(out);
   }
   execFileSync('xcrun', ['lipo', '-create', ...slices, '-output', join(contents, 'MacOS/OpenPEPAssinador')], {stdio: 'inherit'});
@@ -50,21 +58,20 @@ try {
 } finally { await rm(cache, {recursive: true, force: true}); }
 
 await cp(join(root, 'mac/Info.plist'), join(contents, 'Info.plist'));
-for (const file of ['assets/fonts/pdf/inter-400-latin.ttf', 'assets/fonts/pdf/inter-500-latin.ttf', 'assets/openpep-mark.png',
-  'assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png', 'assets/icp-brasil/ac-intermediarias.crt', 'assets/icp-brasil/ac-raiz'])
-  await cp(join(root, file), join(resources, file), {recursive: true});
+// Links inside the module's resources become files in the app.
+execFileSync('cp', ['-RL', join(module, 'Resources') + '/', resources]);
 // Licenses and attributions travel with the app.
 for (const [from, to] of [['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE'], ['LICENSES', 'LICENSES'], ['assets/fonts/OFL.txt', 'LICENSES/Inter-OFL.txt'],
   ['assets/icp-brasil/PROVENANCE.md', 'LICENSES/ICP-Brasil-PROVENANCE.md']])
   await cp(join(root, from), join(resources, to), {recursive: true});
-// Every npm package that esbuild put into prepare.js, with its version, declared license and license file.
-const lines = ['Pacotes npm incluídos em Resources/prepare.js (lista gerada pelo build a partir do esbuild).', ''];
+// Every npm package that esbuild put into assinatura-pdf.js, with its version, declared license and license file.
+const lines = ['Pacotes npm incluídos em Resources/AssinaturaPDF/assinatura-pdf.js (lista gerada pelo build a partir do esbuild).', ''];
 for (const {name, version, license, dir, files} of packageLicenses(packages)) {
   for (const file of files) await cp(join(dir, file), join(resources, 'LICENSES/third-party', `${name.replace('/', '__')}-${file}`));
   lines.push(`- ${name} ${version}: ${license}; ` + (files.length
     ? `texto em third-party/${name.replace('/', '__')}-${files[0]}.` : 'o pacote não traz arquivo de licença; vale a licença declarada no seu package.json.'));
 }
-lines.push('', 'Avisos de licença embutidos no código dessas bibliotecas estão ao fim de prepare.js.', '');
+lines.push('', 'Avisos de licença embutidos no código dessas bibliotecas estão ao fim de assinatura-pdf.js.', '');
 writeFileSync(join(resources, 'LICENSES/THIRD-PARTY.txt'), lines.join('\n'));
 
 // Hardened runtime with no entitlements: WebKit's JIT runs in its own Apple-signed process.
@@ -112,7 +119,7 @@ Código-fonte, licença (AGPL-3.0-or-later) e avisos de terceiros: [\`apps/openp
 `);
 // The tag goes on the commit the app was built from, which must be clean and pushed, so the source link matches the binary.
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).trim();
-const dirty = execFileSync('git', ['status', '--porcelain', '--', '.', '../../assets/brand'], {cwd: root, encoding: 'utf8'}).trim();
+const dirty = execFileSync('git', ['status', '--porcelain', '--', '.', '../../assets/brand', '../macos/Packages/OpenPEPAssinador'], {cwd: root, encoding: 'utf8'}).trim();
 const pushed = spawnSync('git', ['branch', '-r', '--contains', commit], {cwd: root, encoding: 'utf8'}).stdout.trim();
 console.log(`DMG notarizado (envio ${submission}): ${dmg}\nSHA-256: ${sha256}\nPara publicar, depois de conferir:\n  gh release create ${tag} --target ${commit} '${dmg}' '${dmg}.sha256' --title 'OpenPEP Assinador ${version} para Mac' --notes-file '${notes}'`);
 const links = ['README.md', '../../website/rx/index.html'].filter(file => !readFileSync(join(root, file), 'utf8').includes(`/releases/download/${tag}/${name}`) && !readFileSync(join(root, file), 'utf8').includes(`/releases/tag/${tag}`));
