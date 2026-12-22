@@ -45,6 +45,11 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
             let full = brand + " (" + nome.prefix(1).lowercased() + nome.dropFirst() + ")"
             return full.count <= 120 ? full : brand
         }
+        /// "0,5 mg (1,34 mg/mL)" for a pen: different pens share the same concentration, so the dose has to be written too.
+        public var printedStrength: String {
+            guard let assistance, !assistance.dose.isEmpty, !assistance.device.isEmpty, concentracao == assistance.concentration else { return concentracao }
+            return assistance.dose + " (" + concentracao + ")"
+        }
         public mutating func apply(_ plan: CockpitMedicationCatalog.Plan) {
             posologia = plan.text
             if let quantity = plan.quantity { quantidade = String(quantity) }
@@ -119,7 +124,7 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
             }
         }
         var body: [String: Any] = ["tipo": tipo, "paciente": try object(paciente), "emitente": try object(emitente)]
-        let printed = medications.map { item in var copy = item; copy.nome = item.printedName; return copy }
+        let printed = medications.map { item in var copy = item; copy.nome = item.printedName; copy.concentracao = item.printedStrength; return copy }
         if multiItem { body["medicamentos"] = try object(printed) } else { body["medicamento"] = try object(printed[0]) }
         if includesGuardian { body["responsavel"] = try object(responsavel) }
         return ["id": id.uuidString.lowercased(), "body": body, "prescriber": try object(prescriber),

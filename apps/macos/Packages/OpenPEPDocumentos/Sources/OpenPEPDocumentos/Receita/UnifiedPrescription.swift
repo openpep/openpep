@@ -58,7 +58,7 @@ public struct UnifiedPrescription: Codable, Equatable, Sendable {
     }
     public static func medicationText(_ items: [CockpitPrescription.Medication]) -> String {
         items.filter { !$0.nome.isEmpty }.map { medication in
-            let description = [[medication.printedName, medication.concentracao].filter { !$0.isEmpty }.joined(separator: " "), medication.forma].filter { !$0.isEmpty }.joined(separator: " · ")
+            let description = [[medication.printedName, medication.printedStrength].filter { !$0.isEmpty }.joined(separator: " "), medication.forma].filter { !$0.isEmpty }.joined(separator: " · ")
             let quantity = [medication.quantidade, medication.unidade].filter { !$0.isEmpty }.joined(separator: " ")
             return "### " + description + "\n" + (quantity.isEmpty ? "" : "Quantidade: " + quantity + "\n")
                 + medication.posologia + (medication.orientacoes.isEmpty ? "" : "\n" + medication.orientacoes)

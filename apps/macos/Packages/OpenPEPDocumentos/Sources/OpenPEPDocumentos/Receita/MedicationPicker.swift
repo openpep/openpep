@@ -81,7 +81,7 @@ struct MedicationPicker: View {
     private var chosen: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text([medication.printedName, medication.concentracao].filter { !$0.isEmpty }.joined(separator: " ")).font(.title3.weight(.semibold))
+                Text([medication.printedName, medication.printedStrength].filter { !$0.isEmpty }.joined(separator: " ")).font(.title3.weight(.semibold))
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     if !medication.forma.isEmpty { Text(medication.forma).foregroundStyle(.secondary) }
@@ -104,7 +104,9 @@ struct MedicationPicker: View {
         return MedicationSearchIndex.unknown
     }
     private var otherBrands: [String] {
-        guard medication.brand == nil, let entry = medication.assistance else { return [] }
+        if let index, index.isComplete { return index.brands(with: medication) }
+        // Reopened without the table: the pens of the catalog carry their brands.
+        guard medication.brand == nil, let entry = medication.assistance, !entry.device.isEmpty else { return [] }
         return entry.brands
     }
     private func missingDose(_ choice: MedicationChoice, _ doses: [MedicationSearchIndex.Dose]) -> some View {

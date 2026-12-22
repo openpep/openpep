@@ -170,6 +170,39 @@ struct MedicationSearchTests {
         let kit = try #require(try first("kitmarca").rows[1].doses.first)
         #expect(kit.form == MedicationForm.other && kit.label.contains("30 mg") && kit.label.contains("500 mg") && !kit.namesIngredient)
     }
+    /// Two pens have 1,34 mg/mL in 1,5 mL: only the dose tells them apart, on screen, in the record and in the PDF form.
+    @MainActor @Test func thePenDoseIsWrittenWithTheConcentration() async throws {
+        let hit = try first("semaglutida"), pens = hit.rows[0].doses.filter { $0.entry?.device.isEmpty == false }
+        var written: Set<String> = []
+        for pen in pens {
+            var list = try prescription(.init(ingredient: hit.group.name, brand: nil, dose: pen)); let item = list.draft.medications[0]
+            #expect(item.concentracao == pen.entry?.concentration && item.printedStrength == pen.label && item.printedStrength.count <= 40)
+            #expect(UnifiedPrescription.medicationText([item]).contains("### Semaglutida " + pen.label))
+            list.draft.medications[0].posologia = "Posologia sintética."
+            let document = try #require(try list.documents(catalog: Self.catalog).first), body = try #require(try document.input()["body"] as? [String: Any])
+            #expect(((body["medicamentos"] as? [[String: Any]])?.first ?? body["medicamento"] as? [String: Any])?["concentracao"] as? String == pen.label)
+            written.insert(item.printedStrength + item.unidade)
+        }
+        #expect(written.count == pens.count && pens.count == 6)
+    }
+    /// No network, no table: every search word of the curated catalog, brands included, still leads to its ingredient.
+    @Test func everyCuratedSearchWordIsFoundWithoutTheTable() {
+        let local = MedicationSearchIndex(catalog: Self.catalog); var tried: Set<String> = []
+        for entry in Self.catalog.entries { for word in entry.keys + entry.brands where word.count > 2 && !["nasal", "spray", "colirio"].contains(word) && tried.insert(word).inserted {
+            #expect(!local.search(word).hits.isEmpty, "\(word)")
+        } }
+        #expect(local.search("rivotril").hits.first?.group.name == "Clonazepam")
+    }
+    @Test func brandsOfAPresentationSoldOnlyByBrandAreToldToTheDoctor() throws {
+        let index = Self.index
+        let group = try #require(index.groups.first { $0.brandsOnly && $0.rows[0].doses.contains { $0.entry == nil && $0.namesIngredient } })
+        let dose = try #require(group.rows[0].doses.first { $0.entry == nil && $0.namesIngredient })
+        let list = try prescription(.init(ingredient: group.name, brand: nil, dose: dose))
+        let expected = group.rows.dropFirst().filter { $0.doses.contains { $0.form == dose.form && $0.label == dose.label } }.compactMap(\.brand)
+        #expect(!expected.isEmpty && index.brands(with: list.draft.medications[0]) == expected)
+        let sold = try first("clonazepam"), generic = try prescription(.init(ingredient: sold.group.name, brand: nil, dose: sold.rows[0].doses[0]))
+        #expect(index.brands(with: generic.draft.medications[0]).isEmpty)
+    }
     @Test func strengthsAreReadAndCompared() {
         for (text, label) in [("50 MG COM REV", "50 mg"), ("(37,5 + 325) MG COM", "37,5 mg + 325 mg"), ("0,50 MG COM", "0,5 mg"), ("1000 MG COM", "1 g"), ("2,5 MG/ML SOL OR", "2,5 mg/mL"),
                               ("50.000 UI CAP", "50.000 UI"), ("50000 UI CAP", "50.000 UI"), ("10 MG/G CREM", "10 mg/g"), ("0,9% SOL", "0,9%"), ("25 MCG COM", "25 mcg")] {
@@ -300,6 +333,12 @@ struct MedicationSearchTests {
         let doses = index.groups.flatMap { $0.rows.flatMap(\.doses) }
         print("OUTRAS", doses.filter { $0.form == MedicationForm.other }.count, "de", doses.count, doses.filter { $0.form == MedicationForm.other }.prefix(40).map(\.label))
         print("CONFERIR", index.groups.filter { $0.tag == MedicationSearchIndex.unknown }.map(\.name))
+        // Independent of our lists: substances with a restricted stripe in the table that the lists do not name, for a person to read.
+        var stripes: [String: (restricted: Int, all: Int)] = [:]
+        for item in general.entries where item.metadata.hospitalOnly != true && Self.catalog.controlled.substances(in: item.substance).isEmpty {
+            stripes[item.substance, default: (0, 0)].all += 1; if item.metadata.hasRestrictedStripe { stripes[item.substance]!.restricted += 1 }
+        }
+        print("TARJA FORA DAS LISTAS", stripes.filter { $0.value.restricted > 0 }.map { "\($0.key) \($0.value.restricted)/\($0.value.all)" }.sorted().joined(separator: " | "))
         // Every presentation that may be prescribed is in the list or represented by a dose of it.
         var checked: Set<String> = []
         let filled = Set(index.groups.filter { $0.combination || !$0.rows[0].doses.isEmpty }.map(\.id))

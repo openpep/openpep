@@ -54,6 +54,43 @@ struct UnifiedPrescriptionTests {
         list.draft.medications[0].posologia = "Tomar __ unidades."
         #expect(throws: (any Error).self) { try list.documents(catalog: catalog) }
     }
+    @Test func choicesOfTheSearchReachTheRecordAndThePDFs() throws {
+        let catalog = try CockpitMedicationCatalog.load()
+        let table = try MedicationCatalog(csv: """
+        Publicada em 01/01/2026
+        SUBSTÂNCIA;LABORATÓRIO;CÓDIGO GGREM;PRODUTO;APRESENTAÇÃO;TIPO DE PRODUTO (STATUS DO PRODUTO);RESTRIÇÃO HOSPITALAR;TARJA
+        LOSARTANA POTÁSSICA;LAB A;1;LOSARTANA POTÁSSICA;50 MG COM REV CT BL X 30;Genérico;Não;Tarja Vermelha
+        LOSARTANA POTÁSSICA;LAB B;2;MARCALOS;50 MG COM REV CT BL X 30;Similar;Não;Tarja Vermelha
+        CLONAZEPAM;LAB C;4;RIVOTRIL;2 MG COM CT BL X 30;Novo;Não;Tarja Preta
+        "CITRATO DE ORFENADRINA;CAFEÍNA ANIDRA;DIPIRONA MONOIDRATADA";LAB A;3;MARCAFLEX;35 MG + 300 MG + 50 MG COM CT BL X 30;Similar;Não;Tarja Vermelha
+        """)
+        let index = MedicationSearchIndex(catalog: catalog, general: table)
+        func choice(_ query: String, brand: String?) throws -> MedicationChoice {
+            let hit = try #require(index.search(query).hits.first, "\(query)"), row = try #require(hit.rows.first { $0.brand == brand }, "\(query)")
+            return .init(ingredient: hit.group.name, brand: brand, dose: try #require(row.doses.first))
+        }
+        var list = try composition()
+        let choices = [try choice("marcalos", brand: "Marcalos"), try choice("losartana", brand: nil), try choice("marcaflex", brand: "Marcaflex"), try choice("rivotril", brand: "Rivotril")]
+        list.draft.medications = choices.map { _ in .init() }
+        for (position, choice) in choices.enumerated() {
+            try list.choose(choice, for: list.draft.medications[position].id)
+            list.draft.medications[position].posologia = "Posologia sintética \(position)."
+        }
+        // The text kept in the record reopens with the brand apart and the ingredient-only item without a laboratory.
+        let reopened = try UnifiedPrescription(patient: patient(), text: list.text)
+        #expect(reopened.draft.medications == list.draft.medications)
+        #expect(reopened.draft.medications.map(\.brand) == ["Marcalos", nil, nil, "Rivotril"])
+        #expect(reopened.draft.medications[1].catalog?.ggrem == "" && reopened.draft.medications[1].catalog?.laboratory == "")
+        let documents = try reopened.documents(catalog: catalog)
+        #expect(documents.map(\.tipo) == ["SIMPLE", "NRB"])
+        let body = UnifiedPrescription.medicationText(documents[0].medications)
+        #expect(body.contains("### Marcalos (losartana potássica) 50 mg · comprimido") && body.contains("### Losartana potássica 50 mg · comprimido") && body.contains("### Marcaflex 35 mg + 300 mg + 50 mg · comprimido"))
+        let data = try ClinicalDocumentPDF.make(title: "Receita simples", patientName: "Paciente Sintético", professional: "Médico Sintético", body: body)
+        let printed = (PDFDocument(data: data)?.string ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        #expect(printed.contains("Marcalos (losartana potássica) 50 mg") && printed.contains("Marcaflex 35 mg + 300 mg + 50 mg") && printed.contains("Posologia sintética 2.") && !printed.contains("LAB A"))
+        let special = try #require(try documents[1].input()["body"] as? [String: Any]), item = try #require(special["medicamento"] as? [String: Any])
+        #expect(item["nome"] as? String == "Rivotril (clonazepam)")
+    }
     @Test func snapshotPreservesFreeTextAndNeverUsesGenericPrintPath() throws {
         var list = try composition()
         let literal = "Tomar conforme plano revisto, às 8h.\nNão alterar este texto."

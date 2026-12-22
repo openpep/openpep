@@ -211,6 +211,8 @@ public struct MedicationSearchIndex: Sendable {
         for entry in catalog.entries {
             var draft = drafts[substanceKey(entry.name)] ?? Draft()
             draft.entries.append(entry); draft.words += MedicationName.tokens(entry.name)
+            // Without the table there are no brand rows for most controlled items: their search words lead to the ingredient.
+            if general == nil { draft.words += entry.keys.flatMap(MedicationName.tokens) }
             for name in entry.brands { let key = MedicationName.key(name); if draft.brands[key] == nil { draft.brands[key] = Brand(name: name) } }
             drafts[substanceKey(entry.name)] = draft
         }
@@ -340,6 +342,16 @@ public struct MedicationSearchIndex: Sendable {
         self.groups = groups.sorted { $0.id < $1.id }
         isComplete = general != nil
         self.vocabulary = vocabulary.sorted { $0.value < $1.value }.map { Array($0.key.utf8) }
+    }
+
+    /// Brands with the presentation chosen by the ingredient alone, when only brands sell it: for the doctor to tell the patient, never printed.
+    func brands(with medication: CockpitPrescription.Medication) -> [String] {
+        guard isComplete, medication.brand == nil, let group = groups.first(where: { $0.brandsOnly && $0.name == medication.nome }),
+              let dose = group.rows[0].doses.first(where: { dose in
+                  if let entry = medication.assistance { return dose.entry?.id == entry.id }
+                  return dose.entry == nil && dose.printedStrength == medication.concentracao && dose.printedForm == medication.forma
+              }) else { return [] }
+        return group.rows.dropFirst().filter { $0.doses.contains { $0.form == dose.form && $0.label == dose.label } }.compactMap(\.brand)
     }
 
     // MARK: Search
