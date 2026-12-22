@@ -8,6 +8,8 @@ public struct DocumentPatient: Codable, Equatable, Sendable {
     public var cpf = ""
     /// AAAA-MM-DD.
     public var birthDate = ""
+    /// F or M, only for the models that print it.
+    public var sex = ""
     public var phone = ""
     public var address = ""
     public var city = ""
@@ -17,6 +19,7 @@ public struct DocumentPatient: Codable, Equatable, Sendable {
         name: String = "",
         cpf: String = "",
         birthDate: String = "",
+        sex: String = "",
         phone: String = "",
         address: String = "",
         city: String = "",
@@ -25,6 +28,7 @@ public struct DocumentPatient: Codable, Equatable, Sendable {
         self.name = name
         self.cpf = cpf
         self.birthDate = birthDate
+        self.sex = sex
         self.phone = phone
         self.address = address
         self.city = city

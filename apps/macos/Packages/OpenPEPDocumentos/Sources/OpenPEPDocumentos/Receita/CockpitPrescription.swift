@@ -116,7 +116,7 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
     }
     public init(patient: DocumentPatient, doctor: DoctorProfile = DoctorProfileStore.load()) {
         paciente.nome = patient.name; paciente.nascimento = patient.birthDate; paciente.documento = patient.cpf
-        paciente.telefone = patient.phone; paciente.endereco = patient.address
+        paciente.sexo = patient.sex; paciente.telefone = patient.phone; paciente.endereco = patient.address
         paciente.cidade = patient.city; paciente.uf = patient.state
         prescriber.nome = doctor.fullName; prescriber.cpf = doctor.cpf
         let registration = doctor.registration.uppercased().replacingOccurrences(of: "CRM", with: "")
