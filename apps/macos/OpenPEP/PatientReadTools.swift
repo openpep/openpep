@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// Read-only tools over one patient's record, for a question whose sources do not fit one request.
 /// Everything is read once, before the model starts: the eligible sources, numbered [F#] as in a

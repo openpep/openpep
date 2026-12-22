@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
-import CryptoKit
 import OpenPEPDocumentos
 
 /// Homologation unless the professional explicitly activated production on this Mac.
@@ -53,9 +52,9 @@ struct SNCRRegistry: Codable {
         var pendingCertificate: Data?
         var pendingDocuments: [PreparedClinicalDocument]?
     }
-    static let types = ["NRA", "NRB", "NRB2", "RCE", "RET", "NRR", "NRT"]
-    static func hash(_ bytes: Data) -> String { SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
-    static func validNumber(_ value: String) -> Bool { value.range(of: #"^\d{4}\.\d-\d{2}\.\d{7}$"#, options: .regularExpression) != nil }
+    static let types = SNCRNumbering.types
+    static func hash(_ bytes: Data) -> String { SNCRNumbering.hash(bytes) }
+    static func validNumber(_ value: String) -> Bool { SNCRNumbering.validNumber(value) }
     private static func validHash(_ value: String?) -> Bool { value?.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil }
     func validate() throws {
         guard format == "openpep-sncr-registry-v1", vaultID.range(of: "^vlt_[a-f0-9-]{36}$", options: .regularExpression) != nil,

@@ -1,27 +1,46 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
-import OpenPEPDocumentos
 
-struct CockpitPrescription: Codable, Equatable {
-    struct Person: Codable, Equatable {
-        var nome = "", documento = "", endereco = "", cidade = "", uf = "", nascimento = "", sexo = "", cid = "", telefone = ""
+public struct CockpitPrescription: Codable, Equatable, Sendable {
+    public struct Person: Codable, Equatable, Sendable {
+        public var nome = "", documento = "", endereco = "", cidade = "", uf = "", nascimento = "", sexo = "", cid = "", telefone = ""
+
+        public init(
+            nome: String = "", documento: String = "", endereco: String = "", cidade: String = "", uf: String = "", nascimento: String = "", sexo: String = "", cid: String = "", telefone: String = ""
+        ) { self.nome = nome; self.documento = documento; self.endereco = endereco; self.cidade = cidade; self.uf = uf; self.nascimento = nascimento; self.sexo = sexo; self.cid = cid; self.telefone = telefone }
     }
-    struct Emitter: Codable, Equatable {
-        var endereco = "", cidade = "", uf = "", telefone = "", especialidade = "", cadastro = ""
+    public struct Emitter: Codable, Equatable, Sendable {
+        public var endereco = "", cidade = "", uf = "", telefone = "", especialidade = "", cadastro = ""
+
+        public init(endereco: String = "", cidade: String = "", uf: String = "", telefone: String = "", especialidade: String = "", cadastro: String = "") { self.endereco = endereco; self.cidade = cidade; self.uf = uf; self.telefone = telefone; self.especialidade = especialidade; self.cadastro = cadastro }
     }
-    struct Medication: Codable, Equatable, Identifiable {
-        var id = UUID()
-        var catalog: MedicationCatalogMetadata? = nil
-        var assistance: CockpitMedicationCatalog.Entry? = nil
-        var recipeOverride: String? = nil
-        var nome = "", concentracao = "", forma = "", quantidade = "", unidade = "", posologia = "", tempo = "", orientacoes = ""
-        mutating func apply(_ plan: CockpitMedicationCatalog.Plan) {
+    public struct Medication: Codable, Equatable, Identifiable, Sendable {
+        public var id = UUID()
+        public var catalog: MedicationCatalogMetadata? = nil
+        public var assistance: CockpitMedicationCatalog.Entry? = nil
+        public var recipeOverride: String? = nil
+        public var nome = "", concentracao = "", forma = "", quantidade = "", unidade = "", posologia = "", tempo = "", orientacoes = ""
+
+        public init(
+            id: UUID = UUID(),
+            catalog: MedicationCatalogMetadata? = nil,
+            assistance: CockpitMedicationCatalog.Entry? = nil,
+            recipeOverride: String? = nil,
+            nome: String = "", concentracao: String = "", forma: String = "", quantidade: String = "", unidade: String = "", posologia: String = "", tempo: String = "", orientacoes: String = ""
+        ) {
+            self.id = id
+            self.catalog = catalog
+            self.assistance = assistance
+            self.recipeOverride = recipeOverride
+            self.nome = nome; self.concentracao = concentracao; self.forma = forma; self.quantidade = quantidade; self.unidade = unidade; self.posologia = posologia; self.tempo = tempo; self.orientacoes = orientacoes
+        }
+        public mutating func apply(_ plan: CockpitMedicationCatalog.Plan) {
             posologia = plan.text
             if let quantity = plan.quantity { quantidade = String(quantity) }
             if let value = plan.tempo { tempo = value }
         }
-        mutating func appendInstruction(_ note: String, recipeType: String) throws {
+        public mutating func appendInstruction(_ note: String, recipeType: String) throws {
             let current = recipeType == "NRT" ? orientacoes : posologia
             guard !current.contains(note) else { return }
             let next = [current.trimmingCharacters(in: .whitespacesAndNewlines), note].filter { !$0.isEmpty }.joined(separator: " ")
@@ -29,33 +48,35 @@ struct CockpitPrescription: Codable, Equatable {
             if recipeType == "NRT" { orientacoes = next } else { posologia = next }
         }
     }
-    struct Prescriber: Codable, Equatable {
-        var nome = "", crm = "", uf = "", cpf = ""
-        var key: String { SNCRRegistry.hash(Data([cpf, crm, uf].joined(separator: "|").utf8)) }
-        var isComplete: Bool {
+    public struct Prescriber: Codable, Equatable, Sendable {
+        public var nome = "", crm = "", uf = "", cpf = ""
+        public var key: String { SNCRNumbering.hash(Data([cpf, crm, uf].joined(separator: "|").utf8)) }
+        public var isComplete: Bool {
             !nome.trimmingCharacters(in: .whitespaces).isEmpty && !crm.isEmpty && crm.allSatisfy(\.isNumber)
                 && CockpitPrescription.states.contains(uf) && cpf.filter(\.isNumber).count == 11
         }
+
+        public init(nome: String = "", crm: String = "", uf: String = "", cpf: String = "") { self.nome = nome; self.crm = crm; self.uf = uf; self.cpf = cpf }
     }
-    static let states = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".components(separatedBy: " ")
-    static let names = ["SIMPLE":"Receita simples", "NRA":"Notificação A", "NRB":"Notificação B", "NRB2":"Notificação B2", "RCE":"Controle especial",
+    public static let states = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".components(separatedBy: " ")
+    public static let names = ["SIMPLE":"Receita simples", "NRA":"Notificação A", "NRB":"Notificação B", "NRB2":"Notificação B2", "RCE":"Controle especial",
         "RET":"Sujeita a retenção", "NRR":"Retinoides sistêmicos", "NRT":"Talidomida"]
-    var id = UUID()
-    var tipo = "RCE"
-    var paciente = Person()
-    var emitente = Emitter()
-    var responsavel = Person()
-    var prescriber = Prescriber()
-    var medications = [Medication()]
-    var includesGuardian = false
-    var date = Date()
-    var multiItem: Bool { ["RCE", "RET"].contains(tipo) }
-    var needsBirth: Bool { ["RET", "NRR", "NRT"].contains(tipo) }
-    var hash: String {
+    public var id = UUID()
+    public var tipo = "RCE"
+    public var paciente = Person()
+    public var emitente = Emitter()
+    public var responsavel = Person()
+    public var prescriber = Prescriber()
+    public var medications = [Medication()]
+    public var includesGuardian = false
+    public var date = Date()
+    public var multiItem: Bool { ["RCE", "RET"].contains(tipo) }
+    public var needsBirth: Bool { ["RET", "NRR", "NRT"].contains(tipo) }
+    public var hash: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
-        return SNCRRegistry.hash((try? encoder.encode(self)) ?? Data())
+        return SNCRNumbering.hash((try? encoder.encode(self)) ?? Data())
     }
-    mutating func choose(_ entry: CockpitMedicationCatalog.Entry, for medicationID: UUID) throws {
+    public mutating func choose(_ entry: CockpitMedicationCatalog.Entry, for medicationID: UUID) throws {
         guard let index = medications.firstIndex(where: { $0.id == medicationID }) else { throw CockpitError.invalidRegistry }
         if medications[index].assistance?.id == entry.id, entry.matches(medications[index]) { return }
         guard medications.count == 1 || entry.recipeType == tipo else {
@@ -71,7 +92,7 @@ struct CockpitPrescription: Codable, Equatable {
         medications[index].quantidade = entry.quantity.map(String.init) ?? ""
         medications[index].assistance = entry; medications[index].catalog = nil
     }
-    func input(number: String? = nil) throws -> [String: Any] {
+    public func input(number: String? = nil) throws -> [String: Any] {
         let encoder = JSONEncoder()
         func object<T: Encodable>(_ value: T) throws -> Any { try JSONSerialization.jsonObject(with: encoder.encode(value)) }
         guard prescriber.isComplete, (1...(multiItem ? 3 : 1)).contains(medications.count) else {
@@ -93,21 +114,10 @@ struct CockpitPrescription: Codable, Equatable {
         return ["id": id.uuidString.lowercased(), "body": body, "prescriber": try object(prescriber),
                 "date": date.timeIntervalSince1970 * 1000, "number": number as Any? ?? NSNull()]
     }
-    init(patient: PatientSummary) {
-        paciente.nome = patient.record?.fullName ?? patient.displayName
-        paciente.nascimento = patient.record?.birthDate ?? ""
-        paciente.documento = patient.record?.identifiers.first(where: { $0.type == .cpf })?.value ?? ""
-        paciente.telefone = patient.record?.contacts.first(where: { $0.type == .phone })?.value ?? ""
-        if case let .mapping(address) = patient.record?.extensions["x_openpep_registration"] {
-            func value(_ key: String) -> String {
-                if case let .string(text) = address[key] { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                return ""
-            }
-            paciente.endereco = [value("street"), value("number"), value("complement"), value("district"), value("postal_code")]
-                .filter { !$0.isEmpty }.joined(separator: ", ")
-            paciente.cidade = value("city"); paciente.uf = value("state").uppercased()
-        }
-        let doctor = DoctorProfileStore.load()
+    public init(patient: DocumentPatient, doctor: DoctorProfile = DoctorProfileStore.load()) {
+        paciente.nome = patient.name; paciente.nascimento = patient.birthDate; paciente.documento = patient.cpf
+        paciente.telefone = patient.phone; paciente.endereco = patient.address
+        paciente.cidade = patient.city; paciente.uf = patient.state
         prescriber.nome = doctor.fullName; prescriber.cpf = doctor.cpf
         let registration = doctor.registration.uppercased().replacingOccurrences(of: "CRM", with: "")
             .split(whereSeparator: { $0 == "/" || $0.isWhitespace }).map(String.init)
