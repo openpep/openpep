@@ -22,13 +22,13 @@ import SwiftUI
     var body: some Scene {
         Window("OpenPEP Rx", id: "principal") {
             switch model {
-            case let .success(model): RxRootView(model: model).disclosureGroupStyle(WholeRowDisclosureStyle())
+            case let .success(model): RxRootView(model: model)
             case let .failure(error):
                 ContentUnavailableView("Não foi possível abrir os dados", systemImage: "externaldrive.badge.exclamationmark", description: Text(error.localizedDescription))
                     .frame(minWidth: 600, minHeight: 400)
             }
         }
         .defaultSize(width: 1180, height: 820)
-        Settings { if case let .success(model) = model { RxSettingsView(model: model).disclosureGroupStyle(WholeRowDisclosureStyle()) } }
+        Settings { if case let .success(model) = model { RxSettingsView(model: model) } }
     }
 }

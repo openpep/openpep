@@ -53,6 +53,7 @@ public struct RxRootView: View {
         .alert("OpenPEP Rx", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
         } message: { Text(model.message ?? "") }
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
     }
 }
 
@@ -126,6 +127,7 @@ public struct RxSettingsView: View {
             Text(confirms == .production ? "Os documentos passam a sair sem a marca de ensaio e os números do SNCR são reais. A responsabilidade pela emissão é do profissional."
                 : "Os documentos voltam a sair marcados como ensaio. Os números de produção continuam guardados.")
         }
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
     }
     /// macOS closes this window by its red button only; "Fechar" also protects what was not saved.
     private func closable(_ content: () -> some View) -> some View {
