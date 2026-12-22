@@ -219,6 +219,16 @@ import Testing
         #expect(changed.withLock { $0 } && model.prescriber.isComplete)
     }
 
+    @Test func everyPlaceOfTheSidebarCanBeSelected() async throws {
+        let host = NSHostingView(rootView: RxRootView(model: try model()))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; defer { window.orderOut(nil) }
+        for _ in 0..<8 { try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded() }
+        func find(_ view: NSView) -> NSOutlineView? { view as? NSOutlineView ?? view.subviews.lazy.compactMap(find).first }
+        let list = try #require(find(host))
+        #expect((0..<list.numberOfRows).map { row in list.item(atRow: row).map { list.delegate?.outlineView?(list, shouldSelectItem: $0) ?? true } ?? false } == [true, true, true, true])
+    }
+
     /// Lays out every screen; with OPENPEP_RX_SAMPLES set to a folder, also writes them as images to look at.
     @Test func everyScreenLaysOut() async throws {
         let model = try model(), identity = try syntheticIdentity(); try compose(model); try stock(model, "NRB", syntheticNumbers(12))
