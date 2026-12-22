@@ -32,19 +32,7 @@ struct DocumentDeliveryView: View {
     }
     /// Pass the archived PDFs themselves to the sharing service, without rendering a second copy.
     static func attachmentItems(files: [URL], message: String) throws -> [Any] {
-        guard !files.isEmpty else { throw CockpitError.message("Nenhum PDF foi selecionado.") }
-        for file in files {
-            guard file.isFileURL, file.pathExtension.lowercased() == "pdf",
-                  try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                throw CockpitError.message("O anexo selecionado não é um arquivo PDF local.")
-            }
-            let handle = try FileHandle(forReadingFrom: file)
-            defer { try? handle.close() }
-            guard try handle.read(upToCount: 5) == Data("%PDF-".utf8) else {
-                throw CockpitError.message("Não foi possível conferir o PDF antes de preparar o envio.")
-            }
-        }
-        return [message] + files.map { $0 as Any }
+        try DocumentHandoff.attachmentItems(files: files, message: message)
     }
     private var effectiveContactID: String { Self.validContactID(contactID, available: contacts.map(\.id)) }
     var body: some View {
@@ -96,28 +84,13 @@ struct DocumentDeliveryView: View {
     /// The returned mail service must be kept until the compose window opened.
     static func open(_ channel: PatientContactType, to destination: String?, files: [URL], message: String,
                      subject: String) throws -> NSSharingService? {
-        let items = try attachmentItems(files: files, message: message)
-        if channel == .email {
-            guard let service = NSSharingService(named: .composeEmail) else { throw CockpitError.message("Nenhum aplicativo de e-mail disponível.") }
-            service.recipients = destination.map { [$0] } ?? []
-            service.subject = subject
-            guard service.canPerform(withItems: items) else { throw CockpitError.message("Não foi possível preparar os anexos no e-mail.") }
-            service.perform(withItems: items)
-            return service
-        }
-        guard let target = whatsAppURL(to: destination, message: message), NSWorkspace.shared.open(target) else {
-            throw CockpitError.message("Não foi possível abrir o WhatsApp.")
-        }
-        NSWorkspace.shared.activateFileViewerSelecting(files)
+        if channel == .email { return try DocumentHandoff.email(to: destination, files: files, message: message, subject: subject) }
+        try DocumentHandoff.whatsApp(to: destination, files: files, message: message)
         return nil
     }
 
     /// WhatsApp Web on the phone's chat with the message; without a phone, wa.me lets the person choose the chat.
     static func whatsAppURL(to destination: String?, message: String) -> URL? {
-        var url = URLComponents(string: destination == nil ? "https://wa.me/" : "https://web.whatsapp.com/send")!
-        url.queryItems = (destination.map { [URLQueryItem(name: "phone", value: String($0.dropFirst()))] } ?? [])
-            + [URLQueryItem(name: "text", value: message)]
-        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        return url.url
+        DocumentHandoff.whatsAppURL(to: destination, message: message)
     }
 }

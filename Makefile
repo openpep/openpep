@@ -21,6 +21,14 @@ mac-bootstrap: check-mac-environment
 
 mac-check: check-mac-environment
 	swift test --package-path apps/macos/Packages/OpenPEPDocumentos
+	xcodebuild build -quiet \
+		-project apps/macos/OpenPEP.xcodeproj \
+		-scheme OpenPEPRxApp \
+		-destination 'platform=macOS' \
+		-disableAutomaticPackageResolution \
+		-onlyUsePackageVersionsFromResolvedFile \
+		-skipPackageUpdates \
+		CODE_SIGNING_ALLOWED=NO
 	xcodebuild test -quiet \
 		-project apps/macos/OpenPEP.xcodeproj \
 		-scheme OpenPEP \

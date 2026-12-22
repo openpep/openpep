@@ -1,0 +1,263 @@
+// SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AppKit
+import Foundation
+import OpenPEPDocumentos
+import PDFKit
+import Security
+import SwiftUI
+import Testing
+@testable import OpenPEPRx
+
+@MainActor @Suite(.serialized) struct RxFlowTests {
+    let folder: URL, defaults: UserDefaults, secrets = MemorySecrets()
+    init() throws {
+        _ = NSApplication.shared
+        folder = try temporaryFolder()
+        defaults = try #require(UserDefaults(suiteName: "openpep-rx-test-" + UUID().uuidString))
+        try DoctorProfileStore.save(syntheticDoctor(), defaults: defaults)
+    }
+    func model() throws -> RxModel { try RxModel(root: folder, secrets: secrets, defaults: defaults) }
+    static func patient() -> RxPatient {
+        RxPatient(document: DocumentPatient(name: "Paciente Sintético", cpf: "529.982.247-25", birthDate: "1980-05-10", sex: "F", phone: "(11) 98888-0000",
+            address: "Rua Fictícia, 20", city: "São Paulo", state: "SP"), email: "paciente@example.org")
+    }
+    /// One free-text item, one antibiotic and one controlled, as they come from the search.
+    func compose(_ model: RxModel, types: [String] = ["RET", "NRB"]) throws {
+        let patient = Self.patient()
+        try model.save(patient); try model.choose(patient)
+        var list = try #require(model.composition.prescription)
+        list.draft.medications = [.init()]
+        list.draft.medications[0].nome = "Soro fisiológico"; list.draft.medications[0].posologia = "Usar conforme orientado."
+        for type in types {
+            let entry = try #require(model.catalog.entries.first { $0.recipeType == type && $0.quantity != nil })
+            let item = CockpitPrescription.Medication(); list.draft.medications.append(item)
+            try list.choose(entry, for: item.id)
+            let i = list.draft.medications.count - 1
+            list.draft.medications[i].posologia = "Tomar 1 unidade ao dia por 7 dias."
+            if list.draft.medications[i].quantidade.isEmpty { list.draft.medications[i].quantidade = "1" }
+        }
+        model.composition.prescription = list
+    }
+    func stock(_ model: RxModel, _ type: String, _ numbers: [String]) throws {
+        let who = model.prescriber
+        try model.onVault { try $0.importBatch(NumberBatch(environment: .homologation, type: type, crm: who.crm, uf: who.uf, issuedAt: Date(), list: numbers), prescriber: who) }
+    }
+    func signed(_ item: RxIssuing, _ model: RxModel, format: SignatureProfile.Format = .cms, identity: LocalPDFSigner.Identity) async throws -> Data {
+        var profile = item.profile; profile.format = format
+        let page = try #require(PDFDocument(data: item.pdf)?.page(at: 0)).bounds(for: .mediaBox), width = 140 / page.width
+        let prepared = try await DocumentStamp.prepare(item.pdf, appearance: .init(page: 1, x: 0.3, y: 0.8, width: width, height: 140 * 0.26 / page.height, name: "Synthetic", icp: false, brand: "Certificado A1 · OpenPEP"),
+            dated: true, with: DocumentStamp.preparer(), profile: profile)
+        try model.willSign(item, with: DocumentCertificate(identity: identity, source: .keychain, icp: false))
+        let data = format == .pades ? try PAdESSigner.sign(prepared, with: identity) : try LocalPDFSigner.sign(prepared, with: identity, signingTime: true)
+        try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
+        return data
+    }
+
+    @Test func oneListBecomesSignedDocumentsWithTheirOwnNumbers() async throws {
+        let model = try model(), identity = try syntheticIdentity()
+        try compose(model)
+        model.composition.texts[.certificate] = "Atesto, para fins sintéticos, o comparecimento."
+        try stock(model, "RET", ["9911.6-35.000000001"]); try stock(model, "NRB", ["9911.6-35.000000002"])
+        try await model.review()
+        #expect(model.reviewing.map(\.numberedType) == [nil, "RET", "NRB", nil])
+        for draft in model.reviewing {
+            let item = try await model.prepare(draft)
+            #expect((item.number == nil) == (draft.numberedType == nil))
+            if let number = item.number { #expect(PDFDocument(data: item.pdf)?.string?.contains(number) == true) }
+            try await model.finish(item, signed: signed(item, model, identity: identity))
+        }
+        #expect(model.pending.isEmpty && model.vault?.numbers.map(\.state) == [.issued, .issued])
+        // Everything is read back from disk by another launch.
+        model.conclude()
+        let records = try RxStore(root: folder).records
+        #expect(records.count == 4 && records.filter { $0.number != nil }.count == 2)
+        for record in records { #expect(try model.store.pdf(record).starts(with: Data("%PDF-".utf8))) }
+        let files = try model.deliveryFiles(records)
+        #expect(Set(files.map(\.lastPathComponent)).count == files.count && files.count >= 4)
+    }
+
+    @Test(arguments: SignatureProfile.Format.allCases) func theSignedPDFCarriesTheHealthMarksAndAllowsNoChange(_ format: SignatureProfile.Format) async throws {
+        let model = try model(), identity = try syntheticIdentity()
+        try compose(model, types: [])
+        try await model.review()
+        let item = try await model.prepare(model.reviewing[0]), data = try await signed(item, model, format: format, identity: identity)
+        let raw = String(decoding: data, as: UTF8.self)
+        for mark in ["/2.16.76.1.12.1.1 ", "/2.16.76.1.4.2.2.1 ", "/2.16.76.1.4.2.2.2 ", "/DocMDP", "/P 1", "/Perms", "/M (D:"] { #expect(raw.contains(mark), "\(mark)") }
+        #expect(raw.contains(format == .pades ? "/ETSI.CAdES.detached" : "/adbe.pkcs7.detached"))
+        // An independent implementation reads the CMS and checks it against the signed ranges.
+        let range = try #require(raw.range(of: #"/ByteRange \[ [0-9 ]+\]"#, options: .regularExpression))
+        let n = raw[range].split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        let hex = data[(n[1] + 1)..<(n[2] - 1)]
+        var cms = Data(); var at = hex.startIndex
+        while at < hex.endIndex { cms.append(UInt8(String(decoding: hex[at..<(at + 2)], as: UTF8.self), radix: 16)!); at += 2 }
+        // The zeros after the CMS fill the reserved space; openssl reads one object and stops.
+        try cms.write(to: folder.appending(path: "cms.der")); try (data[..<n[1]] + data[n[2]...]).write(to: folder.appending(path: "content"))
+        #expect(try openssl(["cms", "-verify", "-binary", "-inform", "DER", "-in", "cms.der", "-content", "content", "-noverify", "-out", "out"], in: folder) == 0)
+        #expect(try openssl(["cms", "-cmsout", "-print", "-inform", "DER", "-in", "cms.der", "-out", "print.txt"], in: folder) == 0)
+        let print = try String(contentsOf: folder.appending(path: "print.txt"), encoding: .utf8)
+        #expect((print.contains("signingCertificateV2") || print.contains("1.2.840.113549.1.9.16.2.47")) == (format == .pades))
+        #expect(print.contains("2.16.76.1.7.1.11.1.3") == (format == .pades))
+        if ProcessInfo.processInfo.environment["OPENPEP_RX_SAMPLES"] != nil { try data.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["OPENPEP_RX_SAMPLES"]!).appending(path: "assinado-\(format.rawValue).pdf")) }
+    }
+
+    @Test func aFailureAfterSigningIsFinishedLaterWithTheSameNumber() async throws {
+        let identity = try syntheticIdentity(), draft: RxDraft
+        do {
+            let model = try model(); try compose(model, types: ["NRB"]); try stock(model, "NRB", syntheticNumbers(2))
+            try await model.review(); draft = model.reviewing[1]
+            let item = try await model.prepare(draft), data = try await signed(item, model, identity: identity)
+            // The app stopped after keeping the PDF and before marking the number.
+            _ = try model.store.archive(item.draft, pdf: data, term: nil, number: item.number, environment: item.environment)
+            #expect(model.pending.count == 1)
+        }
+        let again = try model()
+        #expect(again.pending.isEmpty && again.vault?.numbers.map(\.state) == [.issued, .available])
+        await #expect(throws: (any Error).self) { _ = try await again.prepare(draft) }
+    }
+
+    @Test func aReservedNumberIsResumedOrVoidedAndNeverMoved() async throws {
+        let model = try model(); try compose(model, types: ["NRB"]); try stock(model, "NRB", syntheticNumbers(2))
+        try await model.review()
+        let first = try await model.prepare(model.reviewing[1])
+        // The list changed after the number was set apart: the reserved document stays as it was, and the review says so.
+        model.leaveReview(); model.composition.prescription!.draft.medications[1].posologia = "Outra posologia."
+        try await model.review()
+        #expect(model.reviewing[1] == first.draft && model.kept == [first.draft.id])
+        model.clear(); model.resume(try #require(model.pending.first))
+        #expect(try await model.prepare(model.reviewing[0]).number == first.number)
+        try model.giveUp(try #require(model.pending.first))
+        #expect(model.pending.isEmpty && model.available("NRB") == 1)
+    }
+
+    @Test func aRefusedCertificateLeavesTheNumberOnlyReserved() async throws {
+        let model = try model(), identity = try syntheticIdentity(); try compose(model, types: ["NRB"]); try stock(model, "NRB", syntheticNumbers(1))
+        try await model.review(); let item = try await model.prepare(model.reviewing[1])
+        let other = LocalPDFSigner.Identity(reference: identity.reference, certificate: identity.certificate, name: "OUTRA PESSOA:11144477735")
+        #expect(throws: (any Error).self) { try model.willSign(item, with: DocumentCertificate(identity: other, source: .keychain, icp: true)) }
+        #expect(model.pending.first?.state == .reserved)
+    }
+
+    @Test func productionNeedsACompleteProfileAndAnICPBrasilCertificate() throws {
+        let identity = try syntheticIdentity(), doctor = syntheticDoctor()
+        let certificate = { (icp: Bool) in DocumentCertificate(identity: identity, source: .keychain, icp: icp) }
+        #expect(throws: Never.self) { try RxProduction.check(certificate(true), doctor: doctor, environment: .production) }
+        #expect(throws: (any Error).self) { try RxProduction.check(certificate(false), doctor: doctor, environment: .production) }
+        #expect(throws: (any Error).self) { try RxProduction.check(certificate(true), doctor: DoctorProfile(fullName: "Médica Sintética"), environment: .production) }
+        let model = try model()
+        #expect(model.environment == .homologation)
+        try DoctorProfileStore.save(DoctorProfile(fullName: "Médica Sintética"), defaults: defaults)
+        #expect(throws: (any Error).self) { try model.use(.production) }
+        #expect(model.environment == .homologation)
+        try DoctorProfileStore.save(doctor, defaults: defaults); try model.use(.production)
+        #expect(model.environment == .production && model.vault?.environment == .production)
+    }
+
+    @Test func onlyProductionDropsTheTrialMarks() async throws {
+        let model = try model(); try compose(model, types: ["NRB"]); try await model.review()
+        for draft in model.reviewing {
+            for environment in SNCREnvironment.allCases {
+                let pdf = try await model.composer.render(draft, number: nil, doctor: model.doctor, environment: environment).pdf
+                let text = try #require(PDFDocument(data: pdf)?.string)
+                #expect(text.contains("CRM"), "\(draft.title)")
+                #expect((text.range(of: "ensaio", options: .caseInsensitive) != nil) == (environment == .homologation), "\(draft.title) \(environment)")
+            }
+        }
+    }
+
+    @Test(arguments: SNCRNumbering.types) func aSyntheticAnswerOfTheSNCRFillsTheVault(_ type: String) async throws {
+        let model = try model(), range = ["RCE", "RET"].contains(type), intent = try syntheticIntent(type, range ? 1000 : 10)
+        try model.onVault { try $0.prepare(intent, prescriber: model.prescriber.key) }
+        // The three shapes seen so far: a range, a list of 14 digits and a text of 16.
+        let list = (1...10).map { "9911635" + String(format: "%07d", $0) }, text = (1...10).map { "9911.6-35." + String(format: "%09d", $0) }.joined(separator: ", ")
+        var answer: [String: Any] = ["numerosReceita": "[" + text + "]"]
+        if range { answer = ["inicio": "9911.6-35.000000001", "fim": "9911.6-35.000001000", "quantidade": 1000] }
+        if type == "NRA" { answer = ["numeroReceita": list] }
+        let body = try JSONSerialization.data(withJSONObject: answer), token = Data(#"{"token_type":"Bearer","access_token":"sintetico"}"#.utf8)
+        let client = SNCRClient(send: { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            return (request.url!.path.hasSuffix("token") ? token : body, response)
+        })
+        try await model.requestNumbers(intent, returned: URL(string: "https://rx.openpep.com.br/sncr/retorno?state=\(intent.state)&session_id=sintetico")!, client: client)
+        #expect(model.available(type) == (range ? 1000 : 10))
+        let file = try Data(contentsOf: folder.appending(path: "numeros/numeros-homologation.cofre"))
+        #expect(!String(decoding: file, as: UTF8.self).contains("9911.6-35"))
+    }
+
+    @Test func patientsAreSearchedAndNotDuplicated() throws {
+        let model = try model(); try model.save(Self.patient())
+        #expect(model.store.patients(matching: "sintetico").count == 1 && model.store.patients(matching: "529982").count == 1 && model.store.patients(matching: "outra").isEmpty)
+        var other = Self.patient(); other.id = UUID()
+        #expect(throws: (any Error).self) { try model.save(other) }
+        other.document.cpf = "111.111.111-11"
+        #expect(throws: (any Error).self) { try model.save(other) }
+    }
+
+    @Test func repeatingMakesNewDocuments() async throws {
+        let model = try model(), identity = try syntheticIdentity(); try compose(model, types: ["NRB"]); try stock(model, "NRB", syntheticNumbers(2))
+        try await model.review(); let item = try await model.prepare(model.reviewing[1])
+        try await model.finish(item, signed: signed(item, model, identity: identity)); model.clear()
+        try model.repeatDocument(try #require(model.store.records.first)); try await model.review()
+        #expect(model.reviewing.count == 1 && model.reviewing[0].id != item.draft.id && model.record(model.reviewing[0]) == nil)
+        #expect(try await model.prepare(model.reviewing[0]).number != item.number)
+    }
+
+    @Test func aChangedPDFIsNotDelivered() async throws {
+        let model = try model(), identity = try syntheticIdentity(); try compose(model, types: []); try await model.review()
+        let item = try await model.prepare(model.reviewing[0]); try await model.finish(item, signed: signed(item, model, identity: identity))
+        let record = try #require(model.store.records.first)
+        try (Data(contentsOf: model.store.pdfURL(record)) + Data(" ".utf8)).write(to: model.store.pdfURL(record))
+        #expect(throws: (any Error).self) { _ = try model.deliveryFiles([record]) }
+    }
+
+    /// Lays out every screen; with OPENPEP_RX_SAMPLES set to a folder, also writes them as images to look at.
+    @Test func everyScreenLaysOut() async throws {
+        let model = try model(), identity = try syntheticIdentity(); try compose(model); try stock(model, "NRB", syntheticNumbers(12))
+        let settings = RxSettingsView(model: model)
+        try await picture(RxRootView(model: model), "emissao"); try await picture(settings, "ajustes")
+        try await model.review()
+        let item = try await model.prepare(model.reviewing[2]); try await model.finish(item, signed: signed(item, model, identity: identity))
+        try await picture(RxRootView(model: model), "revisao")
+        try await picture(RxRootView(model: model, place: .numbers), "numeros")
+        try await picture(RxRootView(model: model, place: .documents), "documentos")
+        try await picture(RxRootView(model: model, place: .patients), "pacientes")
+        try await picture(RxDeliveryView(model: model, records: model.store.records) {}, "enviar")
+        try await picture(RxPatientEditor(model: model, patient: Self.patient()) { _ in }, "paciente")
+    }
+    private func picture(_ view: some View, _ name: String) async throws {
+        let host = NSHostingView(rootView: view.environment(\.locale, Locale(identifier: "pt_BR")).background(Color.white))
+        let size = host.fittingSize
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: max(size.width, 520), height: max(size.height, 300)), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua); window.contentView = host
+        if name != "enviar" && name != "paciente" { window.setContentSize(NSSize(width: 1180, height: 800)) }
+        for _ in 0..<12 { try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded() }
+        #expect(host.bounds.width > 100 && host.bounds.height > 100)
+        if let folder = ProcessInfo.processInfo.environment["OPENPEP_RX_SAMPLES"], let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: "tela-\(name).png"))
+        }
+        window.orderOut(nil)
+    }
+}
+
+func openssl(_ arguments: [String], in folder: URL) throws -> Int32 {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/openssl"); process.arguments = arguments; process.currentDirectoryURL = folder
+    process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
+    try process.run(); process.waitUntilExit()
+    return process.terminationStatus
+}
+/// A self-signed certificate held only in memory; it never enters the keychain.
+func syntheticIdentity() throws -> LocalPDFSigner.Identity {
+    let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
+    #expect(try openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "1", "-subj", "/CN=OpenPEP Synthetic Certificate"], in: root) == 0)
+    #expect(try openssl(["pkcs12", "-export", "-inkey", "key.pem", "-in", "cert.pem", "-out", "synthetic.p12", "-passout", "pass:synthetic-test-only"], in: root) == 0)
+    var items: CFArray?
+    #expect(SecPKCS12Import(try Data(contentsOf: root.appending(path: "synthetic.p12")) as CFData,
+        [kSecImportExportPassphrase: "synthetic-test-only", kSecImportToMemoryOnly: true] as CFDictionary, &items) == errSecSuccess)
+    let imported = try #require((items as? [[String: Any]])?.first)
+    let identity = try #require(imported[kSecImportItemIdentity as String]) as! SecIdentity
+    var certificate: SecCertificate?
+    #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
+    return .init(reference: identity, certificate: SecCertificateCopyData(try #require(certificate)) as Data, name: "Synthetic")
+}
