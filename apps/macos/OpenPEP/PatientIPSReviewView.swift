@@ -2,6 +2,7 @@
 
 import Combine
 import SwiftUI
+import OpenPEPDocumentos
 
 /// What the IPS shows and what still awaits the professional's decision. Shared by the IPS
 /// itself and by the count on the patient page, so the two never disagree.

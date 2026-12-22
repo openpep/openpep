@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// Read-only prompts for professional assessment; never clinical events or accepted IPS facts.
 enum PatientIPSPrevention {

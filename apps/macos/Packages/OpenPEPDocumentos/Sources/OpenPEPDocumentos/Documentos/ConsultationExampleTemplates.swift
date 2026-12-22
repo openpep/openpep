@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /// Illustrative document layouts, never patient-specific treatment recommendations.
-enum ConsultationExampleTemplates {
-    struct Example: Identifiable {
-        let name: String
-        let text: String
-        var id: String { name }
+public enum ConsultationExampleTemplates {
+    public struct Example: Identifiable, Sendable {
+        public let name: String
+        public let text: String
+        public var id: String { name }
+
+        public init(name: String, text: String) { self.name = name; self.text = text }
     }
 
-    static func examples(for section: ConsultationTextSection) -> [Example] {
+    public static func examples(for section: ConsultationTextSection) -> [Example] {
         switch section {
         case .prescription:
             return [

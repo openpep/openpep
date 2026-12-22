@@ -8,6 +8,7 @@ import Foundation
 import PDFKit
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("Consultation fields, document snapshots and patient history")
 struct ConsultationDocumentsTests {

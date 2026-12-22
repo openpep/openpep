@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// What a question about many patients sends: every active patient's name and birth date,
 /// and the consolidated entries that contain one of the search terms. Each patient is `[P#]`

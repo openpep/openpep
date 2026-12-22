@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("CONSULTATION-LIVE-001/002 progressive summary acceptance")
 struct ProgressiveSummaryInsertionServiceTests {

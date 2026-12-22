@@ -4,6 +4,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import OpenPEPDocumentos
 
 enum HomePatientAction: String, Identifiable {
     case startEncounter

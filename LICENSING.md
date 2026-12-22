@@ -30,7 +30,7 @@ O nome e o logotipo são tratados separadamente. O arquivo do bem-te-vi não pod
 
 ## Catálogo CID-10 de terceiros
 
-O recurso `apps/macos/OpenPEP/Resources/cid10-br-2008.tsv` é uma exceção ao mapa
+O recurso `apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CID10/cid10-br-2008.tsv` é uma exceção ao mapa
 padrão de `apps/`: usa `LicenseRef-CID10-DATASUS`, que documenta os titulares e
 a oferta oficial para uso em aplicações. O arquivo foi baixado diretamente do
 DATASUS e reproduzido pelo conversor versionado. Não é relançado sob AGPL.

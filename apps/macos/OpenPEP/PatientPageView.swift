@@ -4,6 +4,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import OpenPEPDocumentos
 
 /// The records an assistant answer about this patient cited; the page outlines them and scrolls
 /// to the first. Each answer is a new pointer, even when it cites the same records.

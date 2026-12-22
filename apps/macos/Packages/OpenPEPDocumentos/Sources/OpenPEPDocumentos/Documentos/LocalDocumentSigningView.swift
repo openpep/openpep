@@ -2,28 +2,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import PDFKit
 import SwiftUI
-import OpenPEPDocumentos
 
 /// One reviewed document, one explicit certificate operation. The caller archives exact bytes: a document the
 /// app prepared, or a loose PDF of the patient that is then imported. Without placement the signature is invisible, as prepared by the PDF renderer; a click on the preview places a
 /// visible stamp (with the ICP-Brasil mark when the chain was checked), prepared as in the OpenPEP Assinador.
 /// The certificate is the session's or the preferred one (SigningCertificateMemory), asked only when there is none
 /// or it stopped answering; it can be changed here, and a placed stamp is prepared again for it in the same spot.
-struct LocalDocumentSigningView: View {
-    let title: String
-    let pdf: Data
-    var subtitle = "Ensaio sintético · VIDaaS Connect ou certificado A1 do Keychain"
+public struct LocalDocumentSigningView: View {
+    public let title: String
+    public let pdf: Data
+    public var subtitle = "Ensaio sintético · VIDaaS Connect ou certificado A1 do Keychain"
     /// The button that tries again to keep the signed copy when the first attempt failed or was cancelled.
-    var retryTitle = "Tentar guardar PDF"
-    let onSigned: (Data) async throws -> Void
-    let onClose: () -> Void
+    public var retryTitle = "Tentar guardar PDF"
+    public let onSigned: (Data) async throws -> Void
+    public let onClose: () -> Void
     /// A sheet over the record, or the Assinador's workspace: the document fills the area, as in the OpenPEP Assinador.
-    enum Layout { case sheet, workspace }
-    var layout = Layout.sheet
+    public enum Layout: Sendable { case sheet, workspace }
+    public var layout = Layout.sheet
     /// Workspace only: opens another PDF in place of this one.
-    var onAnother: (() -> Void)?
+    public var onAnother: (() -> Void)?
 
-    init(title: String, pdf: Data, subtitle: String? = nil, retryTitle: String? = nil, layout: Layout = .sheet,
+    public init(title: String, pdf: Data, subtitle: String? = nil, retryTitle: String? = nil, layout: Layout = .sheet,
          onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void, onAnother: (() -> Void)? = nil) {
         self.title = title; self.pdf = pdf; self.onSigned = onSigned; self.onClose = onClose
         self.layout = layout; self.onAnother = onAnother
@@ -31,13 +30,6 @@ struct LocalDocumentSigningView: View {
         if let retryTitle { self.retryTitle = retryTitle }
     }
 
-    /// A document prepared by the app keeps its source text and authorship next to the signed bytes.
-    init(document: PreparedClinicalDocument, onSigned: @escaping (PreparedClinicalDocument) async throws -> Void, onClose: @escaping () -> Void) {
-        self.init(title: document.title, pdf: document.data, onSigned: { data in
-            try await onSigned(PreparedClinicalDocument(title: document.title, data: data, sourceText: document.sourceText,
-                professional: document.professional, doctorIdentity: document.doctorIdentity, createdAt: document.createdAt))
-        }, onClose: onClose)
-    }
     @State private var renderer = CockpitPDFRenderer()
     @State private var pdfView = PlacementView()
     @State private var stampPreparer: PDFPreparer?
@@ -77,13 +69,13 @@ struct LocalDocumentSigningView: View {
     @State private var dropping = false
     private enum PendingAction { case place, sign }
     /// The session's and preferred certificate; tests pass an empty one.
-    var memory = SigningCertificateMemory.shared
+    public var memory = SigningCertificateMemory.shared
     /// Workspace: a PDF dropped over the document opens in its place.
-    var onOpen: ((URL) -> Void)?
+    public var onOpen: ((URL) -> Void)?
     /// Workspace: "Enviar…" for the saved signed copy.
-    var onSend: (() -> Void)?
+    public var onSend: (() -> Void)?
 
-    var body: some View {
+    public var body: some View {
         Group {
             switch layout {
             case .sheet: sheet
@@ -150,7 +142,7 @@ struct LocalDocumentSigningView: View {
         Task { @MainActor in _ = await prepareStamp(at: resized) }
     }
     /// Scales a placement around its centre, kept inside the page.
-    static func resized(_ p: PlacementView.Placement, by factor: Double) -> PlacementView.Placement {
+    public static func resized(_ p: PlacementView.Placement, by factor: Double) -> PlacementView.Placement {
         let w = min(p.width * factor, 1), h = min(p.height * factor, 1)
         let x = min(max(0, p.x + (p.width - w) / 2), 1 - w), y = min(max(0, p.y + (p.height - h) / 2), 1 - h)
         return .init(page: p.page, x: x, y: y, width: w, height: h)
@@ -511,17 +503,17 @@ struct LocalDocumentSigningView: View {
 }
 
 /// The Assinador's confirmation: what will be signed, a discreet stamp size, and Assinar, Ajustar posição or Cancelar.
-struct SigningReviewSheet: View {
-    let title: String
-    let message: String
+public struct SigningReviewSheet: View {
+    public let title: String
+    public let message: String
     /// The stamp's width, when there is a stamp to resize.
-    let size: Binding<CGFloat>?
-    let canSign: Bool
-    let onSign: () -> Void
-    let onAdjust: () -> Void
-    let onCancel: () -> Void
+    public let size: Binding<CGFloat>?
+    public let canSign: Bool
+    public let onSign: () -> Void
+    public let onAdjust: () -> Void
+    public let onCancel: () -> Void
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Assinar \(title)?").font(.headline)
             Text(message).font(.callout).foregroundStyle(.secondary)
@@ -545,5 +537,23 @@ struct SigningReviewSheet: View {
             .padding(.top, 4)
         }
         .padding(20).frame(width: 380)
+    }
+
+    public init(
+        title: String,
+        message: String,
+        size: Binding<CGFloat>?,
+        canSign: Bool,
+        onSign: @escaping () -> Void,
+        onAdjust: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.title = title
+        self.message = message
+        self.size = size
+        self.canSign = canSign
+        self.onSign = onSign
+        self.onAdjust = onAdjust
+        self.onCancel = onCancel
     }
 }

@@ -68,7 +68,7 @@ SPDX-FileCopyrightText = "2007 Free Software Foundation, Inc. <https://fsf.org>"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
-path = "apps/macos/OpenPEP/Resources/cid10-br-2008.tsv"
+path = "apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CID10/cid10-br-2008.tsv"
 precedence = "override"
 SPDX-FileCopyrightText = "CBCD/FSP-USP, OMS e OPAS — tradução brasileira CID-10; disseminação DATASUS"
 SPDX-License-Identifier = "LicenseRef-CID10-DATASUS"
@@ -80,7 +80,7 @@ SPDX-FileCopyrightText = "Ministério da Saúde — Terminologias do Brasil, ter
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
-path = ["apps/macos/OpenPEP/Resources/terminologias-br/BRCID10.tsv", "apps/macos/OpenPEP/Resources/terminologias-br/BRCIAP2.tsv", "assets/terminologias-br/BRNomeExameLOINC.tsv", "assets/terminologias-br/BRCBHPMTUSS.tsv"]
+path = ["apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CID10/BRCID10.tsv", "apps/macos/OpenPEP/Resources/terminologias-br/BRCIAP2.tsv", "assets/terminologias-br/BRNomeExameLOINC.tsv", "assets/terminologias-br/BRCBHPMTUSS.tsv"]
 precedence = "override"
 SPDX-FileCopyrightText = "OMS e CBCD/FSP-USP (CID-10); WONCA (CIAP-2); Regenstrief Institute (LOINC); AMB e ANS (CBHPM/TUSS) — distribuição Ministério da Saúde"
 SPDX-License-Identifier = "LicenseRef-Terminologias-MS-Terceiros"

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// The kinds of fact that get a page in the vault-level wiki; the folder name is the same one the
 /// patient wiki uses for its pages, when it has one.

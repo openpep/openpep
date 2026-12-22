@@ -4,17 +4,20 @@
 import CryptoKit
 import Foundation
 
-struct DoctorDocumentFavorite: Identifiable, Sendable {
-    let url: URL
-    let title: String
-    let markdown: String
-    let sha256: String
-    var id: String { url.lastPathComponent }
+public struct DoctorDocumentFavorite: Identifiable, Sendable {
+    public let url: URL
+    public let title: String
+    public let markdown: String
+    public let sha256: String
+    public var id: String { url.lastPathComponent }
+
+    public init(url: URL, title: String, markdown: String, sha256: String) { self.url = url; self.title = title; self.markdown = markdown; self.sha256 = sha256 }
 }
 
 /// User-selected Markdown folder, separate from patient vaults. The current solo Mac library is not a multi-user authentication boundary.
-struct DoctorDocumentLibrary {
-    static func read(_ directory: URL) throws -> [DoctorDocumentFavorite] {
+public struct DoctorDocumentLibrary: Sendable {
+    public init() {}
+    public static func read(_ directory: URL) throws -> [DoctorDocumentFavorite] {
         let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true else { throw ConsultationFieldsError.ambiguous }
         let urls = try FileManager.default.contentsOfDirectory(at: directory,

@@ -3,6 +3,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import OpenPEPDocumentos
 
 /// A presentation-only section parsed from the persisted wiki Markdown.
 /// The stored page remains the source of truth; this type only controls its

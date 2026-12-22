@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// Asks the model for CID-10 codes the finished note supports. The model returns codes only;
 /// each one is checked against the offline catalog, which supplies the title. Suggestions are

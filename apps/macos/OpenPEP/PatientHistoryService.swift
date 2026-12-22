@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import FoundationModels
 import PDFKit
+import OpenPEPDocumentos
 
 struct PatientHistoryEntry: Identifiable, Sendable {
     let id: String

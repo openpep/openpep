@@ -6,6 +6,7 @@ import PDFKit
 import Testing
 
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @Suite("RELEASE-SOLO-001 synthetic integrated rehearsal")
 struct SyntheticReleaseSeederTests {

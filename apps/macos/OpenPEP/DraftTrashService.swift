@@ -3,6 +3,7 @@
 
 import Darwin
 import Foundation
+import OpenPEPDocumentos
 
 enum DraftTrashStep: Equatable, Sendable {
     case appointmentUnlinked

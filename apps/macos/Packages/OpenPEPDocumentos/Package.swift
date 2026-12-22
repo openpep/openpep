@@ -13,7 +13,7 @@ let package = Package(
         .target(
             name: "OpenPEPDocumentos",
             resources: [.copy("Resources/icp-brasil"), .copy("Resources/openpep-mark.png"),
-                        .copy("Resources/AssinaturaPDF"), .copy("Resources/CockpitPDF")],
+                        .copy("Resources/AssinaturaPDF"), .copy("Resources/CockpitPDF"), .copy("Resources/CID10")],
             swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
                             .enableUpcomingFeature("InferIsolatedConformances"),
                             .enableUpcomingFeature("MemberImportVisibility")]

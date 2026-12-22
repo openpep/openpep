@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct DiagnosisSuggestionServiceTests {
     @Test("keeps only catalog codes, with catalog titles, unique and at most three")

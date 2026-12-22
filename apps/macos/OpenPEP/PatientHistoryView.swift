@@ -3,6 +3,7 @@
 
 import SwiftUI
 import QuickLook
+import OpenPEPDocumentos
 
 struct PatientHistoryContext: Identifiable, Sendable {
     let patientID: String

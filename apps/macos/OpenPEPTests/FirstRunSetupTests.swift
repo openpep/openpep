@@ -5,6 +5,7 @@ import Foundation
 import Security
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 @MainActor struct FirstRunSetupTests {
     private func defaults() -> (String, UserDefaults) {

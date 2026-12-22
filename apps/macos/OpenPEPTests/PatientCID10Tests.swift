@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 /// CID-10 is attached only when certain, from the bundled catalog, and never changes which item a review refers to.
 struct PatientCID10Tests {

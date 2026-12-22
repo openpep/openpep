@@ -7,6 +7,7 @@ import SwiftUI
 import Testing
 
 @testable import OpenPEP
+@testable import OpenPEPDocumentos
 
 struct DocumentWorkspaceTests {
     private func documentBody() throws -> String {

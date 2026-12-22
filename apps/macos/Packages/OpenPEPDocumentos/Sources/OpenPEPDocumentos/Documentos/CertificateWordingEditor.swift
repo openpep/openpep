@@ -3,14 +3,14 @@
 
 import SwiftUI
 
-enum CertificateWording {
-    static func make(patientName: String, days: String, starting: Date, code: String, authorized: Bool) throws -> String {
+public enum CertificateWording {
+    public static func make(patientName: String, days: String, starting: Date, code: String, authorized: Bool) throws -> String {
         guard let count = Int(days), (1...3650).contains(count) else {
-            throw VaultValidationIssue(rule: "certificate.days", path: "days", message: "Informe de 1 a 3.650 dias para gerar a redação.")
+            throw CockpitError.message("Informe de 1 a 3.650 dias para gerar a redação.")
         }
         let cid = BundledDiagnosisCatalog.normalizedCode(code)
         guard cid.isEmpty || (authorized && BundledDiagnosisCatalog.codes.contains(cid)) else {
-            throw VaultValidationIssue(rule: "certificate.cid", path: "code", message: "Selecione um CID válido e confirme a autorização do paciente, ou deixe o CID em branco.")
+            throw CockpitError.message("Selecione um CID válido e confirme a autorização do paciente, ou deixe o CID em branco.")
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "pt_BR")
@@ -25,17 +25,17 @@ enum CertificateWording {
     }
 }
 
-struct CertificateWordingEditor: View {
-    let patientName: String
-    let diagnoses: [ConsultationFieldItem]
-    var consultationDate: Date = Date()
-    let onGenerate: (String) -> Void
+public struct CertificateWordingEditor: View {
+    public let patientName: String
+    public let diagnoses: [ConsultationFieldItem]
+    public var consultationDate: Date = Date()
+    public let onGenerate: (String) -> Void
     @State private var days = ""
     @State private var code = ""
     @State private var authorized = false
     @State private var error: String?
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Afastamento")
@@ -70,5 +70,17 @@ struct CertificateWordingEditor: View {
             }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
         }
+    }
+
+    public init(
+        patientName: String,
+        diagnoses: [ConsultationFieldItem],
+        consultationDate: Date = Date(),
+        onGenerate: @escaping (String) -> Void
+    ) {
+        self.patientName = patientName
+        self.diagnoses = diagnoses
+        self.consultationDate = consultationDate
+        self.onGenerate = onGenerate
     }
 }

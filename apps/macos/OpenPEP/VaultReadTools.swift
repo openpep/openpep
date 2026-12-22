@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// Read-only tools over the whole vault, for the assistant's questions about the records. Patients
 /// are the active ones the assistant already lists (name and birth date, as the question about all

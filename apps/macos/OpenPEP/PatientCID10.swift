@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import OpenPEPDocumentos
 
 /// CID-10 of a problem, from the Ministry of Health list bundled with the app. Never guessed: a code the
 /// source cites for the same problem, a label equal to a CID-10 title, or the professional's choice.

@@ -3,22 +3,25 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
-import OpenPEPDocumentos
 
-struct DoctorProfileSettingsView: View {
+public struct DoctorProfileSettingsView: View {
+    /// Finds an address by CEP on an outside service. Without it, the address is only typed.
+    public typealias PostalCodeSearch = @Sendable (String) async throws -> [String: String]
     private let defaults: UserDefaults
+    private let postalCodeSearch: PostalCodeSearch?
     @State private var profile: DoctorProfile
     @State private var savedProfile: DoctorProfile
     @State private var error: String?
 
-    init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, postalCodeSearch: PostalCodeSearch? = nil) {
+        self.postalCodeSearch = postalCodeSearch
         self.defaults = defaults
         let profile = DoctorProfileStore.load(defaults: defaults)
         _profile = State(initialValue: profile)
         _savedProfile = State(initialValue: profile)
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             GroupBox {
                 VStack(alignment: .leading, spacing: 16) {
@@ -57,7 +60,7 @@ struct DoctorProfileSettingsView: View {
                                     if profile.defaultOfficeID == office.id { profile.defaultOfficeID = profile.offices.first?.id }
                                 }.labelStyle(.iconOnly).buttonStyle(.borderless)
                             }
-                            DoctorOfficeFields(office: $office)
+                            DoctorOfficeFields(office: $office, postalCodeSearch: postalCodeSearch)
                             let isDefault = profile.defaultOfficeID == office.id || (profile.defaultOfficeID == nil && profile.offices.first?.id == office.id)
                             Button(isDefault ? "Consultório padrão" : "Usar como padrão",
                                 systemImage: isDefault ? "checkmark.circle.fill" : "circle") {
@@ -122,18 +125,18 @@ struct DoctorProfileSettingsView: View {
     }
 }
 
-struct DoctorProfileField: View {
-    let title: String
-    @Binding var text: String
-    var prompt = ""
-    var formatter: (String) -> String = { $0 }
-    var issue: String? = nil
+public struct DoctorProfileField: View {
+    public let title: String
+    @Binding public var text: String
+    public var prompt = ""
+    public var formatter: (String) -> String = { $0 }
+    public var issue: String? = nil
 
-    init(_ title: String, text: Binding<String>, prompt: String = "", formatter: @escaping (String) -> String = { $0 }, issue: String? = nil) {
+    public init(_ title: String, text: Binding<String>, prompt: String = "", formatter: @escaping (String) -> String = { $0 }, issue: String? = nil) {
         self.title = title; _text = text; self.prompt = prompt; self.formatter = formatter; self.issue = issue
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.callout.weight(.medium))
             TextField(prompt, text: Binding(get: { text }, set: { text = formatter($0) }))
@@ -145,6 +148,7 @@ struct DoctorProfileField: View {
 
 private struct DoctorOfficeFields: View {
     @Binding var office: DoctorOffice
+    let postalCodeSearch: DoctorProfileSettingsView.PostalCodeSearch?
     @State private var lookupMessage: String?
     @State private var requestedCEP = ""
     var body: some View {
@@ -171,12 +175,12 @@ private struct DoctorOfficeFields: View {
         }
         .task(id: requestedCEP) {
             let cep = requestedCEP
-            guard cep.count == 8 else { lookupMessage = nil; return }
+            guard let postalCodeSearch, cep.count == 8 else { lookupMessage = nil; return }
             let before = office
             do {
                 try await Task.sleep(for: .milliseconds(500))
                 lookupMessage = "Buscando endereço…"
-                let address = try await PostalCodeLookup.fetch(cep)
+                let address = try await postalCodeSearch(cep)
                 try Task.checkCancellation()
                 guard PatientInputText.asciiDigits(office.postalCode) == cep else { return }
                 if office.street == before.street { office.street = address["street"] ?? "" }
@@ -191,46 +195,46 @@ private struct DoctorOfficeFields: View {
     }
 }
 
-enum DoctorProfileInput {
-    static let states = Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(separator: " ").map(String.init))
-    static func cep(_ value: String) -> String {
+public enum DoctorProfileInput {
+    public static let states = Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(separator: " ").map(String.init))
+    public static func cep(_ value: String) -> String {
         let digits = String(PatientInputText.asciiDigits(value).prefix(8))
         return digits.count > 5 ? String(digits.prefix(5)) + "-" + digits.dropFirst(5) : digits
     }
-    static func phone(_ value: String) -> String {
+    public static func phone(_ value: String) -> String {
         if value.hasPrefix("+"), !value.hasPrefix("+55") { return value }
         let digits = value.hasPrefix("+55") ? String(PatientInputText.asciiDigits(value).dropFirst(2)) : value
         return PatientInputText.brazilianPhone(digits)
     }
-    static func crm(_ value: String) -> String {
+    public static func crm(_ value: String) -> String {
         let upper = value.uppercased()
         let parts = upper.replacingOccurrences(of: "CRM", with: "").split(whereSeparator: { $0 == "/" || $0.isWhitespace }).map(String.init)
         guard parts.count == 2, parts[0].allSatisfy(\.isNumber), states.contains(parts[1]) else { return upper }
         return "CRM \(parts[0]) / \(parts[1])"
     }
-    static func cpfIssue(_ value: String) -> String? {
+    public static func cpfIssue(_ value: String) -> String? {
         value.isEmpty || PatientCPF.isStructurallyValid(value) ? nil : "Confira os 11 dígitos do CPF."
     }
-    static func crmIssue(_ value: String) -> String? {
+    public static func crmIssue(_ value: String) -> String? {
         guard !value.isEmpty else { return nil }
         let parts = crm(value).replacingOccurrences(of: "CRM", with: "").split(whereSeparator: { $0 == "/" || $0.isWhitespace }).map(String.init)
         return parts.count == 2 && (1...8).contains(parts[0].count) && parts[0].allSatisfy({ $0.isASCII && $0.isNumber }) && states.contains(parts[1]) ? nil : "Use CRM 123456 / UF."
     }
-    static func phoneIssue(_ value: String) -> String? {
+    public static func phoneIssue(_ value: String) -> String? {
         guard !value.isEmpty else { return nil }
         let digits = PatientInputText.asciiDigits(value)
         let validCount = value.hasPrefix("+") ? (8...15).contains(digits.count) : (10...11).contains(digits.count)
-        return validCount && TelemedicineContactResolver.option(for: .init(type: .phone, value: value, authorizedForCare: false)) != nil ? nil : "Confira o telefone e o DDD."
+        return validCount && ContactDestination.phone(value) != nil ? nil : "Confira o telefone e o DDD."
     }
-    static func emailIssue(_ value: String) -> String? {
+    public static func emailIssue(_ value: String) -> String? {
         guard !value.isEmpty else { return nil }
         let valid = value.range(of: #"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"#, options: .regularExpression) != nil
         return valid && !value.contains("..") && !value.hasPrefix(".") && !value.contains(".@") ? nil : "Informe um e-mail válido."
     }
-    static func cepIssue(_ value: String) -> String? {
+    public static func cepIssue(_ value: String) -> String? {
         value.isEmpty || PatientInputText.asciiDigits(value).count == 8 ? nil : "O CEP deve ter 8 dígitos."
     }
-    static func issues(_ profile: DoctorProfile) -> [String] {
+    public static func issues(_ profile: DoctorProfile) -> [String] {
         [cpfIssue(profile.cpf), crmIssue(profile.registration), phoneIssue(profile.phone), emailIssue(profile.email)].compactMap { $0 }
         + profile.offices.flatMap { office in
             [cepIssue(office.postalCode), phoneIssue(office.phone), office.state.isEmpty || states.contains(office.state) ? nil : "UF inválida"].compactMap { $0 }
