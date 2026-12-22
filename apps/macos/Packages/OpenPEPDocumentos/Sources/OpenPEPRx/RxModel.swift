@@ -189,8 +189,7 @@ public struct RxIssuing: Identifiable, Sendable {
         var list = try next.prescription ?? UnifiedPrescription(patient: patient.document, text: "")
         switch record.draft.content {
         case let .prescription(old):
-            list.draft.medications.removeAll { $0.nome.isEmpty && $0.posologia.isEmpty }
-            list.draft.medications += old.medications.map { var copy = $0; copy.id = UUID(); return copy }
+            try list.renew(old.medications, catalog: catalog)
         case let .text(section, title, body):
             guard (next.texts[section] ?? "").isEmpty else { throw CockpitError.message("Já há um rascunho deste tipo. Conclua ou limpe a emissão atual antes de repetir.") }
             next.texts[section] = body
@@ -198,6 +197,26 @@ public struct RxIssuing: Identifiable, Sendable {
         }
         next.prescription = list
         composition = next; reviewing = []
+    }
+
+    /// Earlier prescriptions of the patient, by day, from the documents signed in this environment.
+    public func renewals(of patientID: UUID) -> [PrescriptionRenewal] {
+        PrescriptionRenewal.days(store.records(of: patientID).compactMap { record in
+            guard record.environment == environment, case let .prescription(draft) = record.draft.content else { return nil }
+            return (record.signedAt, draft.medications)
+        })
+    }
+    /// Adds the chosen items of an earlier prescription to the current list of the same patient; returns those it already had.
+    @discardableResult public func renew(_ renewal: PrescriptionRenewal, keeping chosen: Set<UUID>) throws -> [CockpitPrescription.Medication] {
+        guard let patient else { throw CockpitError.message("Escolha o paciente antes de renovar a receita.") }
+        guard renewals(of: patient.id).contains(renewal) else { throw CockpitError.message("Esta receita é de outro paciente.") }
+        let items = renewal.medications.filter { chosen.contains($0.id) }
+        guard !items.isEmpty else { throw CockpitError.message("Escolha ao menos um medicamento para renovar.") }
+        var next = composition
+        var list = try next.prescription ?? UnifiedPrescription(patient: patient.document, text: "")
+        let repeated = try list.renew(items, catalog: catalog)
+        next.prescription = list; composition = next; reviewing = []
+        return repeated
     }
 
     // MARK: Issuing
