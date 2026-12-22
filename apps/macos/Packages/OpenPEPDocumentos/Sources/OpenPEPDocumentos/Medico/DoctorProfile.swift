@@ -116,6 +116,11 @@ public struct DoctorProfile: Codable, Equatable, Sendable {
         self.appliesSignatureImage = appliesSignatureImage
         self.printsCPF = printsCPF
     }
+    /// Takes the identifier, not the office: a binding to it is no longer valid once it leaves the list.
+    public mutating func removeOffice(_ id: DoctorOffice.ID) {
+        offices.removeAll { $0.id == id }
+        if defaultOfficeID == id { defaultOfficeID = offices.first?.id }
+    }
 }
 
 public enum DoctorProfileStore {
