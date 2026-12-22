@@ -229,6 +229,59 @@ import Testing
         #expect((0..<list.numberOfRows).map { row in list.item(atRow: row).map { list.delegate?.outlineView?(list, shouldSelectItem: $0) ?? true } ?? false } == [true, true, true, true])
     }
 
+    @Test func crmTakesNumberAndUFApartAndKeepsOneText() {
+        for (text, number, state) in [("CRM 89405 / RS", "89405", "RS"), ("1234/ac", "1234", "AC"), ("CRM-SP 123.456", "123456", "SP"), ("CRM 89405", "89405", ""), ("", "", "")] {
+            let parts = DoctorProfileInput.crmParts(text)
+            #expect(parts == (number, state), "\(text)")
+            #expect(DoctorProfileInput.crmParts(DoctorProfileInput.crm(number: number, state: state)) == parts)
+            #expect((DoctorProfileInput.crmIssue(text) == nil) == (text.isEmpty || !state.isEmpty))
+        }
+        #expect(DoctorProfileInput.crm(number: "89405", state: "RS") == "CRM 89405 / RS")
+        #expect(DoctorProfileInput.crmIssue("CRM 89405 / XX") != nil)
+        #expect(CockpitPrescription(patient: DocumentPatient(), doctor: DoctorProfile(registration: "CRM-SP 1234")).prescriber.crm == "1234")
+    }
+
+    @Test func theCEPNeverErasesWhatWasTypedBeforeIt() throws {
+        let found = ["street": "Rua Sintética", "district": "Bairro Exemplo", "city": "Cidade Sintética", "state": "SP"]
+        // A registration from before the parts existed: the whole address is one line.
+        let old = try JSONDecoder().decode(RxPatient.self, from: Data(#"{"id":"0198F5C2-0000-4000-8000-000000000001","email":"","document":{"name":"Paciente Sintético","cpf":"","birthDate":"","sex":"","phone":"","address":"Rua Fictícia, 20 ap 9","city":"","state":""}}"#.utf8))
+        var patient = old
+        patient.postal.fill(found, since: patient.postal, keepsTyped: true)
+        #expect(patient.document.address == "Rua Fictícia, 20 ap 9, Bairro Exemplo" && patient.document.city == "Cidade Sintética" && patient.document.state == "SP")
+        // Another CEP replaces the address of the first, but not what changed while it was answering.
+        let before = PostalAddress(postalCode: "00000-000", street: "Rua anterior", number: "7", city: "Outra"); var now = before; now.city = "Digitada"
+        now.fill(found, since: before, keepsTyped: false)
+        #expect(now.street == "Rua Sintética" && now.number == "7" && now.city == "Digitada")
+    }
+
+    @Test func aLookalikeNameIsReleasedOnlyByTheDoctorAndOnlyForThatName() async throws {
+        let model = try model(); try compose(model, types: [])
+        model.composition.prescription!.draft.medications[0].nome = "Soro fisiológico nasal"
+        await #expect(throws: (any Error).self) { try await model.review() }
+        #expect(!UnifiedPrescription.lookalikes(of: model.composition.prescription!.draft.medications[0], catalog: model.catalog).isEmpty)
+        model.composition.prescription!.draft.medications[0].recipeOverride = "SIMPLE"
+        try await model.review()
+        #expect(model.reviewing.map(\.numberedType) == [nil])
+    }
+
+    /// Tab walks every field in reading order with the keyboard navigation of macOS left as it comes.
+    @Test func tabWalksThePatientForm() async throws {
+        var patient = Self.patient()
+        patient.postal = PostalAddress(postalCode: "01001-000", street: "Rua Fictícia", number: "20", complement: "ap 9", neighborhood: "Bairro Exemplo", city: "São Paulo", state: "SP")
+        let host = NSHostingView(rootView: RxPatientEditor(model: try model(), patient: patient) { _ in })
+        let window = KeyWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil); defer { window.orderOut(nil) }
+        for _ in 0..<8 { try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded() }
+        var seen: [String] = []
+        for _ in 0..<13 {
+            seen.append(((window.firstResponder as? NSTextView)?.delegate as? NSTextField)?.stringValue ?? "?")
+            let tab = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+            window.sendEvent(tab); try await Task.sleep(for: .milliseconds(80))
+        }
+        #expect(seen == ["Paciente Sintético", "529.982.247-25", "10/05/1980", "F", "(11) 98888-0000", "paciente@example.org",
+                         "01001-000", "Rua Fictícia", "20", "ap 9", "Bairro Exemplo", "São Paulo", "SP"])
+    }
+
     @Test func removingTheDefaultOfficeChoosesAnother() {
         var profile = DoctorProfile(); let first = DoctorOffice(name: "A"), second = DoctorOffice(name: "B")
         profile.offices = [first, second]; profile.defaultOfficeID = first.id
@@ -273,6 +326,8 @@ import Testing
         window.orderOut(nil)
     }
 }
+
+private final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true }; override var canBecomeKey: Bool { true } }
 
 func openssl(_ arguments: [String], in folder: URL) throws -> Int32 {
     let process = Process()

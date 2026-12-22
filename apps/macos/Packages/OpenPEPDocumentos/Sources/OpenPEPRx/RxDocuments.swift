@@ -9,8 +9,14 @@ public struct RxPatient: Codable, Equatable, Identifiable, Sendable {
     public var id = UUID()
     public var document = DocumentPatient()
     public var email = ""
+    /// The parts of the address. Registrations made before them have only the printed line.
+    public var home: PostalAddress?
     public init(id: UUID = UUID(), document: DocumentPatient = DocumentPatient(), email: String = "") {
         self.id = id; self.document = document; self.email = email
+    }
+    public var postal: PostalAddress {
+        get { home ?? PostalAddress(street: document.address, city: document.city, state: document.state) }
+        set { home = newValue; document.address = newValue.line; document.city = newValue.city; document.state = newValue.state }
     }
 }
 
@@ -92,6 +98,8 @@ public struct RxRecord: Codable, Equatable, Identifiable, Sendable {
     public var signedAt: Date
     public var pdfSHA256: String
     public var termSHA256: String?
+    /// Unknown in documents signed before it was kept.
+    public var format: String?
 }
 
 /// Splits what was written into separate documents and typesets each one.

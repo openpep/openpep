@@ -43,7 +43,7 @@ struct RxRecordList: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(record.draft.title + (showsPatient ? " · " + record.draft.patient.name : ""))
                         Text([record.signedAt.formatted(date: .numeric, time: .shortened), record.number.map { "nº " + $0 } ?? "",
-                              record.environment == .production ? "" : "ensaio", record.draft.summary].filter { !$0.isEmpty }.joined(separator: " · "))
+                              record.environment == .production ? "" : "ensaio", record.format.map { $0 == SignatureProfile.Format.pades.rawValue ? "PAdES" : "CMS" } ?? "", record.draft.summary].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()

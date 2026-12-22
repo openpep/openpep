@@ -59,32 +59,29 @@ struct RxPatientEditor: View {
     @State var patient: RxPatient
     let onClose: (RxPatient?) -> Void
     @State private var birth: String
+    @AppStorage private var findsAddress: Bool
+    @FocusState private var nameFocused: Bool
     @State private var error: String?
     init(model: RxModel, patient: RxPatient, onClose: @escaping (RxPatient?) -> Void) {
         self.model = model; _patient = State(initialValue: patient); self.onClose = onClose
+        _findsAddress = AppStorage(wrappedValue: false, RxModel.postalCodeKey, store: model.defaults)
         _birth = State(initialValue: PatientDateText.displayValue(fromStorage: patient.document.birthDate))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(model.store.patient(patient.id) == nil ? "Novo paciente" : "Editar paciente").font(.title2)
-            Form {
-                TextField("Nome completo", text: $patient.document.name)
-                TextField("CPF", text: formatted($patient.document.cpf, PatientInputText.cpf))
-                TextField("Nascimento", text: formatted($birth, PatientInputText.date), prompt: Text("dd/mm/aaaa"))
-                Picker("Sexo", selection: $patient.document.sex) {
-                    Text("Não informado").tag("")
-                    Text("Feminino").tag("F")
-                    Text("Masculino").tag("M")
-                }
-                TextField("Telefone", text: formatted($patient.document.phone, PatientInputText.brazilianPhone))
-                TextField("E-mail", text: $patient.email)
-                TextField("Endereço", text: $patient.document.address, prompt: Text("rua, número, complemento e bairro"))
-                TextField("Cidade", text: $patient.document.city)
-                Picker("UF", selection: $patient.document.state) {
-                    Text("").tag("")
-                    ForEach(CockpitPrescription.states, id: \.self) { Text($0).tag($0) }
-                }
+            DoctorProfileField("Nome completo", text: $patient.document.name).focused($nameFocused)
+            HStack(alignment: .top, spacing: 16) {
+                DoctorProfileField("CPF", text: $patient.document.cpf, prompt: "000.000.000-00", formatter: PatientInputText.cpf, issue: DoctorProfileInput.cpfIssue(patient.document.cpf))
+                DoctorProfileField("Nascimento", text: $birth, prompt: "dd/mm/aaaa", formatter: PatientInputText.date)
+                // Text, like UF: with the keyboard navigation of macOS as it comes, Tab skips menus.
+                DoctorProfileField("Sexo", text: $patient.document.sex, prompt: "F ou M", formatter: { String($0.uppercased().filter { "FM".contains($0) }.suffix(1)) }).frame(maxWidth: 80)
             }
+            HStack(alignment: .top, spacing: 16) {
+                DoctorProfileField("Telefone", text: $patient.document.phone, prompt: "(00) 00000-0000", formatter: PatientInputText.brazilianPhone)
+                DoctorProfileField("E-mail", text: $patient.email, prompt: "nome@exemplo.com")
+            }
+            PostalAddressFields(address: $patient.postal, search: PostalCodeLookup.fetch, allowed: $findsAddress)
             Text("Só o nome é obrigatório aqui. Alguns receituários pedem mais; o app avisa na revisão.").font(.callout).foregroundStyle(.secondary)
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
@@ -92,10 +89,7 @@ struct RxPatientEditor: View {
                 Button("Cancelar") { onClose(nil) }.keyboardShortcut(.cancelAction)
                 Button("Salvar") { save() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 520)
-    }
-    private func formatted(_ text: Binding<String>, _ format: @escaping (String) -> String) -> Binding<String> {
-        Binding(get: { text.wrappedValue }, set: { text.wrappedValue = format($0) })
+        }.padding(24).frame(width: 640).onAppear { nameFocused = true }
     }
     private func save() {
         do {
@@ -104,6 +98,7 @@ struct RxPatientEditor: View {
                 guard let stored = PatientDateText.storageValue(fromDisplay: birth) else { throw CockpitError.message("Confira a data de nascimento.") }
                 patient.document.birthDate = stored
             }
+            if let issue = DoctorProfileInput.stateIssue(patient.postal.state) ?? DoctorProfileInput.cepIssue(patient.postal.postalCode) { throw CockpitError.message(issue + ".") }
             try model.save(patient); onClose(patient)
         } catch { self.error = error.localizedDescription }
     }

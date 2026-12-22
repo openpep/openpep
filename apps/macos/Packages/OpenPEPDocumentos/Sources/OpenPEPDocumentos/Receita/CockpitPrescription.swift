@@ -119,14 +119,13 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
         paciente.sexo = patient.sex; paciente.telefone = patient.phone; paciente.endereco = patient.address
         paciente.cidade = patient.city; paciente.uf = patient.state
         prescriber.nome = doctor.fullName; prescriber.cpf = doctor.cpf
-        let registration = doctor.registration.uppercased().replacingOccurrences(of: "CRM", with: "")
-            .split(whereSeparator: { $0 == "/" || $0.isWhitespace }).map(String.init)
-        if registration.count == 2, registration[0].allSatisfy(\.isNumber), Self.states.contains(registration[1]) {
-            prescriber.crm = registration[0]; prescriber.uf = registration[1]
+        let registration = DoctorProfileInput.crmParts(doctor.registration)
+        if !registration.number.isEmpty, Self.states.contains(registration.state) {
+            prescriber.crm = registration.number; prescriber.uf = registration.state
         }
         emitente.especialidade = doctor.specialty
         if let office = doctor.offices.first(where: { $0.id == doctor.defaultOfficeID }) ?? doctor.offices.first {
-            emitente.endereco = [office.street, office.number, office.complement, office.neighborhood].filter { !$0.isEmpty }.joined(separator: ", ")
+            emitente.endereco = office.postal.line
             emitente.cidade = office.city; emitente.uf = office.state; emitente.telefone = office.phone
         }
     }
