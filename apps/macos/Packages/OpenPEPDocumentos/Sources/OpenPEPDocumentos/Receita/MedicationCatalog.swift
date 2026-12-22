@@ -51,6 +51,7 @@ public struct MedicationCatalog: Sendable {
         let publication = rows.prefix(headerIndex).compactMap(\.first).first { $0.contains("Publicada em") } ?? "CMED · Anvisa"
         let registration = header.firstIndex(of: "REGISTRO"), classification = header.firstIndex(of: "CLASSE TERAPÊUTICA")
         let hospital = header.firstIndex(of: "RESTRIÇÃO HOSPITALAR")
+        let stripe = header.firstIndex(of: "TARJA"), kind = header.firstIndex { $0.hasPrefix("TIPO DE PRODUTO") }
         let atc = header.firstIndex(of: "CÓDIGO ATC") ?? header.firstIndex(of: "ATC")
         var entries: [Entry] = []; var seen = Set<String>()
         for row in rows.dropFirst(headerIndex + 1) {
@@ -63,7 +64,8 @@ public struct MedicationCatalog: Sendable {
                 metadata: MedicationCatalogMetadata(ggrem: row[code], registration: registration.map { row[$0] },
                     substance: row[substance], product: row[name], presentation: row[presentation], laboratory: row[laboratory],
                     therapeuticClassCMED: classification.map { row[$0] }, atc: atc.flatMap { row[$0].isEmpty ? nil : row[$0] },
-                    publication: publication, hospitalOnly: hospital.map { ["SIM", "S"].contains(row[$0].uppercased()) })))
+                    publication: publication, hospitalOnly: hospital.map { ["SIM", "S"].contains(row[$0].uppercased()) },
+                    stripe: stripe.map { row[$0].trimmingCharacters(in: .whitespaces) }, productType: kind.map { row[$0].trimmingCharacters(in: .whitespaces) })))
         }
         guard !entries.isEmpty else { throw CatalogError.invalid }
         self.entries = entries
@@ -149,6 +151,13 @@ public struct MedicationCatalogMetadata: Codable, Equatable, Sendable {
     public let publication: String
     public var hospitalOnly: Bool? = nil
     public var sourceURL: String? = MedicationCatalog.source.absoluteString
+    /// "TARJA" and "TIPO DE PRODUTO" as published; absent in documents written before they were read.
+    public var stripe: String? = nil
+    public var productType: String? = nil
+    /// The stripe can only add a check: a plain or missing one never releases a controlled substance.
+    public var hasRestrictedStripe: Bool {
+        let text = (stripe ?? "").lowercased(); return text.contains("preta") || text.contains("restri")
+    }
     public static let prefix = "<!-- openpep:cmed:"
     public var markdown: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
@@ -166,7 +175,9 @@ public struct MedicationCatalogMetadata: Codable, Equatable, Sendable {
         atc: String?,
         publication: String,
         hospitalOnly: Bool? = nil,
-        sourceURL: String? = MedicationCatalog.source.absoluteString
+        sourceURL: String? = MedicationCatalog.source.absoluteString,
+        stripe: String? = nil,
+        productType: String? = nil
     ) {
         self.ggrem = ggrem
         self.registration = registration
@@ -179,6 +190,8 @@ public struct MedicationCatalogMetadata: Codable, Equatable, Sendable {
         self.publication = publication
         self.hospitalOnly = hospitalOnly
         self.sourceURL = sourceURL
+        self.stripe = stripe
+        self.productType = productType
     }
     public static func read(_ line: String) -> Self? {
         guard line.hasPrefix(prefix), line.hasSuffix(" -->"), line.count < 16_000,

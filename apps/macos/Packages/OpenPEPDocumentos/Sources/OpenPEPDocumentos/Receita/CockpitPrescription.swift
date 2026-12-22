@@ -20,6 +20,8 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
         public var catalog: MedicationCatalogMetadata? = nil
         public var assistance: CockpitMedicationCatalog.Entry? = nil
         public var recipeOverride: String? = nil
+        /// Brand chosen in the search; `nome` keeps the active ingredient.
+        public var brand: String? = nil
         public var nome = "", concentracao = "", forma = "", quantidade = "", unidade = "", posologia = "", tempo = "", orientacoes = ""
 
         public init(
@@ -27,13 +29,21 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
             catalog: MedicationCatalogMetadata? = nil,
             assistance: CockpitMedicationCatalog.Entry? = nil,
             recipeOverride: String? = nil,
+            brand: String? = nil,
             nome: String = "", concentracao: String = "", forma: String = "", quantidade: String = "", unidade: String = "", posologia: String = "", tempo: String = "", orientacoes: String = ""
         ) {
             self.id = id
             self.catalog = catalog
             self.assistance = assistance
             self.recipeOverride = recipeOverride
+            self.brand = brand
             self.nome = nome; self.concentracao = concentracao; self.forma = forma; self.quantidade = quantidade; self.unidade = unidade; self.posologia = posologia; self.tempo = tempo; self.orientacoes = orientacoes
+        }
+        /// "Rivotril (clonazepam)", or the ingredient alone. The brand stands by itself when the composition would not fit the form.
+        public var printedName: String {
+            guard let brand, !brand.isEmpty else { return nome }
+            let full = brand + " (" + nome.prefix(1).lowercased() + nome.dropFirst() + ")"
+            return full.count <= 120 ? full : brand
         }
         public mutating func apply(_ plan: CockpitMedicationCatalog.Plan) {
             posologia = plan.text
@@ -109,7 +119,8 @@ public struct CockpitPrescription: Codable, Equatable, Sendable {
             }
         }
         var body: [String: Any] = ["tipo": tipo, "paciente": try object(paciente), "emitente": try object(emitente)]
-        if multiItem { body["medicamentos"] = try object(medications) } else { body["medicamento"] = try object(medications[0]) }
+        let printed = medications.map { item in var copy = item; copy.nome = item.printedName; return copy }
+        if multiItem { body["medicamentos"] = try object(printed) } else { body["medicamento"] = try object(printed[0]) }
         if includesGuardian { body["responsavel"] = try object(responsavel) }
         return ["id": id.uuidString.lowercased(), "body": body, "prescriber": try object(prescriber),
                 "date": date.timeIntervalSince1970 * 1000, "number": number as Any? ?? NSNull()]

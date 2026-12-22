@@ -257,8 +257,13 @@ import Testing
     @Test func aLookalikeNameIsReleasedOnlyByTheDoctorAndOnlyForThatName() async throws {
         let model = try model(); try compose(model, types: [])
         model.composition.prescription!.draft.medications[0].nome = "Soro fisiológico nasal"
+        #expect(UnifiedPrescription.pendingReason(for: model.composition.prescription!.draft.medications[0], catalog: model.catalog) == nil)
+        try await model.review()
+        #expect(model.reviewing.map(\.numberedType) == [nil])
+        // A brand shared with a controlled combination: only the doctor knows which one it is.
+        model.composition.prescription!.draft.medications[0].typedName = "Decadron"
         await #expect(throws: (any Error).self) { try await model.review() }
-        #expect(!UnifiedPrescription.lookalikes(of: model.composition.prescription!.draft.medications[0], catalog: model.catalog).isEmpty)
+        #expect(UnifiedPrescription.pendingReason(for: model.composition.prescription!.draft.medications[0], catalog: model.catalog) != nil)
         model.composition.prescription!.draft.medications[0].recipeOverride = "SIMPLE"
         try await model.review()
         #expect(model.reviewing.map(\.numberedType) == [nil])
