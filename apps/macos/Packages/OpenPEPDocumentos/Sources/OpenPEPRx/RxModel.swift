@@ -74,7 +74,10 @@ public struct RxIssuing: Identifiable, Sendable {
         openVault()
     }
 
-    public var doctor: DoctorProfile { DoctorProfileStore.load(defaults: defaults) }
+    /// Grows when the profile is saved, so the screens read it again.
+    private var doctorVersion = 0
+    public var doctor: DoctorProfile { _ = doctorVersion; return DoctorProfileStore.load(defaults: defaults) }
+    public func doctorSaved() { doctorVersion += 1 }
     public var prescriber: CockpitPrescription.Prescriber { CockpitPrescription(patient: DocumentPatient(), doctor: doctor).prescriber }
     public var patient: RxPatient? { store.patient(composition.patientID) }
     var numbersFolder: URL { store.root.appending(path: "numeros") }

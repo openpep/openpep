@@ -6,6 +6,7 @@ import OpenPEPDocumentos
 import PDFKit
 import Security
 import SwiftUI
+import Synchronization
 import Testing
 @testable import OpenPEPRx
 
@@ -208,6 +209,14 @@ import Testing
         let record = try #require(model.store.records.first)
         try (Data(contentsOf: model.store.pdfURL(record)) + Data(" ".utf8)).write(to: model.store.pdfURL(record))
         #expect(throws: (any Error).self) { _ = try model.deliveryFiles([record]) }
+    }
+
+    @Test func savingTheProfileUpdatesTheOpenScreens() throws {
+        try DoctorProfileStore.save(DoctorProfile(), defaults: defaults)
+        let model = try model(), changed = Mutex(false)
+        #expect(!withObservationTracking { model.prescriber.isComplete } onChange: { changed.withLock { $0 = true } })
+        try DoctorProfileStore.save(syntheticDoctor(), defaults: defaults); model.doctorSaved()
+        #expect(changed.withLock { $0 } && model.prescriber.isComplete)
     }
 
     /// Lays out every screen; with OPENPEP_RX_SAMPLES set to a folder, also writes them as images to look at.
