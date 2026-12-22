@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Draws the OpenPEP Assinador icon from the OpenPEP mark: the bird on a light macOS plate with a small
-// "signed" seal, written as an .iconset for iconutil. Usage: mac-icon <mark.png> <out.iconset>
+// "signed" seal, written as an .iconset for iconutil; with rx, the seal of the OpenPEP Rx.
+// Usage: mac-icon <mark.png> <out.iconset> [rx]
 import AppKit
 
 let arguments = CommandLine.arguments
-guard arguments.count == 3, let mark = NSImage(contentsOfFile: arguments[1]) else {
+guard (3...4).contains(arguments.count), let mark = NSImage(contentsOfFile: arguments[1]) else {
     FileHandle.standardError.write(Data("uso: mac-icon <marca.png> <saida.iconset>\n".utf8)); exit(1)
 }
 let out = URL(fileURLWithPath: arguments[2])
@@ -55,6 +56,13 @@ func draw(pixels: Int) -> Data {
     color(0xffffff).setStroke()
     seal.lineWidth = 14
     seal.stroke()
+    if arguments.count == 4 {
+        let font = NSFont(descriptor: NSFont.systemFont(ofSize: 124, weight: .bold).fontDescriptor.withDesign(.rounded)!, size: 124)!
+        let letters = NSAttributedString(string: "Rx", attributes: [.font: font, .foregroundColor: color(0xf2d84e)]), box = letters.size()
+        letters.draw(at: NSPoint(x: 765 - box.width / 2, y: 235 - box.height / 2))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])!
+    }
     let tick = NSBezierPath()
     tick.move(to: NSPoint(x: 703, y: 238))
     tick.line(to: NSPoint(x: 748, y: 192))

@@ -3,12 +3,12 @@
 // Draws the background of the DMG window: the site's colours, an arrow from the app to Aplicativos and the
 // OpenPEP bird in the footer. Writes background.png and background@2x.png (660 × 400 points) for tiffutil.
 // The icon centres it assumes, (165, 190) and (495, 190) from the top left, are set by scripts/mac-dmg.mjs.
-// Usage: mac-dmg-background <mark.png> <out-dir>
+// Usage: mac-dmg-background <mark.png> <out-dir> <title>
 import AppKit
 
 let arguments = CommandLine.arguments
-guard arguments.count == 3, let mark = NSImage(contentsOfFile: arguments[1]) else {
-    FileHandle.standardError.write(Data("uso: mac-dmg-background <marca.png> <pasta>\n".utf8)); exit(1)
+guard arguments.count == 4, let mark = NSImage(contentsOfFile: arguments[1]) else {
+    FileHandle.standardError.write(Data("uso: mac-dmg-background <marca.png> <pasta> <título>\n".utf8)); exit(1)
 }
 let out = URL(fileURLWithPath: arguments[2])
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -33,7 +33,7 @@ func draw(scale: CGFloat) -> Data {
     NSGraphicsContext.current!.imageInterpolation = .high
 
     NSGradient(starting: color(0xf7f8f3), ending: color(0xe9eee6))!.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
-    text("Para instalar, arraste o Assinador até Aplicativos", size: 17, weight: .semibold, 0x102c25, centeredAt: width / 2, baseline: height - 52)
+    text(arguments[3], size: 17, weight: .semibold, 0x102c25, centeredAt: width / 2, baseline: height - 52)
 
     // The arrow runs from the app (left) to Aplicativos (right), arching over the space between the icons.
     let start = NSPoint(x: 256, y: 222), end = NSPoint(x: 392, y: 226)

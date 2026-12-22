@@ -35,3 +35,4 @@ xcuserdata/
 # Catálogos distribuíveis do módulo; não contém a pasta clínica de execução.
 !/apps/openpep-rx/data/
 !/apps/openpep-rx/data/**
+apps/macos/build/

@@ -30,7 +30,18 @@ public struct KeychainSecrets: VaultSecrets {
         if status == errSecItemNotFound { status = SecItemAdd(query(account).merging(attributes) { $1 } as CFDictionary, nil) }
         guard status == errSecSuccess else { throw Self.issue(status) }
     }
+    /// When the item can be read, as the keychain keeps it.
+    func accessibility(_ account: String) -> String? {
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query(account).merging([kSecReturnAttributes: true]) { $1 } as CFDictionary, &item) == errSecSuccess else { return nil }
+        return (item as? [String: Any])?[kSecAttrAccessible as String] as? String
+    }
+    /// Only for the self-check, whose service is its own.
+    func removeAll() {
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecUseDataProtectionKeychain: true] as CFDictionary)
+    }
     private static func issue(_ status: OSStatus) -> CockpitError {
-        .message("O Keychain não respondeu ao cofre de números (\(SecCopyErrorMessageString(status, nil) as String? ?? "\(status)")). Nenhum número foi usado.")
+        if status == errSecInteractionNotAllowed { return .message("O Mac está bloqueado, e a chave do cofre de números só abre com ele desbloqueado. Nenhum número foi usado.") }
+        return .message("O Keychain não respondeu ao cofre de números (\(SecCopyErrorMessageString(status, nil) as String? ?? "\(status)")). Nenhum número foi usado.")
     }
 }
