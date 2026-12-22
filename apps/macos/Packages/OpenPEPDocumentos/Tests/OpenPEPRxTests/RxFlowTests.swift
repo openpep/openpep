@@ -229,6 +229,15 @@ import Testing
         #expect((0..<list.numberOfRows).map { row in list.item(atRow: row).map { list.delegate?.outlineView?(list, shouldSelectItem: $0) ?? true } ?? false } == [true, true, true, true])
     }
 
+    @Test func removingTheDefaultOfficeChoosesAnother() {
+        var profile = DoctorProfile(); let first = DoctorOffice(name: "A"), second = DoctorOffice(name: "B")
+        profile.offices = [first, second]; profile.defaultOfficeID = first.id
+        profile.removeOffice(first.id)
+        #expect(profile.offices == [second] && profile.defaultOfficeID == second.id)
+        profile.removeOffice(second.id)
+        #expect(profile.offices.isEmpty && profile.defaultOfficeID == nil)
+    }
+
     /// Lays out every screen; with OPENPEP_RX_SAMPLES set to a folder, also writes them as images to look at.
     @Test func everyScreenLaysOut() async throws {
         let model = try model(), identity = try syntheticIdentity(); try compose(model); try stock(model, "NRB", syntheticNumbers(12))

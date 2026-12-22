@@ -65,8 +65,7 @@ public struct DoctorProfileSettingsView: View {
                                 Text(office.name.isEmpty ? "Consultório" : office.name).font(.headline)
                                 Spacer()
                                 Button("Remover", systemImage: "minus.circle") {
-                                    profile.offices.removeAll { $0.id == office.id }
-                                    if profile.defaultOfficeID == office.id { profile.defaultOfficeID = profile.offices.first?.id }
+                                    profile.removeOffice(office.id)
                                 }.labelStyle(.iconOnly).buttonStyle(.borderless)
                             }
                             DoctorOfficeFields(office: $office, postalCodeSearch: postalCodeSearch)
