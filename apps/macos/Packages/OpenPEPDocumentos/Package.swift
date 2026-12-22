@@ -18,5 +18,6 @@ let package = Package(
                             .enableUpcomingFeature("InferIsolatedConformances"),
                             .enableUpcomingFeature("MemberImportVisibility")]
         ),
+        .testTarget(name: "OpenPEPDocumentosTests", dependencies: ["OpenPEPDocumentos"]),
     ]
 )

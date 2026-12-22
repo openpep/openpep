@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
-import WebKit
 import OpenPEPDocumentos
 
 struct SNCRNumbersView: View {
@@ -139,46 +138,6 @@ struct SNCRNumbersView: View {
             defer { sending = false; self.intent = nil; refresh() }
             do { try await SNCRClient().execute(intent, returnedURL: url, store: store) }
             catch { self.error = error.localizedDescription }
-        }
-    }
-}
-
-private struct SNCRAuthorizationView: NSViewRepresentable {
-    let intent: SNCRClient.Intent
-    let onReturn: (URL) -> Void
-    let onError: (String) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-    func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        view.load(URLRequest(url: intent.loginURL))
-        return view
-    }
-    func updateNSView(_ view: WKWebView, context: Context) {}
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        let parent: SNCRAuthorizationView
-        var finished = false
-        init(parent: SNCRAuthorizationView) { self.parent = parent }
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            guard let url = navigationAction.request.url, url.scheme == "https" else { decisionHandler(.cancel); return }
-            if url.host == parent.intent.callback.host {
-                // Intercept before navigating to the callback server: session never leaves for the platform site.
-                decisionHandler(.cancel)
-                guard !finished else { return }; finished = true
-                do { _ = try parent.intent.session(from: url); parent.onReturn(url) }
-                catch { parent.onError("O retorno do SNCR não corresponde ao pedido iniciado.") }
-            } else if !finished, SNCRClient.allowsAuthorization(url) { decisionHandler(.allow) }
-            else {
-                decisionHandler(.cancel)
-                guard !finished else { return }; finished = true
-                parent.onError("O login tentou abrir um endereço fora da Anvisa ou do acesso gov.br. A navegação foi interrompida.")
-            }
-        }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            guard !finished else { return }; finished = true
-            parent.onError("Não foi possível concluir o login. Nenhum pedido de números foi enviado.")
         }
     }
 }

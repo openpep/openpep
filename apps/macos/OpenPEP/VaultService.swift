@@ -3,6 +3,7 @@
 
 import Foundation
 import Security
+import OpenPEPDocumentos
 
 struct VaultSummary: Equatable, Sendable {
     let url: URL
