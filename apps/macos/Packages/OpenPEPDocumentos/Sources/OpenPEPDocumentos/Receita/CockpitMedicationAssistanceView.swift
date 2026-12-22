@@ -6,25 +6,20 @@ public struct CockpitMedicationAssistanceView: View {
     @Binding public var medication: CockpitPrescription.Medication
     public let catalog: CockpitMedicationCatalog
     public let recipeType: String
-    public var keepsSelection = false
-    public var showsSearch = true
-    public var compact = false
     public let onSelect: (CockpitMedicationCatalog.Entry) -> Void
     @State private var searching = false
     @State private var query = ""
     @State private var pendingEntry: CockpitMedicationCatalog.Entry?
     @State private var pendingPlan: CockpitMedicationCatalog.Plan?
     @State private var error: String?
-    @State private var weight = ""
-    @State private var perKg: Double?
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsSearch { Button("Escolher medicamento e apresentação…", systemImage: "magnifyingglass") {
+            Button("Escolher medicamento e apresentação…", systemImage: "magnifyingglass") {
                 query = medication.nome; searching = true
-            }.popover(isPresented: $searching) { search } }
+            }.popover(isPresented: $searching) { search }
             if let entry = medication.assistance, entry.matches(medication) {
-                if !compact { Text("\(CockpitPrescription.names[entry.recipeType] ?? entry.recipeType) · selecionada pela apresentação")
+                Text("\(CockpitPrescription.names[entry.recipeType] ?? entry.recipeType) · selecionada pela apresentação")
                     .font(.callout).foregroundStyle(.secondary)
                 if entry.recipeType != recipeType && medication.recipeOverride == nil {
                     Text("O tipo de receita foi alterado. Volte ao modelo indicado para esta apresentação antes de revisar.").font(.callout).foregroundStyle(.red)
@@ -33,13 +28,14 @@ public struct CockpitMedicationAssistanceView: View {
                     if let next = catalog.entries.first(where: { $0.id == id }) { choose(next) }
                 })) {
                     ForEach(presentations(entry)) { Text($0.presentation).tag($0.id) }
-                } }
-                // The list has its own buttons, with the doctor's dosages.
-                if compact {} else if !entry.plans.isEmpty {
+                }
+                if !entry.plans.isEmpty {
                     Text("Preencher posologia").font(.callout.weight(.semibold))
                     plans(entry)
                 } else { Text("Sem atalho para esta apresentação. Preencha a posologia abaixo.").font(.callout).foregroundStyle(.secondary) }
-                if let calculator = entry.calculator { weightCalculator(calculator, entry: entry) }
+                if let calculator = entry.calculator {
+                    DisclosureGroup("Calcular por peso") { WeightCalculator(calculator: calculator, entry: entry, onUse: propose).padding(.top, 8) }
+                }
                 if !entry.notes.isEmpty {
                     DisclosureGroup("Orientações para incluir") {
                         VStack(alignment: .leading, spacing: 10) {
@@ -53,21 +49,13 @@ public struct CockpitMedicationAssistanceView: View {
                         }.padding(.top, 8)
                     }
                 }
-                DisclosureGroup("Fonte das sugestões") {
-                    Text(entry.publication).font(.caption)
-                    ForEach(entry.sources, id: \.self) { source in
-                        if let url = URL(string: source), ["https", "http"].contains(url.scheme) {
-                            Link(url.host ?? "Consultar fonte", destination: url).font(.caption)
-                        }
-                    }
-                    Text("Sugestões do catálogo para revisão profissional; não avaliam indicação, contraindicação ou ajustes para este paciente.").font(.caption).foregroundStyle(.secondary)
-                }
+                DisclosureGroup("Fonte das sugestões") { SuggestionSources(entry: entry) }
             }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
         }
         .onChange(of: [medication.nome, medication.concentracao, medication.forma, medication.unidade]) { _, _ in
-            if !keepsSelection, let entry = medication.assistance, !entry.matches(medication) { medication.assistance = nil }
-            weight = ""; perKg = nil; error = nil
+            if let entry = medication.assistance, !entry.matches(medication) { medication.assistance = nil }
+            error = nil
         }
         .confirmationDialog("Trocar a apresentação e limpar a posologia atual?", isPresented: Binding(get: { pendingEntry != nil }, set: { if !$0 { pendingEntry = nil } }), titleVisibility: .visible) {
             if let entry = pendingEntry { Button("Trocar e preencher novamente") { onSelect(entry); pendingEntry = nil } }
@@ -107,17 +95,11 @@ public struct CockpitMedicationAssistanceView: View {
         medication: Binding<CockpitPrescription.Medication>,
         catalog: CockpitMedicationCatalog,
         recipeType: String,
-        keepsSelection: Bool = false,
-        showsSearch: Bool = true,
-        compact: Bool = false,
         onSelect: @escaping (CockpitMedicationCatalog.Entry) -> Void
     ) {
         _medication = medication
         self.catalog = catalog
         self.recipeType = recipeType
-        self.keepsSelection = keepsSelection
-        self.showsSearch = showsSearch
-        self.compact = compact
         self.onSelect = onSelect
     }
     private func choose(_ entry: CockpitMedicationCatalog.Entry) {
@@ -141,23 +123,5 @@ public struct CockpitMedicationAssistanceView: View {
     private func append(_ note: String, type: String) {
         do { try medication.appendInstruction(note, recipeType: type); error = nil }
         catch { self.error = error.localizedDescription }
-    }
-    private func weightCalculator(_ calculator: CockpitMedicationCatalog.Calculator, entry: CockpitMedicationCatalog.Entry) -> some View {
-        DisclosureGroup("Calcular por peso") {
-            VStack(alignment: .leading, spacing: 10) {
-                TextField("Peso em kg", text: $weight).textFieldStyle(.roundedBorder).frame(maxWidth: 170)
-                if calculator.mgPorUnidade != nil {
-                    Picker("Dose proposta (mg/kg/dia)", selection: Binding(get: { perKg ?? calculator.mgKgDia }, set: { perKg = $0 })) {
-                        ForEach(calculator.steps, id: \.self) { Text($0.formatted(.number.locale(Locale(identifier: "pt_BR")))).tag($0) }
-                    }
-                }
-                if let kg = Double(weight.replacingOccurrences(of: ",", with: ".")),
-                   let result = try? calculator.calculate(weight: kg, perKg: perKg, unit: entry.unit) {
-                    Text(result.explanation).font(.callout)
-                    Text(result.plan.text).font(.callout).foregroundStyle(.secondary)
-                    Button("Usar cálculo na posologia") { propose(result.plan) }
-                } else if !weight.isEmpty { Text("Confira o peso e os limites de cálculo da apresentação.").font(.callout).foregroundStyle(.secondary) }
-            }.padding(.top, 8)
-        }
     }
 }

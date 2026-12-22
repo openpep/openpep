@@ -11,14 +11,14 @@ public struct PosologySource {
     }
 }
 
-/// One click fills the dosage. It asks first only when the doctor wrote something else there.
+/// One click fills the dosage.
 struct PosologyButtons: View {
-    @Binding var medication: CockpitPrescription.Medication
+    let medication: CockpitPrescription.Medication
     let suggestions: [PosologySuggestion]
+    let onUse: (PosologySuggestion) -> Void
     let onHide: (PosologySuggestion) -> Void
     /// The whole text of the button under the pointer.
     let onPreview: (String?) -> Void
-    @State private var pending: PosologySuggestion?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -28,10 +28,6 @@ struct PosologyButtons: View {
                 Text("Complete os espaços __ na posologia antes de revisar.").font(.callout).foregroundStyle(.red)
             }
         }
-        .confirmationDialog("Substituir o que você escreveu?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-            if let item = pending { Button("Substituir") { medication.use(item, among: suggestions); pending = nil } }
-            Button("Manter", role: .cancel) { pending = nil }
-        } message: { if let pending { Text(pending.plan.text) } }
     }
     @ViewBuilder private func group(_ title: String, _ items: [PosologySuggestion]) -> some View {
         if !items.isEmpty {
@@ -42,11 +38,11 @@ struct PosologyButtons: View {
         }
     }
     private func button(_ item: PosologySuggestion) -> some View {
-        let on = medication.posologia == item.plan.text
+        let on = medication.suggestion(among: suggestions)?.id == item.id
         return HStack(spacing: 0) {
             Button {
                 onPreview(nil)
-                if medication.asksBeforeUsing(item, among: suggestions) { pending = item } else { medication.use(item, among: suggestions) }
+                onUse(item)
             } label: {
                 Text(item.title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 11).padding(.vertical, 6).contentShape(Rectangle())
@@ -78,17 +74,37 @@ extension PosologySuggestion {
     }
 }
 
+extension PosologySuggestion {
+    /// The dose worked out from the weight, used like any other button.
+    init(calculated plan: CockpitMedicationCatalog.Plan) { self.init(id: "calculo", plan: plan, origin: .catalog) }
+}
+
 extension CockpitPrescription.Medication {
+    private var includedNotes: [String] { (assistance?.notes ?? []).filter(posologia.contains) }
+    /// What is left of the text without the catalog's instructions.
+    var bareDosage: String {
+        var text = posologia
+        for note in includedNotes { text = text.replacingOccurrences(of: " " + note, with: "").replacingOccurrences(of: note, with: "") }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// The suggestion the text came from, with or without instructions added to it.
+    func suggestion(among all: [PosologySuggestion]) -> PosologySuggestion? {
+        all.first { $0.plan.text == posologia } ?? { let bare = bareDosage; return bare.isEmpty ? nil : all.first { $0.plan.text == bare } }()
+    }
     /// Going from one suggestion to another needs no question.
     func asksBeforeUsing(_ item: PosologySuggestion, among all: [PosologySuggestion]) -> Bool {
-        !posologia.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !all.contains { $0.plan.text == posologia } && posologia != item.plan.text
+        let bare = bareDosage
+        return !bare.isEmpty && bare != item.plan.text && posologia != item.plan.text && suggestion(among: all) == nil
     }
+    /// The instructions already included stay.
     mutating func use(_ item: PosologySuggestion, among all: [PosologySuggestion]) {
         // A quantity or duration that came with the previous suggestion does not stay with the next one.
-        if let old = all.first(where: { $0.plan.text == posologia }), old.id != item.id {
+        if let old = suggestion(among: all), old.id != item.id {
             if let quantity = old.plan.quantity, quantidade == String(quantity) { quantidade = "" }
             if let time = old.plan.tempo, tempo == time { tempo = "" }
         }
+        let notes = includedNotes.filter { !item.plan.text.contains($0) }
         apply(item.plan)
+        posologia = ([posologia] + notes).joined(separator: " ")
     }
 }

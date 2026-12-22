@@ -53,6 +53,32 @@ struct PosologySuggestionsTests {
         #expect(PosologySuggestion.all(for: medication, own: own, common: nil, hidden: [mine.id]).isEmpty)
     }
 
+    @Test func includedInstructionsStayWhenTheDosageChanges() throws {
+        let entry = try #require(CockpitMedicationCatalog.load().entries.first { $0.recipeType == "RET" && $0.plans.count > 1 && $0.notes.count > 1 })
+        var list = try UnifiedPrescription(patient: DocumentPatient(name: "Paciente Sintético"), text: "")
+        try list.choose(entry, for: list.draft.medications[0].id)
+        var medication = list.draft.medications[0]
+        let all = PosologySuggestion.all(for: medication, own: nil, common: nil), notes = entry.notes
+        // Before any dosage: the instruction alone is not something the doctor wrote.
+        try medication.toggleInstruction(notes[1], recipeType: "RET")
+        #expect(!medication.asksBeforeUsing(all[0], among: all)); medication.use(all[0], among: all)
+        #expect(medication.posologia == all[0].plan.text + " " + notes[1] && medication.suggestion(among: all)?.id == all[0].id)
+        try medication.toggleInstruction(notes[0], recipeType: "RET")
+        #expect(!medication.asksBeforeUsing(all[1], among: all)); medication.use(all[1], among: all)
+        #expect(medication.posologia == ([all[1].plan.text] + notes.prefix(2)).joined(separator: " "))
+        #expect(medication.quantidade == all[1].plan.quantity.map(String.init))
+        // Signed like this, it counts as the same dosage, not as another one.
+        let own = OwnPosologies([.init(date: .now, patientName: "Paciente Sintético", medications: [medication])])
+        #expect(PosologySuggestion.all(for: medication, own: own, common: nil).map(\.plan.text).sorted() == all.map(\.plan.text).sorted())
+        for note in notes.prefix(2) { try medication.toggleInstruction(note, recipeType: "RET") }
+        #expect(medication.posologia == all[1].plan.text)
+        medication.posologia += " Texto do médico."
+        #expect(medication.asksBeforeUsing(all[0], among: all))
+        // Thalidomide keeps its instructions in their own field.
+        try medication.toggleInstruction(notes[0], recipeType: "NRT"); #expect(medication.orientacoes == notes[0])
+        try medication.toggleInstruction(notes[0], recipeType: "NRT"); #expect(medication.orientacoes.isEmpty)
+    }
+
     /// What the sources state is checked again on the file that ships.
     @Test func everyCommonPosologyIsCoherent() throws {
         let common = try CommonPosologies.load()
