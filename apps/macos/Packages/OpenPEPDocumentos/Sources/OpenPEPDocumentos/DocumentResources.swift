@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// The models, fonts, ICP-Brasil chains and scripts shipped with this package.
+/// The models, fonts and scripts shipped with this package.
 public enum DocumentResources {
     public static let bundle = Bundle.module
     /// The app the person is using, for texts shown by views that more than one app has.

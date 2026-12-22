@@ -23,14 +23,16 @@ public struct LocalDocumentSigningView: View {
     public var onAnother: (() -> Void)?
 
     public init(title: String, pdf: Data, subtitle: String? = nil, retryTitle: String? = nil, layout: Layout = .sheet,
+         prepareInvisible: @escaping @MainActor (Data) async throws -> LocalPDFSignaturePreparation,
          onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void, onAnother: (() -> Void)? = nil) {
         self.title = title; self.pdf = pdf; self.onSigned = onSigned; self.onClose = onClose
-        self.layout = layout; self.onAnother = onAnother
+        self.layout = layout; self.onAnother = onAnother; self.prepareInvisible = prepareInvisible
         if let subtitle { self.subtitle = subtitle }
         if let retryTitle { self.retryTitle = retryTitle }
     }
 
-    @State private var renderer = CockpitPDFRenderer()
+    /// Prepares the signature without a stamp; each app keeps its own preparation of its documents.
+    private let prepareInvisible: @MainActor (Data) async throws -> LocalPDFSignaturePreparation
     @State private var pdfView = PlacementView()
     @State private var stampPreparer: PDFPreparer?
     /// The renderer's invisible signature field, kept to go back to it.
@@ -104,7 +106,7 @@ public struct LocalDocumentSigningView: View {
                 if let profile, let stampPreparer {
                     prepared = try await DocumentStamp.prepare(pdf, appearance: nil, dated: true, with: stampPreparer, profile: profile)
                     preparedDated = true
-                } else { prepared = try await renderer.prepareSignature(pdf) }
+                } else { prepared = try await prepareInvisible(pdf) }
                 invisible = prepared
                 preparation = prepared
                 // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.

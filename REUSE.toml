@@ -104,7 +104,7 @@ SPDX-FileCopyrightText = "2026 Carlos Pedrotti; pdf-lib, fontkit, qrcode, dijkst
 SPDX-License-Identifier = "Apache-2.0 AND MIT AND Zlib AND BSD-3-Clause AND 0BSD"
 
 [[annotations]]
-path = ["apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/AssinaturaPDF/assinatura-pdf.js", "apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/AssinaturaPDF/assinatura-pdf-NOTICES.txt"]
+path = ["apps/macos/Packages/OpenPEPAssinador/Sources/OpenPEPAssinador/Resources/AssinaturaPDF/assinatura-pdf.js", "apps/macos/Packages/OpenPEPAssinador/Sources/OpenPEPAssinador/Resources/AssinaturaPDF/assinatura-pdf-NOTICES.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Carlos Pedrotti and OpenPEP contributors; pdf-lib, fontkit, pako, tslib and the code embedded in fontkit contributors; see assinatura-pdf-NOTICES.txt"
 SPDX-License-Identifier = "AGPL-3.0-or-later AND Apache-2.0 AND MIT AND Zlib AND BSD-3-Clause AND 0BSD"

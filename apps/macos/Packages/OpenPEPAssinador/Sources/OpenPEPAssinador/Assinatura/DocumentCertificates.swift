@@ -8,7 +8,7 @@ import AppKit
 extension LocalSignerError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .invalidPDF: CockpitError.invalidPDF.errorDescription
+        case .invalidPDF: "Não foi possível preparar ou verificar o PDF. O documento não foi emitido."
         case .message(let text): text
         }
     }
@@ -24,7 +24,7 @@ public struct DocumentCertificate: Identifiable, Sendable {
 
     public init(identity: LocalPDFSigner.Identity, source: LocalPDFSigner.Source, icp: Bool) { self.identity = identity; self.source = source; self.icp = icp }
 
-    public static func anchors(bundle: Bundle = DocumentResources.bundle) throws -> ICPBrasil.Anchors {
+    public static func anchors(bundle: Bundle = AssinadorResources.bundle) throws -> ICPBrasil.Anchors {
         guard let folder = bundle.resourceURL?.appendingPathComponent("icp-brasil", isDirectory: true) else {
             throw LocalSignerError.message("Cadeias ICP-Brasil ausentes do aplicativo.")
         }
@@ -48,7 +48,7 @@ public struct DocumentCertificate: Identifiable, Sendable {
     /// the keychain first: it answers at once, while a VIDaaS Connect that is open but not answering can hold the token
     /// query for half a minute. `update` gets what was found so far after each source. Each source is read on its own:
     /// a keychain that cannot be read never hides VIDaaS, and the VIDaaS error is thrown only when nothing at all is found.
-    @MainActor public static func allIdentities(bundle: Bundle = DocumentResources.bundle, update: ([LocalPDFSigner.Identity]) -> Void) async throws {
+    @MainActor public static func allIdentities(bundle: Bundle = AssinadorResources.bundle, update: ([LocalPDFSigner.Identity]) -> Void) async throws {
         let anchors = Result { try anchors(bundle: bundle) }
         var found: [LocalPDFSigner.Identity] = []
         var vidaasError: Error?
@@ -68,15 +68,14 @@ public struct DocumentCertificate: Identifiable, Sendable {
 }
 
 /// The visible signature of apps/openpep-rx (PDFPreparer.swift, PlacementView.swift and the bundle written by
-/// apps/openpep-rx/scripts/build-openpep-prepare.mjs), with this package's resources: the Inter fonts are the
-/// PDF renderer's own files, identical to those of the OpenPEP-Rx.
+/// apps/openpep-rx/scripts/build-openpep-prepare.mjs), with this module's resources.
 public enum DocumentStamp {
     public static let size: CGFloat = 160
-    public static let files = ["assets/fonts/pdf/inter-400-latin.ttf": "CockpitPDF/inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf": "CockpitPDF/inter-500-latin.ttf",
+    public static let files = ["assets/fonts/pdf/inter-400-latin.ttf": "inter-400-latin.ttf", "assets/fonts/pdf/inter-500-latin.ttf": "inter-500-latin.ttf",
                         "assets/icp-brasil/ICP-Brasil_Vertical_Positiva.png": "icp-brasil/ICP-Brasil_Vertical_Positiva.png",
                         "assets/openpep-mark.png": "openpep-mark.png"]
 
-    @MainActor public static func preparer(bundle: Bundle = DocumentResources.bundle) throws -> PDFPreparer {
+    @MainActor public static func preparer(bundle: Bundle = AssinadorResources.bundle) throws -> PDFPreparer {
         guard let resources = bundle.resourceURL,
               FileManager.default.fileExists(atPath: resources.appendingPathComponent("AssinaturaPDF/assinatura-pdf.js").path) else {
             throw LocalSignerError.message("A assinatura visível está ausente do aplicativo.")
@@ -97,7 +96,7 @@ public enum DocumentStamp {
     }
 
     /// The ICP-Brasil mark only when the chain was checked; otherwise the OpenPEP mark.
-    public static func logo(icp: Bool, bundle: Bundle = DocumentResources.bundle) -> NSImage? {
+    public static func logo(icp: Bool, bundle: Bundle = AssinadorResources.bundle) -> NSImage? {
         bundle.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent(icp ? "icp-brasil/ICP-Brasil_Vertical_Positiva.png" : "openpep-mark.png")) }
     }
 

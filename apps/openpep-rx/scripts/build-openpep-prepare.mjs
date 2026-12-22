@@ -7,7 +7,7 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {bundlePrepare, packageLicenses, root} from './bundle-prepare.mjs';
 
-const target = join(root, '../macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/AssinaturaPDF');
+const target = join(root, '../macos/Packages/OpenPEPAssinador/Sources/OpenPEPAssinador/Resources/AssinaturaPDF');
 const {code, packages} = await bundlePrepare();
 // fontkit's package carries no license file; the monorepo keeps its texts in tools/cockpit-pdf/licenses.
 const fontkit = ['fontkit.txt', 'fontkit-embedded.txt'].map(file => readFileSync(join(root, '../../tools/cockpit-pdf/licenses', file), 'utf8'));
