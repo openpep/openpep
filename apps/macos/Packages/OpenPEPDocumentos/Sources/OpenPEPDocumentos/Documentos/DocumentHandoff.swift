@@ -4,6 +4,13 @@ import AppKit
 
 /// Hands signed PDFs to the person's e-mail or WhatsApp. Nothing is sent here: the person sends it in that app.
 @MainActor public enum DocumentHandoff {
+    /// Opens the chosen app. The returned mail service must be kept until the compose window opened.
+    public static func open(_ choice: DeliveryChoice, among contacts: [DeliveryContact], files: [URL], subject: String) throws -> NSSharingService? {
+        let destination = choice.destination(among: contacts)
+        if choice.channel == .email { return try email(to: destination, files: files, message: choice.message, subject: subject) }
+        try whatsApp(to: destination, files: files, message: choice.message)
+        return nil
+    }
     /// The archived PDFs themselves, without rendering a second copy.
     public static func attachmentItems(files: [URL], message: String) throws -> [Any] {
         guard !files.isEmpty else { throw CockpitError.message("Nenhum PDF foi selecionado.") }

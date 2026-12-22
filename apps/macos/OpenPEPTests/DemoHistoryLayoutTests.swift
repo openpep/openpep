@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import OpenPEPDocumentos
 import Testing
 @testable import OpenPEP
 
@@ -187,9 +188,9 @@ extension DemoHistoryLayoutTests {
     @Test("delivery contact selection always resolves to an available picker tag")
     func contactSelectionOnChannelChange() {
         let email = "email:paciente07@example.invalid", phone = "phone:+12025550100"
-        #expect(DocumentDeliveryView.validContactID(email, available: [phone]) == phone)
-        #expect(DocumentDeliveryView.validContactID(phone, available: [email]) == email)
-        #expect(DocumentDeliveryView.validContactID(email, available: []) == "")
-        #expect(DocumentDeliveryView.validContactID(email, available: [email]) == email)
+        #expect(DeliveryChoice.validContactID(email, available: [phone]) == phone)
+        #expect(DeliveryChoice.validContactID(phone, available: [email]) == email)
+        #expect(DeliveryChoice.validContactID(email, available: []) == "")
+        #expect(DeliveryChoice.validContactID(email, available: [email]) == email)
     }
 }
