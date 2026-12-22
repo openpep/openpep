@@ -5,7 +5,7 @@ import Security
 import CryptoKit
 
 
-// Shared by the command-line signer (VIDaaSSigner.swift) and the macOS app (mac/).
+// Shared by the command-line signer (VIDaaSSigner.swift), the OpenPEP Assinador (mac/) and the OpenPEP app (apps/macos).
 struct LocalPDFSignaturePreparation: Sendable {
     let pdf: Data
     let byteRange: [Int]

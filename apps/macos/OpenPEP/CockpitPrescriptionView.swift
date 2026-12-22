@@ -314,7 +314,7 @@ struct CockpitPrescriptionView: View {
         } catch { self.error = error.localizedDescription }
     }
     private func loadIdentities() {
-        do { identities = try LocalPDFSigner.identities(); if identities.isEmpty { error = "Nenhum certificado disponível. Abra o VIDaaS Connect e atualize a lista." } }
+        do { identities = try DocumentCertificate.allIdentities(); if identities.isEmpty { error = "Nenhum certificado disponível. Abra o VIDaaS Connect e atualize a lista." } }
         catch { self.error = error.localizedDescription }
     }
     private func sign() {

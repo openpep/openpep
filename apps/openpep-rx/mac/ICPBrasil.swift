@@ -5,7 +5,7 @@ import Security
 
 /// Same decision as local/icp-brasil.mjs: the ICP-Brasil mark goes into the stamp only when the signer
 /// certificate, not itself a CA, chains offline to one of the embedded AC Raiz on the given date.
-/// No revocation or policy check. tests/mac-app.test.js compares both implementations.
+/// No revocation or policy check. tests/mac-app.test.js compares both implementations. Also compiled into the OpenPEP app (apps/macos).
 ///
 /// The chain is walked here, link by link as in Node (issuer is a CA, names match, signature verifies, dates
 /// hold), rather than with SecTrust: SecTrust compares issuer names without folding PrintableString and
@@ -31,7 +31,11 @@ enum ICPBrasil {
 
     /// The roots in assets/icp-brasil/ac-raiz and the intermediates of ac-intermediarias.crt, copied into the app.
     static func load(from resources: URL) throws -> Anchors {
-        let folder = resources.appendingPathComponent("assets/icp-brasil")
+        try load(folder: resources.appendingPathComponent("assets/icp-brasil"))
+    }
+
+    /// The same files read from an `icp-brasil` folder, as the OpenPEP app (apps/macos) copies it.
+    static func load(folder: URL) throws -> Anchors {
         let rootFiles = try FileManager.default.contentsOfDirectory(at: folder.appendingPathComponent("ac-raiz"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "crt" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         let roots = try rootFiles.flatMap { certificates(pem: try String(contentsOf: $0, encoding: .utf8)) }
