@@ -180,7 +180,7 @@ import Testing
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             return (request.url!.path.hasSuffix("token") ? token : body, response)
         })
-        try await model.requestNumbers(intent, returned: URL(string: "https://rx.openpep.com.br/sncr/retorno?state=\(intent.state)&session_id=sintetico")!, client: client)
+        try await model.desk.request(intent, returned: URL(string: "https://rx.openpep.com.br/sncr/retorno?state=\(intent.state)&session_id=sintetico")!, client: client)
         #expect(model.available(type) == (range ? 1000 : 10))
         let file = try Data(contentsOf: folder.appending(path: "numeros/numeros-homologation.cofre"))
         #expect(!String(decoding: file, as: UTF8.self).contains("9911.6-35"))

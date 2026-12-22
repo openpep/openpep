@@ -48,7 +48,9 @@ public struct RxRootView: View {
                 case .compose: RxComposeView(model: model)
                 case .patients: RxPatientsView(model: model) { place = .compose }
                 case .documents: RxDocumentsView(model: model) { place = .compose }
-                case .numbers: RxNumbersView(model: model) { place = .compose }
+                case .numbers: NumbersView(desk: model.desk, prescriber: model.prescriber, cnpjPlace: "Ajustes › Emissão",
+                    pendingHelp: "O número já está separado para cada receita. Continue de onde parou ou inutilize.",
+                    onResume: { model.resume($0); place = .compose }, onGiveUp: { try model.giveUp($0) })
                 case .signer: AssinadorView(note: "Para qualquer documento, inclusive pessoal. Nada é ligado a um paciente nem guardado em Documentos.")
                 }
             }
@@ -76,7 +78,7 @@ public struct RxSettingsView: View {
     init(model: RxModel, pane: Pane) {
         self.model = model; _pane = State(initialValue: pane); _doctor = State(initialValue: model.doctor)
         _findsAddress = AppStorage(wrappedValue: false, RxModel.postalCodeKey, store: model.defaults)
-        _cnpj = AppStorage(wrappedValue: "", RxNumbersView.cnpjKey, store: model.defaults)
+        _cnpj = AppStorage(wrappedValue: "", NumbersView.cnpjKey, store: model.defaults)
         _format = AppStorage(wrappedValue: SignatureProfile.Format.cms.rawValue, RxModel.formatKey, store: model.defaults)
     }
     public var body: some View {

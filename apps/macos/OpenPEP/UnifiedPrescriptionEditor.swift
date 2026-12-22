@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 import OpenPEPDocumentos
+import OpenPEPRx
 
 struct UnifiedPrescriptionEditor: View {
     static let bundledCatalog = try? CockpitMedicationCatalog.load()
@@ -24,7 +25,9 @@ struct UnifiedPrescriptionEditor: View {
     @State private var error: String?
     @State private var showsDetails = false
     @State private var lastWritten = ""
-    @State private var pending: [SNCRRegistry.Number] = []
+    /// Numbers set apart in this consultation, in the vault or in the record's old registry.
+    private struct Pending: Identifiable { let id: String, draft: CockpitPrescription }
+    @State private var pending: [Pending] = []
 
     init(text: Binding<String>, patient: PatientSummary, encounterID: String?, authorizationURL: URL?, posologyPatients: [PatientSummary] = [],
          issue: Binding<String?> = .constant(nil), onResume: @escaping (UnifiedPrescription) -> Void = { _ in }) {
@@ -42,7 +45,7 @@ struct UnifiedPrescriptionEditor: View {
                 if composition.text.isEmpty && !pending.isEmpty {
                     Menu("Retomar emissão pendente") {
                         ForEach(pending) { number in
-                            Button("\(CockpitPrescription.names[number.type] ?? number.type) · \(number.id)") { resume(number) }
+                            Button("\(CockpitPrescription.names[number.draft.tipo] ?? number.draft.tipo) · \(number.id)") { resume(number) }
                         }
                     }
                 }
@@ -81,8 +84,9 @@ struct UnifiedPrescriptionEditor: View {
         }
         .onChange(of: text) { _, value in
             guard value != lastWritten else { return }
-            if composition?.locked == true {
-                text = composition?.text ?? value
+            // The same items may come back as other documents, after a number was given up.
+            if let composition, composition.locked, (try? UnifiedPrescription(patient: patient, text: value))?.succeeds(composition, OpenPEPNumbers.existing) != true {
+                text = composition.text
                 error = "A lista já iniciou a emissão. Termine a revisão antes de substituir seu conteúdo."
             } else { load() }
         }
@@ -94,11 +98,16 @@ struct UnifiedPrescriptionEditor: View {
             let root = patient.url.deletingLastPathComponent().deletingLastPathComponent()
             let vault = try VaultReader().open(root)
             let ledger = try SNCRRegistryStore(vaultURL: root, vaultID: vault.manifest.vaultID).read()
-            pending = ledger.numbers.filter { $0.state == "reserved" && $0.patientID == patient.patientID && $0.encounterID == encounterID && $0.draft != nil }
+            pending = ledger.numbers.filter { $0.state == "reserved" && $0.patientID == patient.patientID && $0.encounterID == encounterID }
+                .compactMap { number in number.draft.map { Pending(id: number.id, draft: $0) } }
         } catch { pending = [] }
+        guard let desk = OpenPEPNumbers.existing, let id = RxDraft.patient(patient.patientID) else { return }
+        pending += desk.pending.filter { $0.draft?.patientID == id && $0.draft?.encounterID == encounterID }
+            .compactMap { number in number.prescription.map { Pending(id: number.id, draft: $0) } }
     }
-    private func resume(_ number: SNCRRegistry.Number) {
-        guard var value = composition, value.text.isEmpty, let draft = number.draft else { return }
+    private func resume(_ number: Pending) {
+        guard var value = composition, value.text.isEmpty else { return }
+        let draft = number.draft
         value.draft = draft; value.locked = true; value.resumedDocumentID = draft.id
         composition = value; lastWritten = value.text; text = value.text
         onResume(value)

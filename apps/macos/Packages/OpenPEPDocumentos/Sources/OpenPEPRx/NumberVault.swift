@@ -48,7 +48,7 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
     }
 
     public let environment: SNCREnvironment
-    private let file: URL, secrets: any VaultSecrets, lock = NSLock(), descriptor: Int32
+    private let file: URL, signedFolder: URL, secrets: any VaultSecrets, lock = NSLock(), descriptor: Int32
     private let key: SymmetricKey
     private var memory: Memory, lines: [Data] = [], state = State()
 
@@ -57,6 +57,7 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
         self.environment = environment; self.secrets = secrets
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         file = Self.file(directory, environment)
+        signedFolder = directory.appending(path: "assinados-" + environment.rawValue)
         descriptor = try Self.hold(directory, environment)
         do {
             let exists = FileManager.default.fileExists(atPath: file.path)
@@ -226,6 +227,8 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
     /// Numbers whose document was not finished, to go on or give up.
     public var pending: [Number] { lock.withLock { state.numbers.filter { [.reserved, .signing].contains($0.state) } } }
 
+    public func number(of documentID: UUID) -> Number? { lock.withLock { state.numbers.first { $0.documentID == documentID } } }
+
     // MARK: Requests
 
     /// Local limits of the SNCR: 10 to 50 notifications a day per type; 3 ranges of 1,000 a month per type.
@@ -306,13 +309,46 @@ public final class NumberVault: @unchecked Sendable, NumberLedgerStore {
     public func issued(_ documentID: UUID, pdfHash: String) throws {
         try lock.withLock {
             let number = try numberOf(documentID)
-            if number.state == .issued, number.pdfHash == pdfHash { return }
+            if number.state == .issued, number.pdfHash == pdfHash { try? FileManager.default.removeItem(at: signedFile(documentID)); return }
             try append(.issued(number.id, pdfHash: pdfHash))
+            try? FileManager.default.removeItem(at: signedFile(documentID))
         }
     }
     /// A number given up never goes back to the available ones.
     public func void(_ documentID: UUID, reason: String) throws {
-        try lock.withLock { try append(.voided(try numberOf(documentID).id, reason: reason)) }
+        try lock.withLock {
+            guard !FileManager.default.fileExists(atPath: signedFile(documentID).path) else {
+                throw CockpitError.message("Este documento já foi assinado e ainda não foi guardado. Guarde-o antes; o número não pode mais ser inutilizado.")
+            }
+            try append(.voided(try numberOf(documentID).id, reason: reason))
+        }
+    }
+
+    // MARK: Signed, not yet archived
+
+    private func signedFile(_ documentID: UUID) -> URL { signedFolder.appending(path: documentID.uuidString + ".cofre") }
+    private func signedContext(_ documentID: UUID) -> Data { Data("openpep-assinado-v1|\(memory.vaultID.uuidString)|\(environment.rawValue)|\(documentID.uuidString)".utf8) }
+    /// Holds what the certificate signed until an archive that may refuse it takes it. Sealed with the vault's key, outside
+    /// the file that only grows, and removed once the number is issued. Until then the number cannot be given up. It is not part of the backup.
+    public func keepSigned(_ data: Data, for documentID: UUID) throws {
+        try lock.withLock {
+            guard try numberOf(documentID).state == .signing else { throw VaultIssue.invalidStep }
+            try FileManager.default.createDirectory(at: signedFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let sealed = try AES.GCM.seal(data, using: key, authenticating: signedContext(documentID)).combined!
+            try sealed.write(to: signedFile(documentID), options: .atomic)
+            guard try Data(contentsOf: signedFile(documentID)) == sealed else { throw VaultIssue.damaged }
+        }
+    }
+    public func hasSigned(_ documentID: UUID) -> Bool {
+        lock.withLock { (try? numberOf(documentID).state) == .signing && FileManager.default.fileExists(atPath: signedFile(documentID).path) }
+    }
+    public func signed(_ documentID: UUID) throws -> Data {
+        try lock.withLock {
+            guard try numberOf(documentID).state == .signing else { throw VaultIssue.invalidStep }
+            guard let box = try? AES.GCM.SealedBox(combined: Data(contentsOf: signedFile(documentID))),
+                  let data = try? AES.GCM.open(box, using: key, authenticating: signedContext(documentID)) else { throw VaultIssue.damaged }
+            return data
+        }
     }
 
     // MARK: Transfer and backup

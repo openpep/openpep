@@ -54,6 +54,11 @@ public struct RxDraft: Codable, Equatable, Identifiable, Sendable {
     public var patient: DocumentPatient
     public var content: Content
     public var date: Date
+    /// The consultation in the record it belongs to, in OpenPEP. Absent in this app, whose saved drafts keep their hash.
+    public var encounterID: String?
+    public init(id: UUID, patientID: UUID, patient: DocumentPatient, content: Content, date: Date, encounterID: String? = nil) {
+        self.id = id; self.patientID = patientID; self.patient = patient; self.content = content; self.date = date; self.encounterID = encounterID
+    }
 
     public var section: ConsultationTextSection {
         if case let .text(section, _, _) = content { section } else { .prescription }

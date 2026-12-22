@@ -187,6 +187,10 @@ struct ConsultationFieldsEditor: View {
         preparing = true; error = nil
         Task { @MainActor in
             defer { preparing = false }
+            if let patient = previousPatient, let desk = OpenPEPNumbers.existing,
+               var list = try? UnifiedPrescription(patient: patient, text: fullText(.prescription)), list.leaveAbandoned(desk) {
+                update { try $0.replacing(.medication, text: list.text) }
+            }
             let body = bodyText, written = fullText(.prescription)
             var prescriptions: [CockpitPrescription] = [], locked = false
             if let patient = previousPatient, onCockpitArchive != nil, resumed != nil || written.contains(UnifiedPrescription.marker) {

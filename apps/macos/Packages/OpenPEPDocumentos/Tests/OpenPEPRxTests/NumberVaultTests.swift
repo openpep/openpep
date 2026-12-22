@@ -209,5 +209,63 @@ struct NumberVaultTests {
         #expect(other.available("NRB", prescriber: who.key) == 3)
     }
 
+    /// A vault written before drafts could carry a consultation (branch main, December 2026), with one number in each state.
+    @Test func aVaultWrittenByAnEarlierVersionStillOpens() throws {
+        let fixture = URL(fileURLWithPath: #filePath).pathComponents.dropLast(7).joined(separator: "/").dropFirst() + "/fixtures/number-vault-v1/reserved-issued-voided-signing.json"
+        let saved = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: String(fixture))))
+        func bytes(_ name: String) throws -> Data { try #require(saved[name].flatMap { Data(base64Encoded: $0) }) }
+        try bytes("arquivo").write(to: file)
+        for name in ["chave.homologation", "memoria.homologation"] { try secrets.write(bytes(name), account: name) }
+        let vault = try open()
+        #expect(vault.numbers.map(\.state) == [.issued, .voided, .signing, .available, .available])
+        let draft = try #require(vault.pending.first?.draft)
+        #expect(draft.id.uuidString == saved["documento"] && draft.hash == saved["resumo"] && draft.encounterID == nil)
+        try vault.startSigning(draft); try vault.issued(draft.id, pdfHash: "x")
+        #expect(try vault.reserve(syntheticDraft(), prescriber: who.key) == vault.numbers[3].id)
+    }
+
+    @Test func aSignedDocumentWaitsSealedUntilItsNumberIsIssued() throws {
+        let draft = syntheticDraft(), other = syntheticDraft(), signed = Data("%PDF- sintético assinado".utf8)
+        do {
+            let vault = try open(); try vault.importBatch(batch(syntheticNumbers(2)), prescriber: who)
+            _ = try vault.reserve(draft, prescriber: who.key)
+            #expect(throws: VaultIssue.invalidStep) { try vault.keepSigned(signed, for: draft.id) }
+            try vault.startSigning(draft); try vault.keepSigned(signed, for: draft.id)
+        }
+        let folder = folder.appending(path: "assinados-homologation"), kept = folder.appending(path: draft.id.uuidString + ".cofre")
+        #expect(try !Data(contentsOf: kept).starts(with: signed.prefix(5)))
+        let vault = try open()
+        #expect(try vault.hasSigned(draft.id) && vault.signed(draft.id) == signed)
+        #expect(throws: (any Error).self) { try vault.void(draft.id, reason: "teste") }
+        // Sealed for one document: it does not open as another's.
+        _ = try vault.reserve(other, prescriber: who.key); try vault.startSigning(other)
+        try FileManager.default.copyItem(at: kept, to: folder.appending(path: other.id.uuidString + ".cofre"))
+        #expect(throws: VaultIssue.damaged) { _ = try vault.signed(other.id) }
+        try vault.issued(draft.id, pdfHash: "x")
+        #expect(!vault.hasSigned(draft.id) && !FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    @Test(arguments: [(200, NumberVault.RequestState.received), (204, .refused), (500, .uncertain), (302, .uncertain)])
+    func aRequestIsSentOnceAndItsSecretsNeverReachTheVault(_ status: Int, _ expected: NumberVault.RequestState) async throws {
+        final class Calls: @unchecked Sendable { private let lock = NSLock(); private var count = 0; func add() { lock.withLock { count += 1 } }; var value: Int { lock.withLock { count } } }
+        let vault = try open(), intent = try intent("NRB", 10), calls = Calls()
+        try vault.prepare(intent, prescriber: who.key)
+        let answer = try JSONSerialization.data(withJSONObject: ["numeroReceita": syntheticNumbers(10)])
+        let client = SNCRClient(send: { request in
+            calls.add()
+            let token = request.url!.path.hasSuffix("token")
+            if !token { #expect(request.httpMethod == "POST" && request.value(forHTTPHeaderField: "Authorization") == "Bearer SYNTHETIC_SECRET") }
+            return (token ? Data(#"{"token_type":"Bearer","access_token":"SYNTHETIC_SECRET"}"#.utf8) : answer,
+                HTTPURLResponse(url: request.url!, statusCode: token ? 200 : status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!)
+        })
+        let url = URL(string: "https://rx.openpep.com.br/sncr/retorno?state=\(intent.state)&session_id=SYNTHETIC_SESSION")!
+        try await client.execute(intent, returnedURL: url, store: vault)
+        await #expect(throws: (any Error).self) { try await client.execute(intent, returnedURL: url, store: vault) }
+        #expect(calls.value == 2 && vault.requests.map(\.state) == [expected] && vault.numbers.count == (expected == .received ? 10 : 0))
+        // Not even inside what is sealed.
+        let kept = String(decoding: vault.requests[0].response ?? Data(), as: UTF8.self) + String(describing: vault.requests[0])
+        #expect(!kept.contains("SYNTHETIC_SECRET") && !kept.contains("SYNTHETIC_SESSION"))
+    }
+
     private func intent(_ type: String, _ quantity: Int) throws -> SNCRClient.Intent { try syntheticIntent(type, quantity) }
 }
