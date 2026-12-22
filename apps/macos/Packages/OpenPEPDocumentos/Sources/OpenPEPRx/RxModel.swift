@@ -54,11 +54,10 @@ public struct RxIssuing: Identifiable, Sendable {
     public let catalog: CockpitMedicationCatalog
     public let commonPosologies: CommonPosologies
     public let defaults: UserDefaults
-    public private(set) var environment: SNCREnvironment
-    public private(set) var vault: NumberVault?
-    public private(set) var vaultIssue: String?
-    /// Grows with every change of the vault, which is not observable itself.
-    public private(set) var vaultVersion = 0
+    public let desk: NumberDesk
+    public var environment: SNCREnvironment { desk.environment }
+    public var vault: NumberVault? { desk.vault }
+    public var vaultIssue: String? { desk.issue }
     public var composition: RxComposition { didSet { if composition != oldValue { saveComposition() } } }
     public private(set) var reviewing: [RxDraft] = []
     /// Documents shown with an earlier content, because they were already signed or have a number set apart for it.
@@ -66,16 +65,16 @@ public struct RxIssuing: Identifiable, Sendable {
     /// The review came from an interrupted emission, not from the current list.
     private var resumed = false
     public var message: String?
-    private let secrets: any VaultSecrets
 
     public init(root: URL, secrets: any VaultSecrets = KeychainSecrets(), defaults: UserDefaults = .standard) throws {
         store = try RxStore(root: root)
         catalog = try CockpitMedicationCatalog.load()
         commonPosologies = try CommonPosologies.load()
         composer = RxComposer(catalog: catalog, renderer: CockpitPDFRenderer())
-        self.secrets = secrets; self.defaults = defaults
-        environment = SNCREnvironment(rawValue: defaults.string(forKey: SNCREnvironment.defaultsKey) ?? "") ?? .homologation
+        self.defaults = defaults
+        desk = NumberDesk(directory: store.root.appending(path: "numeros"), secrets: secrets, owner: .rx, defaults: defaults)
         composition = try store.composition()
+        desk.onOpen = { [weak self] in try self?.reconcile($0) }
         openVault()
     }
 
@@ -85,19 +84,12 @@ public struct RxIssuing: Identifiable, Sendable {
     public func doctorSaved() { doctorVersion += 1 }
     public var prescriber: CockpitPrescription.Prescriber { CockpitPrescription(patient: DocumentPatient(), doctor: doctor).prescriber }
     public var patient: RxPatient? { store.patient(composition.patientID) }
-    var numbersFolder: URL { store.root.appending(path: "numeros") }
 
     // MARK: Environment and vault
 
-    public func openVault() {
-        vault = nil
-        do { vault = try NumberVault(directory: numbersFolder, environment: environment, secrets: secrets); vaultIssue = nil; try reconcile() }
-        catch { vaultIssue = error.localizedDescription }
-        vaultVersion += 1
-    }
+    public func openVault() { desk.open() }
     /// A document archived right before an interruption still had its number waiting for the last mark.
-    private func reconcile() throws {
-        guard let vault else { return }
+    private func reconcile(_ vault: NumberVault) throws {
         for number in vault.pending where number.state == .signing {
             if let record = store.records.first(where: { $0.id == number.documentID && $0.number == number.id }) { try vault.issued(record.id, pdfHash: record.pdfSHA256) }
         }
@@ -108,30 +100,12 @@ public struct RxIssuing: Identifiable, Sendable {
             let missing = RxProduction.issues(doctor)
             guard missing.isEmpty else { throw CockpitError.message("Para ativar a produção, complete em Dados do médico: " + missing.joined(separator: ", ") + ".") }
         }
-        defaults.set(next.rawValue, forKey: SNCREnvironment.defaultsKey)
-        environment = next; reviewing = []
-        openVault()
+        reviewing = []
+        desk.use(next)
     }
-    public func onVault<T>(_ work: (NumberVault) throws -> T) throws -> T {
-        guard let vault else { throw CockpitError.message(vaultIssue ?? "O cofre de números não está disponível.") }
-        defer { vaultVersion += 1 }
-        return try work(vault)
-    }
-    public func available(_ type: String) -> Int { _ = vaultVersion; return vault?.available(type, prescriber: prescriber.key) ?? 0 }
-    public var pending: [NumberVault.Number] { _ = vaultVersion; return vault?.pending ?? [] }
-
-    public func restore(_ data: Data, recoveryKey: String, nothingIssuedSince: Bool) throws {
-        // The open vault holds the lock; if restoring fails it is opened again as it was.
-        vault = nil
-        do { _ = try NumberVault.restore(data, recoveryKey: recoveryKey, nothingIssuedSince: nothingIssuedSince, directory: numbersFolder, environment: environment, secrets: secrets) }
-        catch { openVault(); throw error }
-        openVault()
-    }
-    public func requestNumbers(_ intent: SNCRClient.Intent, returned url: URL, client: SNCRClient = SNCRClient()) async throws {
-        guard let vault else { throw CockpitError.message(vaultIssue ?? "O cofre de números não está disponível.") }
-        defer { vaultVersion += 1 }
-        try await client.execute(intent, returnedURL: url, store: vault)
-    }
+    public func onVault<T>(_ work: (NumberVault) throws -> T) throws -> T { try desk.onVault(work) }
+    public func available(_ type: String) -> Int { desk.available(type, prescriber: prescriber.key) }
+    public var pending: [NumberVault.Number] { desk.pending }
 
     // MARK: Composition
 

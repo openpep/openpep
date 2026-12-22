@@ -65,9 +65,13 @@ struct ConsultationDocumentReviewView: View {
         .frame(minWidth: 700, idealWidth: 940, minHeight: 540, idealHeight: 780)
         .interactiveDismissDisabled()
         .sheet(item: $signing) { window($0) }
-        .sheet(isPresented: $showsNumbers, onDismiss: { model.numbersClosed() }) {
-            if let store = model.registry, let prescriber = model.prescriptions.first?.prescriber {
-                SNCRNumbersView(store: store, prescriber: prescriber, allowsEnvironmentChange: !model.holdsNumber, onClose: { showsNumbers = false })
+        .sheet(isPresented: $showsNumbers, onDismiss: {
+            model.numbersClosed()
+            if model.wasAbandoned { onClose() }
+        }) {
+            if let desk = model.desk, let prescriber = model.prescriptions.first?.prescriber {
+                OpenPEPNumbersView(desk: desk, prescriber: prescriber, allowsEnvironmentChange: !model.holdsNumber, earlierNumbers: model.earlierNumbers,
+                    onClose: { showsNumbers = false })
             }
         }
         .sheet(item: $delivery, onDismiss: {

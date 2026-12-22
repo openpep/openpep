@@ -4,12 +4,19 @@ import OpenPEPDocumentos
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct RxNumbersView: View {
-    static let cnpjKey = "openpep.sncr.platform.cnpj"
+/// Balance, requests, transfer and backup of the vault, the same in both apps.
+public struct NumbersView: View {
+    public static let cnpjKey = "openpep.sncr.platform.cnpj"
     static let callback = URL(string: "https://rx.openpep.com.br/sncr/retorno")!
     static let page = URL(string: "https://rx.openpep.com.br/sncr/")!
-    @Bindable var model: RxModel
-    let onCompose: () -> Void
+    let desk: NumberDesk
+    let prescriber: CockpitPrescription.Prescriber
+    /// Where the CNPJ is filled in, for the message that asks for it.
+    let cnpjPlace: String
+    /// Nil when an interrupted emission goes on somewhere else, said in `pendingHelp`.
+    let onResume: ((NumberVault.Number) -> Void)?
+    let pendingHelp: String
+    let onGiveUp: (NumberVault.Number) throws -> Void
     @State private var type = "NRB"
     @State private var quantity = 10
     @State private var intent: SNCRClient.Intent?
@@ -23,41 +30,46 @@ struct RxNumbersView: View {
     @State private var restoring: RestoreFile?
     struct RestoreFile: Identifiable { let id = UUID(); let data: Data }
 
+    public init(desk: NumberDesk, prescriber: CockpitPrescription.Prescriber, cnpjPlace: String, pendingHelp: String,
+                onResume: ((NumberVault.Number) -> Void)?, onGiveUp: @escaping (NumberVault.Number) throws -> Void) {
+        self.desk = desk; self.prescriber = prescriber; self.cnpjPlace = cnpjPlace; self.pendingHelp = pendingHelp
+        self.onResume = onResume; self.onGiveUp = onGiveUp
+    }
     private var range: Bool { ["RCE", "RET"].contains(type) }
-    var body: some View {
+    public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if let issue = model.vaultIssue {
+                if let issue = desk.issue {
                     Label(issue, systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.red)
-                    Button("Tentar de novo") { model.openVault() }
+                    Button("Tentar de novo") { desk.open() }
                     Text("Enquanto isso, receitas simples e outros documentos continuam funcionando.").font(.callout).foregroundStyle(.secondary)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
                 if let notice { Text(notice).foregroundStyle(.secondary) }
                 balance
-                if !model.pending.isEmpty { pending }
+                if !desk.pending.isEmpty { pending }
                 request
                 history
                 backup
             }.padding(24).frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .navigationTitle("Meus números · " + (model.environment == .production ? "produção" : "ensaio"))
-        .confirmationDialog("Pedir números ao SNCR de \(model.environment.label)?", isPresented: $confirms, titleVisibility: .visible) {
+        .navigationTitle("Meus números · " + (desk.environment == .production ? "produção" : "ensaio"))
+        .confirmationDialog("Pedir números ao SNCR de \(desk.environment.label)?", isPresented: $confirms, titleVisibility: .visible) {
             Button("Continuar para o gov.br") { begin() }
-        } message: { Text((model.environment == .production ? "São números reais, vinculados ao seu registro e contados na sua cota. " : "") + "O pedido é registrado antes do envio e nunca é repetido em caso de dúvida.") }
+        } message: { Text((desk.environment == .production ? "São números reais, vinculados ao seu registro e contados na sua cota. " : "") + "O pedido é registrado antes do envio e nunca é repetido em caso de dúvida.") }
         .confirmationDialog("Abandonar este documento e inutilizar o número?", isPresented: Binding(get: { givingUp != nil }, set: { if !$0 { givingUp = nil } }), titleVisibility: .visible) {
-            Button("Inutilizar número", role: .destructive) { if let number = givingUp { attempt { try model.giveUp(number) } }; givingUp = nil }
+            Button("Inutilizar número", role: .destructive) { if let number = givingUp { attempt { try onGiveUp(number) } }; givingUp = nil }
         } message: { Text("O número não volta a ser oferecido.") }
         .confirmationDialog("Transferir os números disponíveis para outro aplicativo ou Mac?", isPresented: Binding(get: { transferring != nil }, set: { if !$0 { transferring = nil } }), titleVisibility: .visible) {
             Button("Transferir e salvar arquivo…") { if let type = transferring { transfer(type) }; transferring = nil }
         } message: { Text("Eles saem deste cofre e só valem onde o arquivo for importado. O arquivo contém os números: guarde-o com cuidado.") }
         .sheet(item: Binding(get: { intent.map(Login.init) }, set: { if $0 == nil { intent = nil } })) { login in
             VStack(spacing: 0) {
-                HStack { Text("gov.br · SNCR de \(model.environment.label)").font(.headline); Spacer(); Button("Cancelar") { cancel() } }.padding()
+                HStack { Text("gov.br · SNCR de \(desk.environment.label)").font(.headline); Spacer(); Button("Cancelar") { cancel() } }.padding()
                 SNCRAuthorizationView(intent: login.intent, onReturn: finish, onError: { message in error = message; cancel() })
             }.frame(width: 820, height: 720).interactiveDismissDisabled()
         }
-        .sheet(item: $restoring) { file in RxRestoreView(model: model, file: file.data) { restoring = nil } }
+        .sheet(item: $restoring) { file in RestoreNumbersView(desk: desk, file: file.data) { restoring = nil } }
         .alert("Chave de recuperação", isPresented: Binding(get: { recoveryKey != nil }, set: { if !$0 { recoveryKey = nil } })) {
             Button("Copiar") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(recoveryKey ?? "", forType: .string) }
             Button("Já anotei", role: .cancel) {}
@@ -71,8 +83,8 @@ struct RxNumbersView: View {
                 ForEach(SNCRNumbering.types, id: \.self) { type in
                     HStack {
                         Text(CockpitPrescription.names[type] ?? type); Spacer()
-                        Text("\(model.available(type))").monospacedDigit()
-                        Button("Transferir…") { transferring = type }.controlSize(.small).disabled(model.available(type) == 0)
+                        Text("\(desk.available(type, prescriber: prescriber.key))").monospacedDigit()
+                        Button("Transferir…") { transferring = type }.controlSize(.small).disabled(desk.available(type, prescriber: prescriber.key) == 0)
                     }
                 }
             }.padding(8)
@@ -81,18 +93,18 @@ struct RxNumbersView: View {
     private var pending: some View {
         GroupBox("Emissões interrompidas") {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(model.pending) { number in
+                ForEach(desk.pending) { number in
                     HStack {
                         VStack(alignment: .leading) {
                             Text("\(number.id) · \(CockpitPrescription.names[number.type] ?? number.type)")
                             Text(number.draft.map { $0.patient.name + " · " + $0.summary } ?? "").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Continuar") { model.resume(number); onCompose() }
+                        if let onResume { Button("Continuar") { onResume(number) } }
                         Button("Inutilizar…", role: .destructive) { givingUp = number }
                     }
                 }
-                Text("O número já está separado para cada receita. Continue de onde parou ou inutilize.").font(.callout).foregroundStyle(.secondary)
+                Text(pendingHelp).font(.callout).foregroundStyle(.secondary)
             }.padding(8)
         }
     }
@@ -105,7 +117,7 @@ struct RxNumbersView: View {
                     else { Stepper("Quantidade: \(quantity)", value: $quantity, in: 10...50, step: 5) }
                     Spacer()
                     Button("Pedir pelo gov.br…") { confirms = true }.buttonStyle(.borderedProminent)
-                        .disabled(sending || model.vault == nil || !model.prescriber.isComplete)
+                        .disabled(sending || desk.vault == nil || !prescriber.isComplete)
                 }
                 if sending { ProgressView("Registrando a resposta do SNCR…").controlSize(.small) }
                 Divider()
@@ -113,13 +125,13 @@ struct RxNumbersView: View {
                     Text("Se o login não abrir aqui, peça pelo navegador e importe o arquivo.").font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Link("Abrir a página", destination: Self.page)
-                    Button("Importar arquivo…") { importFile() }.disabled(model.vault == nil || !model.prescriber.isComplete)
+                    Button("Importar arquivo…") { importFile() }.disabled(desk.vault == nil || !prescriber.isComplete)
                 }
             }.padding(8)
         }
     }
     @ViewBuilder private var history: some View {
-        let requests = model.vaultVersion >= 0 ? model.vault?.requests ?? [] : []
+        let requests = desk.requests
         if !requests.isEmpty {
             GroupBox("Pedidos e importações") {
                 VStack(spacing: 8) {
@@ -143,7 +155,7 @@ struct RxNumbersView: View {
             HStack {
                 Text("Os números ficam cifrados neste Mac, e a chave não sai dele. Faça um backup depois de cada pedido.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("Fazer backup…") { makeBackup() }.disabled(model.vault == nil)
+                Button("Fazer backup…") { makeBackup() }.disabled(desk.vault == nil)
                 Button("Restaurar…") { attempt { if let data = try Self.open([.data]) { restoring = RestoreFile(data: data) } } }
             }.padding(8)
         }
@@ -164,18 +176,18 @@ struct RxNumbersView: View {
     private func attempt(_ work: () throws -> Void) { error = nil; notice = nil; do { try work() } catch { self.error = error.localizedDescription } }
     private func begin() {
         attempt {
-            let who = model.prescriber, cnpj = (model.defaults.string(forKey: Self.cnpjKey) ?? "").filter(\.isNumber)
-            guard !range || cnpj.count == 14 else { throw CockpitError.message("Este tipo exige o CNPJ do mantenedor da ferramenta. Informe em Ajustes › Emissão.") }
-            let value = SNCRClient.Intent(environment: model.environment, id: UUID(), state: UUID().uuidString + UUID().uuidString, createdAt: Date(), callback: Self.callback,
+            let who = prescriber, cnpj = (desk.defaults.string(forKey: Self.cnpjKey) ?? "").filter(\.isNumber)
+            guard !range || cnpj.count == 14 else { throw CockpitError.message("Este tipo exige o CNPJ do mantenedor da ferramenta. Informe em \(cnpjPlace).") }
+            let value = SNCRClient.Intent(environment: desk.environment, id: UUID(), state: UUID().uuidString + UUID().uuidString, createdAt: Date(), callback: Self.callback,
                 type: type, quantity: range ? 1000 : quantity, registration: who.crm, uf: who.uf, cnpj: cnpj)
-            try model.onVault { try $0.prepare(value, prescriber: who.key) }
+            try desk.onVault { try $0.prepare(value, prescriber: who.key) }
             intent = value
         }
     }
     private func cancel() {
         guard let value = intent else { return }
         intent = nil
-        do { try model.onVault { try $0.cancel(value.id) } } catch { self.error = error.localizedDescription }
+        do { try desk.onVault { try $0.cancel(value.id) } } catch { self.error = error.localizedDescription }
     }
     private func finish(_ url: URL) {
         guard !sending, let value = intent else { return }
@@ -183,8 +195,8 @@ struct RxNumbersView: View {
         Task { @MainActor in
             defer { sending = false }
             do {
-                try await model.requestNumbers(value, returned: url)
-                notice = model.vault?.requests.first { $0.id == value.id }.map { Self.label($0.state) + "." }
+                try await desk.request(value, returned: url)
+                notice = desk.vault?.requests.first { $0.id == value.id }.map { Self.label($0.state) + "." }
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -192,7 +204,7 @@ struct RxNumbersView: View {
         attempt {
             guard let data = try Self.open([.json]) else { return }
             let batch = try NumberBatch(file: data)
-            try model.onVault { try $0.importBatch(batch, prescriber: model.prescriber) }
+            try desk.onVault { try $0.importBatch(batch, prescriber: prescriber) }
             notice = "\(batch.quantity) números de \(CockpitPrescription.names[batch.type] ?? batch.type) importados. Apague o arquivo que você baixou."
         }
     }
@@ -201,7 +213,7 @@ struct RxNumbersView: View {
             // The place to save is chosen first: once the numbers leave the vault, the file is the only copy.
             guard let url = Self.destination("Números \(CockpitPrescription.names[type] ?? type).json") else { return }
             try Data().write(to: url)
-            let data = try model.onVault { try $0.transfer(type, prescriber: model.prescriber).file() }
+            let data = try desk.onVault { try $0.transfer(type, prescriber: prescriber).file() }
             do { try data.write(to: url) } catch {
                 // The file system refused after accepting: the numbers go to the clipboard rather than being lost.
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(String(decoding: data, as: UTF8.self), forType: .string)
@@ -213,7 +225,7 @@ struct RxNumbersView: View {
     private func makeBackup() {
         attempt {
             guard let url = Self.destination("Backup dos números \(Date().formatted(.iso8601.year().month().day())).openpeprx") else { return }
-            let result = try model.onVault { try $0.backup() }
+            let result = try desk.onVault { try $0.backup() }
             try result.file.write(to: url, options: .atomic)
             recoveryKey = result.recoveryKey
         }
@@ -230,8 +242,8 @@ struct RxNumbersView: View {
     }
 }
 
-struct RxRestoreView: View {
-    let model: RxModel
+struct RestoreNumbersView: View {
+    let desk: NumberDesk
     let file: Data
     let onClose: () -> Void
     @State private var key = ""
@@ -251,7 +263,7 @@ struct RxRestoreView: View {
                 Spacer()
                 Button("Cancelar", action: onClose).keyboardShortcut(.cancelAction)
                 Button("Restaurar") {
-                    do { try model.restore(file, recoveryKey: key, nothingIssuedSince: sure); onClose() } catch { self.error = error.localizedDescription }
+                    do { try desk.restore(file, recoveryKey: key, nothingIssuedSince: sure); onClose() } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.borderedProminent).disabled(key.isEmpty)
             }
         }.padding(24).frame(width: 540)

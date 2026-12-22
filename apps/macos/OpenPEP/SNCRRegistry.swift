@@ -3,8 +3,8 @@
 import Foundation
 import OpenPEPDocumentos
 
-// Optional local registry; old vaults are unchanged until the first explicit request.
-// A number never becomes available again after reservation, including interrupted signing.
+// Numbers requested before OpenPEP had a vault of its own (OpenPEPNumbers). It only finishes what was already reserved here:
+// nothing new is requested or reserved, and the free numbers are not copied, because the folder may exist on two Macs.
 struct SNCRRegistry: Codable {
     var format = "openpep-sncr-registry-v1"
     var vaultID: String
@@ -80,18 +80,6 @@ struct SNCRRegistry: Codable {
             }
         }
     }
-    mutating func reserve(prescriber: String, type: String, documentID: UUID, contentHash: String) throws -> String {
-        if let existing = numbers.first(where: { $0.documentID == documentID }) {
-            guard existing.prescriber == prescriber, existing.type == type, existing.contentHash == contentHash,
-                  existing.state == "reserved" else { throw CockpitError.invalidRegistry }
-            return existing.id
-        }
-        guard let index = numbers.firstIndex(where: { $0.prescriber == prescriber && $0.type == type && $0.state == "available" }) else {
-            throw CockpitError.message("Não há números disponíveis para este tipo de receita e prescritor.")
-        }
-        numbers[index].state = "reserved"; numbers[index].documentID = documentID; numbers[index].contentHash = contentHash
-        return numbers[index].id
-    }
     mutating func confirm(documentID: UUID, contentHash: String, pdfHash: String) throws {
         guard let index = numbers.firstIndex(where: { $0.documentID == documentID }),
               numbers[index].state == "reserved", numbers[index].contentHash == contentHash,
@@ -153,34 +141,5 @@ struct SNCRRegistryStore {
         if let coordinationError { throw coordinationError }
         guard let result else { throw CockpitError.invalidRegistry }
         return try result.get()
-    }
-}
-
-extension SNCRRegistryStore: NumberLedgerStore {
-    func claim(_ intent: SNCRClient.Intent) throws {
-        try update { registry in
-            guard let i = registry.requests.firstIndex(where: { $0.id == intent.id }), registry.requests[i].state == "prepared",
-                  registry.requests[i].type == intent.type, registry.requests[i].quantity == intent.quantity else {
-                throw CockpitError.message("Este pedido já foi processado. Confira o registro de números.")
-            }
-            registry.requests[i].state = "sending"
-        }
-    }
-    /// The vault registry is a plain file: it keeps the outcome, never the answer's body.
-    func keepResponse(_ body: Data, http: Int, for intent: SNCRClient.Intent) throws {}
-    func finish(_ intent: SNCRClient.Intent, outcome: SNCRClient.Outcome, http: Int?) throws {
-        try update { registry in
-            guard let i = registry.requests.firstIndex(where: { $0.id == intent.id }), registry.requests[i].state == "sending" else { throw CockpitError.invalidRegistry }
-            let kept = Set(registry.numbers.map { SNCRNumbering.canonical($0.id) })
-            registry.requests[i].http = http
-            switch outcome {
-            case let .received(numbers) where !numbers.contains(where: { kept.contains(SNCRNumbering.canonical($0)) }):
-                registry.requests[i].state = "received"
-                registry.numbers += numbers.map { .init(id: $0, requestID: intent.id, prescriber: registry.requests[i].prescriber, type: intent.type) }
-            case .received, .quarantine: registry.requests[i].state = "quarantine"
-            case .refused: registry.requests[i].state = "refused"
-            case .notSent, .uncertain: registry.requests[i].state = "uncertain"
-            }
-        }
     }
 }
