@@ -5,7 +5,7 @@ import OpenPEPDocumentos
 import SwiftUI
 
 public struct RxRootView: View {
-    enum Place: Hashable { case compose, patients, documents, numbers }
+    enum Place: Hashable { case compose, patients, documents, numbers, signer }
     @Bindable var model: RxModel
     @State private var place: Place? = .compose
     public init(model: RxModel) { self.model = model }
@@ -18,6 +18,7 @@ public struct RxRootView: View {
                 Label("Pacientes", systemImage: "person.2").tag(Place.patients)
                 Label("Documentos", systemImage: "doc.text").tag(Place.documents)
                 Label("Meus números", systemImage: "number").badge(model.pending.count).tag(Place.numbers)
+                Label("Assinador", systemImage: "signature").tag(Place.signer)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
@@ -32,11 +33,12 @@ public struct RxRootView: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
             VStack(spacing: 0) {
-                if model.environment == .homologation {
+                // The Assinador signs any PDF for real, with nothing of the prescriber or of the rehearsal.
+                if place != .signer, model.environment == .homologation {
                     Label("Ensaio: os documentos saem marcados e não têm validade clínica.", systemImage: "testtube.2")
                         .font(.callout).frame(maxWidth: .infinity).padding(.vertical, 7).background(Color.orange.opacity(0.14))
                 }
-                if !model.prescriber.isComplete {
+                if place != .signer, !model.prescriber.isComplete {
                     HStack {
                         Text("Preencha seus dados para começar a emitir.")
                         SettingsLink { Text("Abrir Ajustes…") }
@@ -47,6 +49,7 @@ public struct RxRootView: View {
                 case .patients: RxPatientsView(model: model) { place = .compose }
                 case .documents: RxDocumentsView(model: model) { place = .compose }
                 case .numbers: RxNumbersView(model: model) { place = .compose }
+                case .signer: AssinadorView(note: "Para qualquer documento, inclusive pessoal. Nada é ligado a um paciente nem guardado em Documentos.")
                 }
             }
         }
@@ -80,7 +83,7 @@ public struct RxSettingsView: View {
         TabView(selection: $pane) {
             Tab("Dados do médico", systemImage: "person.text.rectangle", value: Pane.doctor) {
                 closable { ScrollView { DoctorProfileSettingsView(defaults: model.defaults, postalCodeSearch: PostalCodeLookup.fetch, postalCodeAllowed: $findsAddress,
-                    draft: $doctor, showsStamp: false, onSave: model.doctorSaved).padding(24) } }
+                    draft: $doctor, onSave: model.doctorSaved).padding(24) } }
             }
             Tab("Emissão", systemImage: "checkmark.seal", value: Pane.issuing) {
                 closable { Form {

@@ -9,7 +9,6 @@ public struct DoctorProfileSettingsView: View {
     private let defaults: UserDefaults
     private let postalCodeSearch: PostalAddressFields.Search?
     private let postalCodeAllowed: Binding<Bool>?
-    private let showsStamp: Bool
     private let onSave: () -> Void
     private let draft: Binding<DoctorProfile>?
     @State private var ownDraft: DoctorProfile
@@ -21,8 +20,8 @@ public struct DoctorProfileSettingsView: View {
 
     /// `draft` keeps the edits outside this view, for a screen that may drop it before they are saved.
     public init(defaults: UserDefaults = .standard, postalCodeSearch: PostalAddressFields.Search? = nil, postalCodeAllowed: Binding<Bool>? = nil, draft: Binding<DoctorProfile>? = nil,
-                showsStamp: Bool = true, onSave: @escaping () -> Void = {}) {
-        self.draft = draft; self.showsStamp = showsStamp; self.onSave = onSave
+                onSave: @escaping () -> Void = {}) {
+        self.draft = draft; self.onSave = onSave
         self.postalCodeSearch = postalCodeSearch; self.postalCodeAllowed = postalCodeAllowed
         self.defaults = defaults
         let profile = DoctorProfileStore.load(defaults: defaults)
@@ -104,7 +103,7 @@ public struct DoctorProfileSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            PreferredCertificateSettings(showsStamp: showsStamp)
+            PreferredCertificateSettings()
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Text(profile == savedProfile ? "Dados salvos" : "Alterações não salvas")

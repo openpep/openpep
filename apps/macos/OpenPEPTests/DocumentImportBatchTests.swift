@@ -67,7 +67,7 @@ struct DocumentImportBatchTests {
         let pdf = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
         pdf.beginPDFPage(nil); pdf.fill(CGRect(x: 72, y: 600, width: 200, height: 20)); pdf.endPDFPage(); pdf.closePDF()
         let original = loose as Data
-        #expect(LoosePDFSigning.refusal(for: original) == nil)
+        #expect(LoosePDF.refusal(for: original) == nil)
         let identity = try DocumentCertificatesTests.syntheticIdentity()
         let invisible = try await CockpitPDFRenderer().prepareSignature(original)
         let stamped = try await DocumentStamp.preparer().prepare(original, appearance: .init(page: 1, x: 0.1, y: 0.1,
@@ -88,13 +88,13 @@ struct DocumentImportBatchTests {
             #expect(stored == signed)
             try LocalPDFSigner.verifyPDF(stored, certificate: identity.certificate)
             // A signed PDF is refused before signing, and by both preparers.
-            #expect(LoosePDFSigning.refusal(for: stored) != nil)
+            #expect(LoosePDF.refusal(for: stored) != nil)
             await #expect(throws: (any Error).self) { _ = try await DocumentStamp.preparer().prepare(stored, appearance: nil) }
             await #expect(throws: (any Error).self) { _ = try await CockpitPDFRenderer().prepareSignature(stored) }
             SignedPDFStaging.remove(source)
             #expect(!FileManager.default.fileExists(atPath: source.deletingLastPathComponent().path))
         }
-        #expect(LoosePDFSigning.refusal(for: Data("%PDF-1.7\n%%EOF\n".utf8)) != nil)
+        #expect(LoosePDF.refusal(for: Data("%PDF-1.7\n%%EOF\n".utf8)) != nil)
     }
 
     @Test("copies opaque, extensionless and empty files into raw without changing bytes")

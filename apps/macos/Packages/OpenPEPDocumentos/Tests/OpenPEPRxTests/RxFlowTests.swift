@@ -272,7 +272,7 @@ import Testing
         for _ in 0..<8 { try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded() }
         func find(_ view: NSView) -> NSOutlineView? { view as? NSOutlineView ?? view.subviews.lazy.compactMap(find).first }
         let list = try #require(find(host))
-        #expect((0..<list.numberOfRows).map { row in list.item(atRow: row).map { list.delegate?.outlineView?(list, shouldSelectItem: $0) ?? true } ?? false } == [true, true, true, true])
+        #expect((0..<list.numberOfRows).map { row in list.item(atRow: row).map { list.delegate?.outlineView?(list, shouldSelectItem: $0) ?? true } ?? false } == [true, true, true, true, true])
     }
 
     @Test func crmTakesNumberAndUFApartAndKeepsOneText() {
@@ -375,6 +375,7 @@ import Testing
         try await picture(RxRootView(model: model, place: .numbers), "numeros")
         try await picture(RxRootView(model: model, place: .documents), "documentos")
         try await picture(RxRootView(model: model, place: .patients), "pacientes")
+        try await picture(RxRootView(model: model, place: .signer), "assinador")
         try await picture(RxDeliveryView(model: model, records: model.store.records) {}, "enviar")
         try await picture(RxPatientEditor(model: model, patient: Self.patient()) { _ in }, "paciente")
     }
