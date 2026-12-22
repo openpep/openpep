@@ -248,6 +248,16 @@ import Testing
         #expect(!model.suggestions(for: item).contains { $0.id == first.id } && model.store.records.count == 1)
     }
 
+    @Test func whatsAppOpensTheChatOfThePhoneInTheRegistry() throws {
+        // The registry writes phones without the country code; the link must carry it, whole.
+        let phone = try #require(ContactDestination.whatsApp(PatientInputText.brazilianPhone("11900000001")))
+        #expect(phone == "+5511900000001")
+        let url = try #require(DocumentHandoff.whatsAppURL(to: phone, message: "Olá"))
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "phone" }?.value == "5511900000001")
+        #expect(DocumentHandoff.whatsAppURL(to: "11900000001", message: "Olá") == nil)
+        #expect(ContactDestination.whatsApp("90000-0001") == nil && ContactDestination.whatsApp("+351 900 000 001") == "+351900000001")
+    }
+
     @Test func aChangedPDFIsNotDelivered() async throws {
         let model = try model(), identity = try syntheticIdentity(); try compose(model, types: []); try await model.review()
         let item = try await model.prepare(model.reviewing[0]); try await model.finish(item, signed: signed(item, model, identity: identity))

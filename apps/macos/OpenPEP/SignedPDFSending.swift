@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import OpenPEPDocumentos
 import SwiftUI
 
 /// The Assinador's "Enviar…": the signed PDF goes by e-mail or WhatsApp, to a patient of the open record or to anyone,
@@ -149,9 +150,6 @@ struct SignedPDFSendView: View {
         guard !value.isEmpty,
               let option = TelemedicineContactResolver.option(for: PatientContact(type: channel, value: value, authorizedForCare: false))
         else { return nil }
-        guard channel == .phone else { return option.destination }
-        if option.destination.hasPrefix("+") { return option.destination.dropFirst().first == "0" ? nil : option.destination }
-        let digits = option.destination.drop { $0 == "0" }
-        return (10...11).contains(digits.count) ? "+55" + digits : nil
+        return channel == .phone ? ContactDestination.whatsApp(value) : option.destination
     }
 }

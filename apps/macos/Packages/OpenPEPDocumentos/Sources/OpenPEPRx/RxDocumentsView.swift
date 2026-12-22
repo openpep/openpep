@@ -101,7 +101,7 @@ struct RxDeliveryView: View {
     @State private var service: NSSharingService?
     @State private var error: String?
     private var patient: RxPatient? { model.store.patient(records.first?.draft.patientID) }
-    private var phone: String? { ContactDestination.phone(patient?.document.phone ?? "") }
+    private var phone: String? { ContactDestination.whatsApp(patient?.document.phone ?? "") }
     private var email: String? { ContactDestination.email(patient?.email ?? "") }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
