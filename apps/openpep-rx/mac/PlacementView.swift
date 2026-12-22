@@ -128,6 +128,12 @@ final class PlacementView: PDFView {
         }
     }
 
+    /// Whether a window point falls on the placed stamp, which is then dragged instead of the document.
+    func isOnPlacedStamp(_ locationInWindow: NSPoint) -> Bool {
+        guard let placed, let frame = frame(of: placed) else { return false }
+        return frame.contains(convert(locationInWindow, from: nil))
+    }
+
     func clearPlaced() {
         if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
         if grabOffset != nil { NSCursor.pop() }

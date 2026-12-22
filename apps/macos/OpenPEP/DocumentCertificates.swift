@@ -42,15 +42,26 @@ struct DocumentCertificate: Identifiable, Sendable {
         }.filter { source == .vidaas || $0.icp }
     }
 
-    /// The certificates of both sources, VIDaaS first, for screens that only show or pick names. Each source is
-    /// read on its own: a keychain that cannot be read never hides VIDaaS, and the VIDaaS error is shown only
-    /// when nothing at all is found.
-    static func allIdentities(bundle: Bundle = .main) throws -> [LocalPDFSigner.Identity] {
-        let vidaas = Result { try LocalPDFSigner.identities(from: .vidaas) }
-        let keychain = Result { try listNow(.keychain, anchors: anchors(bundle: bundle)).map(\.identity) }
-        let found = ((try? vidaas.get()) ?? []) + ((try? keychain.get()) ?? [])
-        if found.isEmpty, case .failure(let error) = vidaas { throw error }
-        return found
+    /// The certificates of both sources, for screens that only show or pick names, read away from the main thread and
+    /// the keychain first: it answers at once, while a VIDaaS Connect that is open but not answering can hold the token
+    /// query for half a minute. `update` gets what was found so far after each source. Each source is read on its own:
+    /// a keychain that cannot be read never hides VIDaaS, and the VIDaaS error is thrown only when nothing at all is found.
+    @MainActor static func allIdentities(bundle: Bundle = .main, update: ([LocalPDFSigner.Identity]) -> Void) async throws {
+        let anchors = Result { try anchors(bundle: bundle) }
+        var found: [LocalPDFSigner.Identity] = []
+        var vidaasError: Error?
+        for source in [LocalPDFSigner.Source.keychain, .vidaas] {
+            do {
+                found += try await Task.detached(priority: .userInitiated) {
+                    source == .vidaas ? try LocalPDFSigner.identities(from: .vidaas)
+                        : try listNow(.keychain, anchors: anchors.get()).map(\.identity)
+                }.value
+                update(found)
+            } catch {
+                if source == .vidaas { vidaasError = error }
+            }
+        }
+        if found.isEmpty, let vidaasError { throw vidaasError }
     }
 }
 
@@ -70,6 +81,16 @@ enum DocumentStamp {
         }
         return PDFPreparer(script: resources.appendingPathComponent("assinatura-pdf.js"),
                            assets: files.mapValues { resources.appendingPathComponent($0) })
+    }
+
+    /// The bytes to sign, with or without a stamp. With `dated`, as in the OpenPEP Assinador, one instant goes to the stamp's
+    /// date line and the PDF's /M; the signature then also gets the CMS signing time (LocalPDFSigner.sign(signingTime:)).
+    @MainActor static func prepare(_ pdf: Data, appearance: PDFPreparer.Appearance?, dated: Bool, with preparer: PDFPreparer,
+                                   now: Date = Date()) async throws -> LocalPDFSignaturePreparation {
+        var appearance = appearance
+        if dated { appearance?.time = PDFPreparer.stampTime(now) }
+        let prepared = try await preparer.prepare(pdf, appearance: appearance, date: now, dated: dated)
+        return try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
     }
 
     /// The ICP-Brasil mark only when the chain was checked; otherwise the OpenPEP mark.
