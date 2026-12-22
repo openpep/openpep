@@ -52,15 +52,18 @@ public struct RxSettingsView: View {
     @AppStorage private var format: String
     @State private var confirms: SNCREnvironment?
     @State private var error: String?
-    public init(model: RxModel) {
-        self.model = model
+    enum Pane { case doctor, issuing }
+    @State private var pane: Pane
+    public init(model: RxModel) { self.init(model: model, pane: .doctor) }
+    init(model: RxModel, pane: Pane) {
+        self.model = model; _pane = State(initialValue: pane)
         _cnpj = AppStorage(wrappedValue: "", RxNumbersView.cnpjKey, store: model.defaults)
         _format = AppStorage(wrappedValue: SignatureProfile.Format.cms.rawValue, RxModel.formatKey, store: model.defaults)
     }
     public var body: some View {
-        TabView {
-            Tab("Dados do médico", systemImage: "person.text.rectangle") { ScrollView { DoctorProfileSettingsView(defaults: model.defaults).padding(24) } }
-            Tab("Emissão", systemImage: "checkmark.seal") {
+        TabView(selection: $pane) {
+            Tab("Dados do médico", systemImage: "person.text.rectangle", value: Pane.doctor) { ScrollView { DoctorProfileSettingsView(defaults: model.defaults).padding(24) } }
+            Tab("Emissão", systemImage: "checkmark.seal", value: Pane.issuing) {
                 Form {
                     Section("Ambiente") {
                         Picker("Documentos", selection: Binding(get: { model.environment }, set: { if $0 != model.environment { confirms = $0 } })) {

@@ -215,6 +215,7 @@ import Testing
         let model = try model(), identity = try syntheticIdentity(); try compose(model); try stock(model, "NRB", syntheticNumbers(12))
         let settings = RxSettingsView(model: model)
         try await picture(RxRootView(model: model), "emissao"); try await picture(settings, "ajustes")
+        try await picture(RxSettingsView(model: model, pane: .issuing), "ajustes-emissao")
         try await model.review()
         let item = try await model.prepare(model.reviewing[2]); try await model.finish(item, signed: signed(item, model, identity: identity))
         try await picture(RxRootView(model: model), "revisao")
@@ -232,6 +233,11 @@ import Testing
         if name != "enviar" && name != "paciente" { window.setContentSize(NSSize(width: 1180, height: 800)) }
         for _ in 0..<12 { try await Task.sleep(for: .milliseconds(60)); host.layoutSubtreeIfNeeded() }
         #expect(host.bounds.width > 100 && host.bounds.height > 100)
+        if name == "revisao" { // PDFView draws outside this capture, so its document is checked instead.
+            func find(_ view: NSView) -> PDFView? { view as? PDFView ?? view.subviews.lazy.compactMap(find).first }
+            let page = try #require(find(host)?.document?.page(at: 0))
+            #expect(page.string?.contains("Soro fisiológico") == true)
+        }
         if let folder = ProcessInfo.processInfo.environment["OPENPEP_RX_SAMPLES"], let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: image)
             try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: "tela-\(name).png"))
