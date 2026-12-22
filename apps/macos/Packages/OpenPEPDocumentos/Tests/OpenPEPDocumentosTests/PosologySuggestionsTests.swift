@@ -37,6 +37,22 @@ struct PosologySuggestionsTests {
         #expect(PosologySuggestion.all(for: list.draft.medications[0], own: nil, common: nil).isEmpty)
     }
 
+    @Test func aClickReplacesOnlyWhatCameFromAnotherButton() throws {
+        let own = OwnPosologies([.init(date: day(0), patientName: "Paciente Um", medications: [item("Tomar 1 comprimido por via oral às 7 h.")])])
+        var medication = item()
+        let all = PosologySuggestion.all(for: medication, own: own, common: try CommonPosologies.load())
+        let mine = try #require(all.first), usual = try #require(all.first { !$0.isOwn && $0.plan.quantity != nil })
+        #expect(mine.isOwn && mine.title == "1 comprimido às 7 h" && usual.title == usual.plan.label)
+        #expect(!medication.asksBeforeUsing(usual, among: all)); medication.use(usual, among: all)
+        #expect(medication.posologia == usual.plan.text && medication.quantidade == usual.plan.quantity.map(String.init))
+        // Between buttons there is no question, and the quantity of the first does not stay.
+        #expect(!medication.asksBeforeUsing(mine, among: all)); medication.use(mine, among: all)
+        #expect(medication.posologia == mine.plan.text && medication.quantidade.isEmpty)
+        medication.posologia += " Com água."
+        #expect(medication.asksBeforeUsing(usual, among: all))
+        #expect(PosologySuggestion.all(for: medication, own: own, common: nil, hidden: [mine.id]).isEmpty)
+    }
+
     /// What the sources state is checked again on the file that ships.
     @Test func everyCommonPosologyIsCoherent() throws {
         let common = try CommonPosologies.load()

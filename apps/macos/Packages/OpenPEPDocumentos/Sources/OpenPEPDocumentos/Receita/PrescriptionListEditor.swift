@@ -8,13 +8,17 @@ public struct PrescriptionListEditor: View {
     public let catalog: CockpitMedicationCatalog?
     @Binding public var showsDetails: Bool
     @Binding public var error: String?
+    private let posologies: PosologySource?
+    @State private var preview: (id: UUID, text: String)?
     @State private var requests: [UUID: Int] = [:]
     @State private var confirmingSimple: CockpitPrescription.Medication?
     @State private var pendingSelection: (UUID, Replacement)?
 
     private enum Replacement { case entry(CockpitMedicationCatalog.Entry), choice(MedicationChoice), typed(String) }
 
-    public init(composition: Binding<UnifiedPrescription>, catalog: CockpitMedicationCatalog?, showsDetails: Binding<Bool>, error: Binding<String?>) {
+    public init(composition: Binding<UnifiedPrescription>, catalog: CockpitMedicationCatalog?, showsDetails: Binding<Bool>, error: Binding<String?>,
+                posologies: PosologySource? = nil) {
+        self.posologies = posologies
         _composition = composition; self.catalog = catalog; _showsDetails = showsDetails; _error = error
     }
 
@@ -79,6 +83,7 @@ public struct PrescriptionListEditor: View {
     }
     private func medicationRow(_ medication: CockpitPrescription.Medication) -> some View {
         let item = medicationBinding(medication.id)
+        let suggestions = posologies?.suggestions(medication) ?? PosologySuggestion.all(for: medication, own: nil, common: nil)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -89,7 +94,7 @@ public struct PrescriptionListEditor: View {
                     } onType: { name in
                         if medication.posologia.isEmpty { apply(.typed(name), id: medication.id) } else { pendingSelection = (medication.id, .typed(name)) }
                     }
-                    TextField("Posologia — escreva livremente ou use um atalho abaixo", text: item.posologia, axis: .vertical)
+                    TextField("Posologia", text: item.posologia, prompt: Text(preview?.id == medication.id ? preview?.text ?? "" : "Posologia: escreva livremente ou escolha abaixo"), axis: .vertical)
                         .lineLimit(3...12).textFieldStyle(.roundedBorder).controlSize(.large)
                         .accessibilityLabel("Posologia")
                 }.frame(maxWidth: .infinity)
@@ -102,6 +107,10 @@ public struct PrescriptionListEditor: View {
                             .buttonStyle(.borderless).accessibilityLabel("Remover " + medication.printedName)
                     }
                 }.frame(width: 95)
+            }
+            if !suggestions.isEmpty || medication.posologia.contains("__") {
+                PosologyButtons(medication: item, suggestions: suggestions,
+                    onHide: { posologies?.hide($0) }, onPreview: { preview = $0.map { (medication.id, $0) } })
             }
             typeChoice(medication)
             if let catalog {

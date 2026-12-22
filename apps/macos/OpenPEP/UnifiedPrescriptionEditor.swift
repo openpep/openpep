@@ -10,6 +10,12 @@ struct UnifiedPrescriptionEditor: View {
     let encounterID: String?
     let authorizationURL: URL?
     let onArchive: (PreparedClinicalDocument) throws -> URL
+    /// Whose finalized consultations give the doctor's own dosages.
+    let posologyPatients: [PatientSummary]
+    private static let commonPosologies = try? CommonPosologies.load()
+    private static let hiddenPosologiesKey = "openpep.posologies.hidden"
+    @State private var ownPosologies: OwnPosologies?
+    @State private var hiddenPosologies = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenPosologiesKey) ?? [])
     @State private var composition: UnifiedPrescription?
     @State private var catalog: CockpitMedicationCatalog?
     @State private var error: String?
@@ -27,10 +33,11 @@ struct UnifiedPrescriptionEditor: View {
     @State private var preparing = false
     @State private var preflightRenderer = CockpitPDFRenderer()
 
-    init(text: Binding<String>, patient: PatientSummary, encounterID: String?, authorizationURL: URL?,
+    init(text: Binding<String>, patient: PatientSummary, encounterID: String?, authorizationURL: URL?, posologyPatients: [PatientSummary] = [],
          onArchive: @escaping (PreparedClinicalDocument) throws -> URL) {
         _text = text; self.patient = patient; self.encounterID = encounterID
         self.authorizationURL = authorizationURL; self.onArchive = onArchive
+        self.posologyPatients = posologyPatients
         _composition = State(initialValue: try? UnifiedPrescription(patient: patient, text: text.wrappedValue))
         _catalog = State(initialValue: Self.bundledCatalog)
         _lastWritten = State(initialValue: text.wrappedValue)
@@ -78,7 +85,13 @@ struct UnifiedPrescriptionEditor: View {
                     Text("Esta lista já iniciou a emissão. Continue a revisão para guardar os documentos pendentes.").font(.callout)
                 }
                 if let list = Binding($composition) {
-                    PrescriptionListEditor(composition: list, catalog: catalog, showsDetails: $showsDetails, error: $error)
+                    PrescriptionListEditor(composition: list, catalog: catalog, showsDetails: $showsDetails, error: $error,
+                        posologies: PosologySource(suggestions: {
+                            PosologySuggestion.all(for: $0, own: ownPosologies, common: Self.commonPosologies, hidden: hiddenPosologies)
+                        }, hide: { item in
+                            hiddenPosologies.insert(item.id)
+                            UserDefaults.standard.set(hiddenPosologies.sorted(), forKey: Self.hiddenPosologiesKey)
+                        }))
                         .disabled(composition.locked || preparing)
                 }
                 HStack {
@@ -92,6 +105,11 @@ struct UnifiedPrescriptionEditor: View {
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
         }
         .task { loadPending(); if composition == nil { load() }; if catalog == nil { do { catalog = try CockpitMedicationCatalog.load() } catch { self.error = error.localizedDescription } } }
+        .task {
+            // Reading every finalized consultation takes a while in a large vault.
+            let patients = posologyPatients
+            ownPosologies = await Task.detached(priority: .utility) { OwnPosologies(patients: patients) }.value
+        }
         .onChange(of: selectedDocument) { _, index in
             if documents.indices.contains(index) { visited.insert(documents[index].id) }
         }

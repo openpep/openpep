@@ -223,6 +223,7 @@ public struct RxIssuing: Identifiable, Sendable {
 
     static let hiddenPosologiesKey = "openpep.rx.posologies.hidden"
     /// Rebuilt from the archive when it grows; nothing about earlier patients is kept apart from it.
+    private var hiddenChanges = 0
     @ObservationIgnored private var own: (records: Int, environment: SNCREnvironment, hidden: Int, value: OwnPosologies)?
     private var ownPosologies: OwnPosologies {
         let hidden = Set(defaults.stringArray(forKey: Self.hiddenPosologiesKey) ?? []), records = store.records
@@ -236,14 +237,15 @@ public struct RxIssuing: Identifiable, Sendable {
     }
     /// Dosages offered for an item: what the doctor already signed for the same drug, then the usual ones.
     public func suggestions(for medication: CockpitPrescription.Medication) -> [PosologySuggestion] {
-        PosologySuggestion.all(for: medication, own: ownPosologies, common: commonPosologies)
+        _ = hiddenChanges
+        return PosologySuggestion.all(for: medication, own: ownPosologies, common: commonPosologies)
     }
     /// Stops offering one of the doctor's own texts. The signed documents stay as they are.
     public func hide(_ suggestion: PosologySuggestion) {
         guard case .own = suggestion.origin else { return }
         let hidden = defaults.stringArray(forKey: Self.hiddenPosologiesKey) ?? []
         if !hidden.contains(suggestion.id) { defaults.set(hidden + [suggestion.id], forKey: Self.hiddenPosologiesKey) }
-        own = nil
+        own = nil; hiddenChanges += 1
     }
 
     // MARK: Issuing
