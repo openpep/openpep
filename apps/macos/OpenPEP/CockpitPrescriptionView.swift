@@ -26,6 +26,7 @@ struct CockpitPrescriptionView: View {
     @State private var storedURLs: [URL] = []
     @State private var identities: [LocalPDFSigner.Identity] = []
     @State private var selectedIdentity = ""
+    @State private var loadingIdentities = false
     @State private var choosingMedication: UUID?
     @State private var assistedCatalog: CockpitMedicationCatalog?
     @State private var error: String?
@@ -81,7 +82,8 @@ struct CockpitPrescriptionView: View {
                             Text("Selecione o certificado do VIDaaS").tag("")
                             ForEach(identities) { Text($0.name).tag($0.id) }
                         }
-                        Button("Atualizar certificados") { loadIdentities() }.disabled(busy)
+                        Button("Atualizar certificados") { loadIdentities() }.disabled(busy || loadingIdentities)
+                        if loadingIdentities { ProgressView().controlSize(.small).help("Procurando certificados no Keychain e no VIDaaS Connect") }
                     }
                 }
                 HStack {
@@ -313,9 +315,18 @@ struct CockpitPrescriptionView: View {
             onFreeze(); render()
         } catch { self.error = error.localizedDescription }
     }
+    /// The keychain shows up at once; VIDaaS Connect, when open but not answering, can take half a minute.
     private func loadIdentities() {
-        do { identities = try DocumentCertificate.allIdentities(); if identities.isEmpty { error = "Nenhum certificado disponível. Abra o VIDaaS Connect e atualize a lista." } }
-        catch { self.error = error.localizedDescription }
+        guard !loadingIdentities else { return }
+        loadingIdentities = true
+        Task { @MainActor in
+            defer { loadingIdentities = false }
+            do {
+                var found: [LocalPDFSigner.Identity] = []
+                try await DocumentCertificate.allIdentities { found = $0; identities = $0 }
+                if found.isEmpty { identities = []; error = "Nenhum certificado disponível. Abra o VIDaaS Connect e atualize a lista." }
+            } catch { self.error = error.localizedDescription }
+        }
     }
     private func sign() {
         guard let prepared = signaturePreparation, let identity = identities.first(where: { $0.id == selectedIdentity }),

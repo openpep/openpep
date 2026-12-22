@@ -183,6 +183,7 @@ struct FirstRunSetupView: View {
     @State private var doctorMessage: String?
     @State private var certificates: [String]?
     @State private var certificateIssue: String?
+    @State private var checkingCertificates = false
     @AppStorage(AITextSettings.decisionCodingKey) private var decisionCoding = false
     @AppStorage(AITextSettings.decisionJevKey) private var decisionJev = false
     @State private var jevKey = ""
@@ -397,10 +398,15 @@ struct FirstRunSetupView: View {
         section("Assinatura digital", done: certificates?.isEmpty == false, optional: true) {
             Text("Para assinar documentos, abra o VIDaaS Connect e deixe o certificado disponível neste Mac. O OpenPEP só verifica se há um certificado; não guarda PIN nem senha.")
                 .foregroundStyle(.secondary)
-            Button("Verificar certificado") { checkCertificates() }
+            HStack {
+                Button("Verificar certificado") { checkCertificates() }.disabled(checkingCertificates)
+                if checkingCertificates { ProgressView("Procurando certificados…").controlSize(.small) }
+            }
             if let certificates {
                 if certificates.isEmpty {
-                    Text("Nenhum certificado disponível agora. Abra o VIDaaS Connect e verifique de novo.")
+                    if !checkingCertificates {
+                        Text("Nenhum certificado disponível agora. Abra o VIDaaS Connect e verifique de novo.")
+                    }
                 } else {
                     ForEach(certificates, id: \.self) { Label($0, systemImage: "checkmark.seal") }
                 }
@@ -467,9 +473,16 @@ struct FirstRunSetupView: View {
         }
     }
 
+    /// The keychain shows up at once; VIDaaS Connect, when open but not answering, can take half a minute.
     private func checkCertificates() {
+        guard !checkingCertificates else { return }
+        checkingCertificates = true
         certificateIssue = nil
-        do { certificates = try DocumentCertificate.allIdentities().map(\.name) }
-        catch { certificates = nil; certificateIssue = error.localizedDescription }
+        certificates = nil
+        Task { @MainActor in
+            defer { checkingCertificates = false }
+            do { try await DocumentCertificate.allIdentities { certificates = $0.map(\.name) } }
+            catch { certificates = nil; certificateIssue = error.localizedDescription }
+        }
     }
 }
