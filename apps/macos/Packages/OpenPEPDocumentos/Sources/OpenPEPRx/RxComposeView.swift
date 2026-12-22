@@ -16,6 +16,7 @@ struct RxComposeView: View {
     @State private var naming = false
     @State private var templateName = ""
     @State private var confirmsClear = false
+    @State private var renewing = false
 
     var body: some View {
         Group {
@@ -37,6 +38,9 @@ struct RxComposeView: View {
                 }.controlSize(.large).popover(isPresented: $picking) { patientPicker }
                 if let patient = model.patient { Text(RxPatientsView.subtitle(patient)).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
+                if let patient = model.patient, !model.renewals(of: patient.id).isEmpty, !renewing {
+                    Button("Renovar receita…") { section = .prescription; renewing = true }
+                }
                 Button("Limpar") { confirmsClear = true }.disabled(model.composition == RxComposition())
                 Button { review() } label: { Text("Revisar e assinar…") }
                     .buttonStyle(.borderedProminent).controlSize(.large)
@@ -57,7 +61,7 @@ struct RxComposeView: View {
             if reviewing { ProgressView("Montando os documentos…").controlSize(.small).padding(12) }
         }
         .confirmationDialog("Limpar esta emissão?", isPresented: $confirmsClear, titleVisibility: .visible) {
-            Button("Limpar", role: .destructive) { model.clear(); error = nil }
+            Button("Limpar", role: .destructive) { model.clear(); error = nil; renewing = false }
         } message: { Text("O que foi escrito e ainda não foi assinado será descartado. Os documentos assinados continuam guardados.") }
         .alert("Salvar como modelo", isPresented: $naming) {
             TextField("Nome do modelo", text: $templateName)
@@ -89,10 +93,15 @@ struct RxComposeView: View {
         }.padding(14).frame(width: 360)
     }
     private func choose(_ patient: RxPatient) {
-        picking = false; query = ""
+        picking = false; query = ""; renewing = false
         do { try model.choose(patient); error = nil } catch { self.error = error.localizedDescription }
     }
     @ViewBuilder private var prescription: some View {
+        if let patient = model.patient {
+            PrescriptionRenewalPanel(renewals: model.renewals(of: patient.id), list: model.composition.prescription?.draft.medications ?? [],
+                catalog: model.catalog, isOpen: $renewing) { try model.renew($0, keeping: $1) }
+                .id(patient.id).padding(.bottom, 12)
+        }
         if let shown = model.composition.prescription {
             // "Limpar" removes the prescription while the editor is still on screen: it reads the last one and writes nothing back.
             PrescriptionListEditor(composition: Binding(get: { model.composition.prescription ?? shown },

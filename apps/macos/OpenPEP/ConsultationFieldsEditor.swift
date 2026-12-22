@@ -41,6 +41,7 @@ struct ConsultationFieldsEditor: View {
     @State private var selectedDocument: ConsultationTextSection = .guidance
     @State private var didSelectInitialDocument = false
     @State private var showsModels = false
+    @State private var renewsPrescription = false
     @State private var modelSearch = ""
     @State private var reviewSnapshot: ConsultationReviewSnapshot?
     /// Documents signed in a review, by patient, encounter and fingerprint, offered again when the review reopens.
@@ -243,13 +244,21 @@ struct ConsultationFieldsEditor: View {
     private func documentTools(_ section: ConsultationTextSection) -> some View {
                 HStack {
                     if section == .prescription, let patient = previousPatient {
-                        Menu("Repetir receita", systemImage: "clock.arrow.circlepath") {
-                            ForEach(PreviousPrescription.from(patient)) { prescription in
-                                Button(prescription.label) {
-                                    propose(ConsultationTextTemplate(text: prescription.text), for: .prescription)
+                        let previous = PreviousPrescription.from(patient)
+                        if onCockpitArchive != nil, previous.contains(where: { $0.renewal != nil }) {
+                            Button("Renovar receita…", systemImage: "clock.arrow.circlepath") { renewsPrescription = true }.disabled(renewsPrescription)
+                        }
+                        // Free text has no items to choose from: it is repeated whole.
+                        let whole = previous.filter { onCockpitArchive == nil || $0.renewal == nil }
+                        if !whole.isEmpty {
+                            Menu("Repetir receita em texto", systemImage: "doc.on.doc") {
+                                ForEach(whole) { prescription in
+                                    Button(prescription.label) {
+                                        propose(ConsultationTextTemplate(text: prescription.text), for: .prescription)
+                                    }
                                 }
-                            }
-                        }.disabled(PreviousPrescription.from(patient).isEmpty)
+                            }.fixedSize()
+                        }
                     }
                     Spacer()
                     Button("Meus modelos", systemImage: "chevron.down") {
@@ -268,6 +277,19 @@ struct ConsultationFieldsEditor: View {
                     }
                     .fixedSize().accessibilityLabel("Mais opções do documento")
                 }
+    }
+
+    @ViewBuilder private func renewalPanel(_ patient: PatientSummary) -> some View {
+        if let catalog = UnifiedPrescriptionEditor.bundledCatalog {
+            let previous = PreviousPrescription.from(patient), current = fullText(.prescription)
+            PrescriptionRenewalPanel(renewals: previous.compactMap(\.renewal),
+                list: (try? UnifiedPrescription(patient: patient, text: current))?.draft.medications ?? [],
+                catalog: catalog, isOpen: $renewsPrescription) { renewal, chosen in
+                    guard let source = previous.first(where: { $0.id == renewal.id }) else { return }
+                    let text = try source.renewed(keeping: chosen, into: current, patient: patient, catalog: catalog)
+                    update { try $0.replacing(.medication, text: text) }
+                }.id(patient.patientID)
+        }
     }
 
     private func textArea(_ section: ConsultationTextSection) -> some View {
@@ -297,6 +319,7 @@ struct ConsultationFieldsEditor: View {
             }
             if section == .prescription {
                 if let patient = previousPatient, let onCockpitArchive {
+                    renewalPanel(patient)
                     UnifiedPrescriptionEditor(text: Binding(get: { fullText(section) }, set: { value in
                         update { try $0.replacing(.medication, text: value) }
                     }), patient: patient, encounterID: cockpitEncounterID, authorizationURL: cockpitAuthorizationURL, onArchive: onCockpitArchive)
