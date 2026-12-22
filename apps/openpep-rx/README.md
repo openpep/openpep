@@ -125,7 +125,10 @@ certificados. A lista se atualiza quando o app volta ao primeiro plano.
 
 ### Como funciona
 
-O código está em [`mac/`](mac). A preparação do PDF é a mesma de
+A tela e as regras estão no módulo
+[`OpenPEPAssinador`](../macos/Packages/OpenPEPAssinador), o mesmo do OpenPEP e do
+OpenPEP Rx para Mac; [`mac/`](mac) tem a janela, a autoverificação e parte do
+núcleo que o módulo usa. A preparação do PDF é a mesma de
 `local/prepare-pdf.mjs`, executada num WebKit oculto, sem página carregada e
 com armazenamento não persistente. A assinatura usa
 `local/LocalPDFSigner.swift`, o mesmo núcleo do assinador do VIDaaS. A
@@ -134,6 +137,9 @@ conferência ICP-Brasil (`mac/ICPBrasil.swift`) percorre a cadeia como
 ACs de objetos metrológicos.
 
 ### Compilar e publicar
+
+Compilar o app exige o repositório completo, por causa do módulo; o ZIP de
+código-fonte do OpenPEP-Rx não basta.
 
 `npm run build:mac` gera `mac/build/OpenPEP Assinador.app` com assinatura ad
 hoc e desenha o ícone a partir da marca do OpenPEP (`scripts/mac-icon.swift`).

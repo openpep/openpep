@@ -154,15 +154,13 @@ test('swapping in the preview keeps the reader where they were', {skip}, async (
 });
 
 test('the default certificate is selected only when it is listed, and its preferences round-trip through new instances', {skip}, async () => {
-  const saved = {id: 'aaa', source: 'vidaas', name: 'MEDICA SINTETICA'};
   const cases = {suite: 'br.com.openpep.assinador.selfcheck',
     picks: [
-      {saved, source: 'vidaas', listed: ['bbb', 'aaa']},   // default listed: chosen even if not first
-      {saved, source: 'vidaas', listed: ['bbb']},          // default missing: nothing, never another holder
-      {saved, source: 'vidaas', listed: []},
-      {saved, source: 'keychain', listed: ['ccc', 'ddd']}, // another source queried on purpose: its first
-      {saved: null, source: 'keychain', listed: ['ccc']},  // no default yet: the first, as before
-      {saved: null, source: 'vidaas', listed: []},
+      {remembered: 'aaa', listed: ['bbb', 'aaa']}, // default listed: chosen even if not first
+      {remembered: 'aaa', listed: ['bbb']},        // default missing: nothing, never another holder
+      {remembered: 'aaa', listed: []},
+      {remembered: null, listed: ['ccc', 'ddd']},  // no default yet: the first
+      {remembered: null, listed: []},
     ],
     expiry: [
       {notAfter: '2027-06-01T15:00:00Z', now: '2026-12-19T15:00:00Z'},
@@ -182,14 +180,14 @@ test('the default certificate is selected only when it is listed, and its prefer
   rmSync(join(homedir(), 'Library/Preferences', cases.suite + '.plist'), {force: true});
   assert.equal(run.status, 0, run.stderr);
   const got = JSON.parse(run.stdout);
-  assert.deepEqual(got.picks, ['aaa', null, null, 'ccc', 'ccc', null]);
+  assert.deepEqual(got.picks, ['aaa', null, null, 'ccc', null]);
   assert.equal(got.expiry[0], null);
   assert.equal(got.expiry[1], 'Este certificado vence em 20 dias, em 08/01/2027.');
   assert.equal(got.expiry[2], 'Este certificado vence em 1 dia, em 20/12/2026.');
   assert.match(got.expiry[3], /^Este certificado venceu em 01\/12\/2026\./);
   assert.deepEqual(got.stamps, ['em 16/12/2026 às 09:00 (UTC-3)', 'em 16/12/2026 às 08:00 (UTC-4)', 'em 16/12/2026 às 12:00 (UTC)',
     'em 16/12/2026 às 17:30 (UTC+5:30)']);
-  assert.deepEqual(got.roundTrip, {startsEmpty: true, kept: true, forgotten: true, sizeKept: true, timeOffKept: true});
+  assert.deepEqual(got.roundTrip, {startsEmpty: true, earlierKept: true, kept: true, forgotten: true, sizeKept: true, timeOffKept: true});
 });
 
 test('with the date option the signature carries the signing time and the PDF its /M; without it, neither', {skip}, async () => {

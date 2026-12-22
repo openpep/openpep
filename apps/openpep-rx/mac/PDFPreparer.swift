@@ -4,7 +4,7 @@ import Foundation
 import WebKit
 
 /// Runs local/prepare-pdf.mjs, bundled by scripts/bundle-prepare.mjs, in a hidden WebKit view.
-/// Shared with the OpenPEP app (apps/macos), whose resources are laid out differently: hence script and asset URLs.
+/// Compiled into the OpenPEPAssinador module (apps/macos/Packages/OpenPEPAssinador), used by the three Mac apps.
 /// The PDF never leaves the computer: the view loads no page and makes no request.
 /// tests/mac-app.test.js checks that the bytes equal those of the Node helper.
 @MainActor public final class PDFPreparer {
@@ -61,12 +61,6 @@ import WebKit
     private let assetFiles: [String: URL]
     private let web: WKWebView
     private var loaded = false
-
-    /// The Assinador layout: prepare.js and the assets under their module paths in one folder.
-    public convenience init(resources: URL) {
-        self.init(script: resources.appendingPathComponent("prepare.js"),
-                  assets: Dictionary(uniqueKeysWithValues: Self.assets.map { ($0, resources.appendingPathComponent($0)) }))
-    }
 
     /// `assets` maps each key of `PDFPreparer.assets` to its file.
     public init(script: URL, assets: [String: URL]) {

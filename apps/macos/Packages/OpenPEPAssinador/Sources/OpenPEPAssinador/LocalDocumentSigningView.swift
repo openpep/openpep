@@ -74,6 +74,8 @@ public struct LocalDocumentSigningView: View {
     public var memory = SigningCertificateMemory.shared
     /// Workspace: a PDF dropped over the document opens in its place.
     public var onOpen: ((URL) -> Void)?
+    /// Workspace: a PDF the system asked the app to open, taken as a dropped one.
+    public var requested: Binding<URL?> = .constant(nil)
     /// Runs once the certificate answered and right before its key is used. When it throws, nothing is signed.
     public var onWillSign: ((DocumentCertificate) throws -> Void)?
     /// Health document marks, certification and format; the signature is then always dated.
@@ -174,6 +176,7 @@ public struct LocalDocumentSigningView: View {
                 if stamped { Button("Sem marca visual") { resetStamp() }.disabled(busy || signed != nil) }
             }
             if let certificate { Text(certificate.chainNote).font(.callout).foregroundStyle(.secondary) }
+            if let notice = certificate?.expiryNotice { Text(notice).font(.callout).foregroundStyle(.orange) }
             HStack {
                 if let hint { Text(hint).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
@@ -217,6 +220,7 @@ public struct LocalDocumentSigningView: View {
                     .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
                     .disabled(busy || placing || signed != nil)
                     .help("Escolher outro certificado")
+                    if let notice = certificate?.expiryNotice { Text(notice).font(.caption).foregroundStyle(.orange) }
                     if let hint { Text(hint).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     if let error { Text(error).font(.caption).foregroundStyle(.red).lineLimit(3) }
                 }
@@ -263,6 +267,11 @@ public struct LocalDocumentSigningView: View {
         .onReceive(NotificationCenter.default.publisher(for: .PDFViewDocumentChanged, object: pdfView)) { _ in updatePosition() }
         .onReceive(NotificationCenter.default.publisher(for: .PDFViewScaleChanged, object: pdfView)) { _ in updatePosition() }
         .onChange(of: confirmsDiscard) { _, shown in if !shown { pendingDrop = nil } }
+        .onChange(of: requested.wrappedValue) { _, url in
+            guard let url else { return }
+            requested.wrappedValue = nil
+            _ = drop([url])
+        }
         .dropDestination(for: URL.self) { urls, _ in drop(urls) } isTargeted: { dropping = $0 }
         .overlay { if dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 3).allowsHitTesting(false) } }
         .background { shortcuts }
@@ -493,6 +502,10 @@ public struct LocalDocumentSigningView: View {
                     else { try LocalPDFSigner.sign(preparation, with: identity, signingTime: dated) }
                 }.value
                 try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
+                // Outside the signature itself, the signed PDF is the one that was shown for review.
+                let (start, end) = (preparation.byteRange[1], preparation.byteRange[2])
+                guard data.count == preparation.pdf.count, data.prefix(start) == preparation.pdf.prefix(start),
+                      data.suffix(from: end) == preparation.pdf.suffix(from: end) else { throw LocalSignerError.invalidPDF }
                 signed = data
                 pdfView.clearPlaced()
                 show(data)

@@ -32,7 +32,7 @@ integracao/openpep/clinical-web.patch integracao/openpep/README.md
 qa/receita-local-server.mjs qa/sncr-local-server.mjs
 local/LocalPDFSigner.swift local/VIDaaSSigner.swift local/appearance.mjs local/prepare-pdf.mjs local/native.mjs local/server.mjs
 local/der.mjs local/pkcs12.mjs local/cades.mjs local/icp-brasil.mjs
-mac/Info.plist mac/prepare-entry.mjs mac/AssinadorApp.swift mac/ICPBrasil.swift mac/PDFPreparer.swift mac/PlacementView.swift mac/SelfCheck.swift mac/SignerModel.swift
+mac/Info.plist mac/prepare-entry.mjs mac/AssinadorApp.swift mac/ICPBrasil.swift mac/PDFPreparer.swift mac/PlacementView.swift mac/SelfCheck.swift
 hosted/relay.mjs hosted/exports.mjs hosted/worker.mjs hosted/schema.sql hosted/build-site.mjs hosted/db-schema.ts
 local/lots.mjs integracao/sncr-lote.mjs integracao/sncr-portal-keys.json tests/d1-fixture.mjs
 documentos/worker.mjs documentos/schema.sql documentos/db-schema.ts documentos/build-site.mjs documentos/index.html documentos/documentos.js documentos/documentos.css hosted/documents.mjs local/publications.mjs local/backup.mjs
