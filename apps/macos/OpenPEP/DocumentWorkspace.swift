@@ -64,6 +64,14 @@ struct PreviousPrescription: Identifiable {
     let id: String
     let label: String
     let text: String
+    /// Empty when the prescription was written as free text, which can only be repeated whole.
+    let medications: [CockpitPrescription.Medication]
+    /// The chosen items added to what is being written, as text of the prescription section.
+    func renewed(keeping chosen: Set<UUID>, into current: String, patient: PatientSummary, catalog: CockpitMedicationCatalog) throws -> String {
+        var list = try UnifiedPrescription(patient: patient, text: current)
+        try list.renew(medications.filter { chosen.contains($0.id) }, catalog: catalog)
+        return list.text
+    }
     static func from(_ patient: PatientSummary) -> [Self] {
         patient.encounters.sorted { $0.metadata.startedAt > $1.metadata.startedAt }.compactMap { encounter in
             guard case let .verified(finalization) = encounter.finalizationStatus,
@@ -71,7 +79,9 @@ struct PreviousPrescription: Identifiable {
                   let text = page.text(for: .medication), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             let date = ISO8601DateFormatter().date(from: encounter.metadata.startedAt)?.formatted(date: .numeric, time: .omitted) ?? String(encounter.metadata.startedAt.prefix(10))
             let name = PrescriptionPage(text: DocumentPages.split(text)[0]).medications.first?.name ?? "Receituário"
-            return Self(id: encounter.metadata.encounterID, label: date + " · " + String(name.prefix(70)), text: text)
+            let list = text.contains(UnifiedPrescription.marker) ? try? UnifiedPrescription(patient: patient, text: text) : nil
+            return Self(id: encounter.metadata.encounterID, label: date + " · " + String(name.prefix(70)), text: text,
+                        medications: list?.draft.medications.filter { !$0.nome.isEmpty } ?? [])
         }
     }
 }

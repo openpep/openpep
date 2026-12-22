@@ -203,6 +203,37 @@ import Testing
         #expect(try await model.prepare(model.reviewing[0]).number != item.number)
     }
 
+    /// One prescription signed as three documents comes back as one, and only the chosen items go on.
+    @Test func renewingBringsTheChosenItemsOfOneEarlierPrescription() async throws {
+        let model = try model(), identity = try syntheticIdentity(); try compose(model)
+        try stock(model, "RET", ["9911.6-35.000000001"]); try stock(model, "NRB", ["9911.6-35.000000002"])
+        try await model.review(); let old = Set(model.reviewing.map(\.id))
+        for draft in model.reviewing { let item = try await model.prepare(draft); try await model.finish(item, signed: signed(item, model, identity: identity)) }
+        model.conclude()
+        let patient = try #require(model.store.patients.first); try model.choose(patient)
+        let renewal = try #require(model.renewals(of: patient.id).first)
+        #expect(model.renewals(of: patient.id).count == 1 && renewal.medications.count == 3)
+        #expect(throws: (any Error).self) { try model.renew(renewal, keeping: []) }
+
+        let kept = renewal.medications.filter { $0.assistance != nil }
+        #expect(try model.renew(renewal, keeping: Set(kept.map(\.id))).isEmpty)
+        let list = try #require(model.composition.prescription).draft.medications
+        #expect(list.map(\.nome) == kept.map(\.nome) && list.map(\.posologia) == kept.map(\.posologia))
+        #expect(Set(list.map(\.id)).isDisjoint(with: renewal.medications.map(\.id)))
+        try await model.review()
+        #expect(model.reviewing.map(\.numberedType) == ["RET", "NRB"] && old.isDisjoint(with: model.reviewing.map(\.id)))
+
+        // What is being written stays, and a drug already there is not added twice.
+        model.composition.prescription!.draft.medications[0].posologia = "Texto alterado."
+        #expect(try model.renew(renewal, keeping: Set(renewal.medications.map(\.id))).count == 2)
+        #expect(model.composition.prescription!.draft.medications.count == 3 && model.composition.prescription!.draft.medications[0].posologia == "Texto alterado.")
+
+        var other = Self.patient(); other.id = UUID(); other.document.cpf = ""; other.document.name = "Outra Pessoa Sintética"
+        try model.save(other); try model.choose(other)
+        #expect(model.renewals(of: other.id).isEmpty)
+        #expect(throws: (any Error).self) { try model.renew(renewal, keeping: Set(kept.map(\.id))) }
+    }
+
     @Test func aChangedPDFIsNotDelivered() async throws {
         let model = try model(), identity = try syntheticIdentity(); try compose(model, types: []); try await model.review()
         let item = try await model.prepare(model.reviewing[0]); try await model.finish(item, signed: signed(item, model, identity: identity))

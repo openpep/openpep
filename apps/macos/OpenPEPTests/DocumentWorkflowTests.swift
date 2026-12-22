@@ -204,6 +204,15 @@ extension DocumentWorkflowTests {
         #expect(ConsultationDiagnoses.previous(for: nil).isEmpty)
     }
 
+@Test func renewingKeepsWhatIsBeingWritten() throws {
+        let catalog = try CockpitMedicationCatalog.load()
+        let patient = PatientSummary(patientID: "pat_0198f5c2-0000-7000-8000-000000000001", url: URL(fileURLWithPath: "/tmp/sintetico"), record: nil, rawAssets: [], encounters: [])
+        let items = ["Losartana potássica", "Sinvastatina"].map { CockpitPrescription.Medication(nome: $0, posologia: "Tomar 1.") }
+        let earlier = PreviousPrescription(id: "enc", label: "", text: "", medications: items)
+        var current = try UnifiedPrescription(patient: patient, text: ""); current.draft.medications = [.init(nome: "Dipirona", posologia: "Se dor.")]
+        let text = try earlier.renewed(keeping: [items[1].id], into: current.text, patient: patient, catalog: catalog)
+        #expect(try UnifiedPrescription(patient: patient, text: text).draft.medications.map(\.nome) == ["Dipirona", "Sinvastatina"])
+    }
     @Test func resendPreservesBytesReissueCreatesNewDateAndCertificateCannotReissue() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "openpep-reuse-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -256,6 +265,7 @@ extension DocumentWorkflowTests {
             identity: FinalizationIdentity(eventID: "evt_0198f5d4-0000-7000-8000-000000000003"), finalizedAt: date.addingTimeInterval(120))
         let afterFinal = try #require(VaultReader().open(vault.url).patients.first)
         #expect(PreviousPrescription.from(afterFinal).map(\.text) == [prescription.text])
+        #expect(PreviousPrescription.from(afterFinal).first?.medications.isEmpty == true)
 
     }
 }
