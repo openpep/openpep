@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Carlos Pedrotti and OpenPEP contributors <https://github.com/openpep/openpep>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+@testable import OpenPEPAssinador
 import AppKit
 import Testing
 @testable import OpenPEP

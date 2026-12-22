@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		55BB75653044CD90009E0623 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = 55BB75643044CD90009E0623 /* Yams */; };
 		0E9A12A13050000100000001 /* OpenPEPDocumentos in Frameworks */ = {isa = PBXBuildFile; productRef = 0E9A12B13050000100000001 /* OpenPEPDocumentos */; };
+		0E9A14A13070000100000001 /* OpenPEPAssinador in Frameworks */ = {isa = PBXBuildFile; productRef = 0E9A14B13070000100000001 /* OpenPEPAssinador */; };
 		0E9A13103060000100000001 /* OpenPEPRx in Frameworks */ = {isa = PBXBuildFile; productRef = 0E9A13013060000100000001 /* OpenPEPRx */; };
 /* End PBXBuildFile section */
 
@@ -54,6 +55,7 @@
 			files = (
 				55BB75653044CD90009E0623 /* Yams in Frameworks */,
 				0E9A12A13050000100000001 /* OpenPEPDocumentos in Frameworks */,
+				0E9A14A13070000100000001 /* OpenPEPAssinador in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -118,6 +120,7 @@
 			packageProductDependencies = (
 				55BB75643044CD90009E0623 /* Yams */,
 				0E9A12B13050000100000001 /* OpenPEPDocumentos */,
+				0E9A14B13070000100000001 /* OpenPEPAssinador */,
 			);
 			productName = OpenPEP;
 			productReference = 55BB75483044CD09009E0623 /* OpenPEP.app */;
@@ -213,6 +216,7 @@
 			packageReferences = (
 				55BB75633044CD90009E0623 /* XCRemoteSwiftPackageReference "Yams" */,
 				0E9A12C13050000100000001 /* XCLocalSwiftPackageReference "Packages/OpenPEPDocumentos" */,
+				0E9A14C13070000100000001 /* XCLocalSwiftPackageReference "Packages/OpenPEPAssinador" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 55BB75493044CD09009E0623 /* Products */;
@@ -615,6 +619,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/OpenPEPDocumentos;
 		};
+		0E9A14C13070000100000001 /* XCLocalSwiftPackageReference "Packages/OpenPEPAssinador" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/OpenPEPAssinador;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -637,6 +645,10 @@
 		0E9A12B13050000100000001 /* OpenPEPDocumentos */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OpenPEPDocumentos;
+		};
+		0E9A14B13070000100000001 /* OpenPEPAssinador */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenPEPAssinador;
 		};
 		0E9A13013060000100000001 /* OpenPEPRx */ = {
 			isa = XCSwiftPackageProductDependency;
