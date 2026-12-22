@@ -368,3 +368,14 @@ node scripts/medicamentos/gerar-especiais.mjs --relatorio
   - 1,16 mi de embalagens de substâncias fora das listas C2/C3, código trocado na origem (sertralina, quetiapina, pregabalina, escitalopram, tramadol...);
   - 336 de retinoides tópicos;
   - 30 de uma descrição não lida (tretinoína "1,00MG/G CREME").
+
+## Posologias comuns
+
+O app para Mac traz `posologias-comuns.json`, com posologias dos medicamentos simples mais vendidos que não vieram do Cockpit RX. Cada uma preenche o texto da receita quando a pessoa a escolhe; nenhuma é aplicada sozinha e o tipo de receituário nunca é lido dali.
+
+- **Quais medicamentos.** Os princípios ativos com tarja que somam 99% das unidades vendidas no anexo de comercialização por princípio ativo da Anvisa (2024), mais os isentos de prescrição mais vendidos. O anexo publica faixas de quantidade em ordem decrescente, não o número exato: o volume foi estimado pela posição dentro da faixa.
+- **De onde vem a dose.** Da bula do paciente registrada na Anvisa, seção de modo de usar. `source` guarda os nove primeiros dígitos do registro do produto cuja bula sustenta o item. As frases são redação do projeto.
+- **Como foram escritas.** Rascunhos feitos por IA a partir do texto da bula, com conferência automática das contas (quantidade, dose diária, máximo) e releitura. O conjunto não passou por validação clínica formal: o médico confere cada posologia ao escolhê-la e na revisão, antes de assinar.
+- **Regras.** Forma e concentração são as do catálogo CMED. `__` marca dose por peso ou ajuste, que precisa ser completada antes da assinatura. Quantidade só aparece quando a bula fixa a dose e a duração, ou em 30 dias de uso contínuo.
+- **O que ficou de fora.** Apresentações sem bula aberta e doses que a bula não sustenta.
+- **Cobertura medida.** São 856 combinações de forma e concentração e 1.447 posologias. Contando também as sugestões do Cockpit RX, 399 dos 409 princípios ativos da lista têm ao menos uma posologia, o que corresponde a 98,6% do volume estimado de medicamentos com tarja. A conta é por princípio ativo: uma apresentação menos comum pode não ter sugestão.

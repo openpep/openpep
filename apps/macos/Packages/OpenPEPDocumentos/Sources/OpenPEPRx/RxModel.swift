@@ -51,6 +51,7 @@ public struct RxIssuing: Identifiable, Sendable {
     public let store: RxStore
     public let composer: RxComposer
     public let catalog: CockpitMedicationCatalog
+    public let commonPosologies: CommonPosologies
     public let defaults: UserDefaults
     public private(set) var environment: SNCREnvironment
     public private(set) var vault: NumberVault?
@@ -69,6 +70,7 @@ public struct RxIssuing: Identifiable, Sendable {
     public init(root: URL, secrets: any VaultSecrets = KeychainSecrets(), defaults: UserDefaults = .standard) throws {
         store = try RxStore(root: root)
         catalog = try CockpitMedicationCatalog.load()
+        commonPosologies = try CommonPosologies.load()
         composer = RxComposer(catalog: catalog, renderer: CockpitPDFRenderer())
         self.secrets = secrets; self.defaults = defaults
         environment = SNCREnvironment(rawValue: defaults.string(forKey: SNCREnvironment.defaultsKey) ?? "") ?? .homologation
@@ -217,6 +219,31 @@ public struct RxIssuing: Identifiable, Sendable {
         let repeated = try list.renew(items, catalog: catalog)
         next.prescription = list; composition = next; reviewing = []
         return repeated
+    }
+
+    static let hiddenPosologiesKey = "openpep.rx.posologies.hidden"
+    /// Rebuilt from the archive when it grows; nothing about earlier patients is kept apart from it.
+    @ObservationIgnored private var own: (records: Int, environment: SNCREnvironment, hidden: Int, value: OwnPosologies)?
+    private var ownPosologies: OwnPosologies {
+        let hidden = Set(defaults.stringArray(forKey: Self.hiddenPosologiesKey) ?? []), records = store.records
+        if let own, own.records == records.count, own.environment == environment, own.hidden == hidden.count { return own.value }
+        let value = OwnPosologies(records.compactMap { record in
+            guard record.environment == environment, case let .prescription(draft) = record.draft.content else { return nil }
+            return .init(date: record.signedAt, patientName: record.draft.patient.name, medications: draft.medications)
+        }, hidden: hidden)
+        own = (records.count, environment, hidden.count, value)
+        return value
+    }
+    /// Dosages offered for an item: what the doctor already signed for the same drug, then the usual ones.
+    public func suggestions(for medication: CockpitPrescription.Medication) -> [PosologySuggestion] {
+        PosologySuggestion.all(for: medication, own: ownPosologies, common: commonPosologies)
+    }
+    /// Stops offering one of the doctor's own texts. The signed documents stay as they are.
+    public func hide(_ suggestion: PosologySuggestion) {
+        guard case .own = suggestion.origin else { return }
+        let hidden = defaults.stringArray(forKey: Self.hiddenPosologiesKey) ?? []
+        if !hidden.contains(suggestion.id) { defaults.set(hidden + [suggestion.id], forKey: Self.hiddenPosologiesKey) }
+        own = nil
     }
 
     // MARK: Issuing

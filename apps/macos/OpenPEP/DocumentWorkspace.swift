@@ -62,6 +62,7 @@ struct DocumentReviewRecord: Codable {
 /// Reuse only verified final consultations; selecting a row creates an editable proposal.
 struct PreviousPrescription: Identifiable {
     let id: String
+    var date = Date.distantPast
     let label: String
     let text: String
     /// Empty when the prescription was written as free text, which can only be repeated whole.
@@ -77,12 +78,24 @@ struct PreviousPrescription: Identifiable {
             guard case let .verified(finalization) = encounter.finalizationStatus,
                   let page = try? LinearConsultationPage(body: finalization.finalNote.body),
                   let text = page.text(for: .medication), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            let date = ISO8601DateFormatter().date(from: encounter.metadata.startedAt)?.formatted(date: .numeric, time: .omitted) ?? String(encounter.metadata.startedAt.prefix(10))
+            let started = ISO8601DateFormatter().date(from: encounter.metadata.startedAt)
+            let date = started?.formatted(date: .numeric, time: .omitted) ?? String(encounter.metadata.startedAt.prefix(10))
             let name = PrescriptionPage(text: DocumentPages.split(text)[0]).medications.first?.name ?? "Receituário"
             let list = text.contains(UnifiedPrescription.marker) ? try? UnifiedPrescription(patient: patient, text: text) : nil
-            return Self(id: encounter.metadata.encounterID, label: date + " · " + String(name.prefix(70)), text: text,
+            return Self(id: encounter.metadata.encounterID, date: started ?? .distantPast, label: date + " · " + String(name.prefix(70)), text: text,
                         medications: list?.draft.medications.filter { !$0.nome.isEmpty } ?? [])
         }
+    }
+}
+
+extension OwnPosologies {
+    /// From the finalized consultations of the open vault. Drafts and free-text prescriptions do not count.
+    init(patients: [PatientSummary], hidden: Set<String> = []) {
+        self.init(patients.flatMap { patient in
+            PreviousPrescription.from(patient).filter { !$0.medications.isEmpty }.map {
+                Source(date: $0.date, patientName: patient.displayName, medications: $0.medications)
+            }
+        }, hidden: hidden)
     }
 }
 

@@ -1,8 +1,9 @@
 Catálogos e textos de referência de medicamentos
 
 Os arquivos em apps/openpep-rx/data,
-suas cópias em tools/cockpit-pdf/data e tools/cockpit-pdf/src/termos.json e o
-derivado apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/medication-assistance.json reúnem:
+suas cópias em tools/cockpit-pdf/data e tools/cockpit-pdf/src/termos.json e os
+derivados apps/macos/Packages/OpenPEPDocumentos/Sources/OpenPEPDocumentos/Resources/CockpitPDF/medication-assistance.json
+e posologias-comuns.json, na mesma pasta, reúnem:
 
 - dados regulatórios e de mercado publicados pela Anvisa (CMED, SNGPC e listas
   da Portaria SVS/MS nº 344/1998), redistribuídos como dados públicos;

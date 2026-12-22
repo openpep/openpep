@@ -266,6 +266,23 @@ extension DocumentWorkflowTests {
         let afterFinal = try #require(VaultReader().open(vault.url).patients.first)
         #expect(PreviousPrescription.from(afterFinal).map(\.text) == [prescription.text])
         #expect(PreviousPrescription.from(afterFinal).first?.medications.isEmpty == true)
-
+        // A prescription written as a list can be renewed by item, and its dosage is offered again.
+        _ = try ClinicalDraftCreator().create(in: afterFinal, identity: ClinicalDraftCreationIdentity(
+            encounterID: "enc_0198f5c4-0000-7000-8000-000000000002", noteID: "note_0198f5d3-0000-7000-8000-000000000002",
+            syntheticActorID: "usr_0198f4a0-0000-7000-8000-000000000001"), startedAt: date.addingTimeInterval(3600))
+        let second = try #require(VaultReader().open(vault.url).patients.first)
+        let listed = try #require(second.encounters.first { $0.metadata.encounterID.hasSuffix("2") })
+        var list = try UnifiedPrescription(patient: second, text: "")
+        let item = CockpitPrescription.Medication(nome: "Losartana potássica", concentracao: "50 mg", forma: "comprimido", quantidade: "30", posologia: "Tomar 1 comprimido às 7 h.")
+        list.draft.medications = [item]
+        _ = try ClinicalDraftSaver().save(encounter: listed, patientID: second.patientID,
+            body: try LinearConsultationPage(body: "Consulta de ensaio.").replacing(.medication, text: list.text), updatedAt: date.addingTimeInterval(3660))
+        let ready = try #require(VaultReader().open(vault.url).patients.first)
+        #expect(PosologySuggestion.all(for: item, own: OwnPosologies(patients: [ready]), common: nil).isEmpty)
+        _ = try ClinicalFinalizer().finalize(patient: ready, encounter: try #require(ready.encounters.first { $0.metadata.encounterID.hasSuffix("2") }),
+            identity: FinalizationIdentity(eventID: "evt_0198f5d4-0000-7000-8000-000000000004"), finalizedAt: date.addingTimeInterval(3720))
+        let signed = try #require(VaultReader().open(vault.url).patients.first)
+        #expect(PreviousPrescription.from(signed).first?.medications.map(\.nome) == ["Losartana potássica"])
+        #expect(PosologySuggestion.all(for: item, own: OwnPosologies(patients: [signed]), common: nil).map(\.plan.text) == [item.posologia])
     }
 }
