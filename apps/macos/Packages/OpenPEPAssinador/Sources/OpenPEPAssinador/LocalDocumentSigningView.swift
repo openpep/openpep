@@ -246,11 +246,13 @@ public struct LocalDocumentSigningView: View {
         }
         .navigationTitle(title)
         .toolbar {
-            ToolbarItem {
-                Button("Enviar…", systemImage: "paperplane") { onSend?() }
-                    .labelStyle(.titleAndIcon)
-                    .disabled(busy || signed == nil || !saved || onSend == nil)
-                    .help("Enviar o PDF assinado por e-mail ou WhatsApp e, se quiser, guardá-lo no prontuário de um paciente")
+            if let onSend {
+                ToolbarItem {
+                    Button("Enviar…", systemImage: "paperplane") { onSend() }
+                        .labelStyle(.titleAndIcon)
+                        .disabled(busy || signed == nil || !saved)
+                        .help("Enviar o PDF assinado por e-mail ou WhatsApp e, se quiser, guardá-lo no prontuário de um paciente")
+                }
             }
             ToolbarItem {
                 Button("Abrir outro PDF…") { if signed != nil && !saved { confirmsDiscard = true } else { onAnother?() } }

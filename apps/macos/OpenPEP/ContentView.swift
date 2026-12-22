@@ -4883,7 +4883,7 @@ struct ContentView: View {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let data = try? Data(contentsOf: url) else { errorMessage = "Não foi possível ler o PDF escolhido."; return }
-        if let refusal = LoosePDFSigning.refusal(for: data) { errorMessage = refusal; return }
+        if let refusal = LoosePDF.refusal(for: data) { errorMessage = refusal; return }
         looseSigning = LoosePDFSigning(patient: patient, encounterID: encounterID, name: url.lastPathComponent, data: data)
     }
 

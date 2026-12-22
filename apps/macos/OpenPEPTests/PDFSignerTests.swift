@@ -12,8 +12,8 @@ import Testing
 @MainActor
 struct PDFSignerTests {
     @Test func theSignedCopyKeepsTheOriginalNameWithASuffix() {
-        #expect(SignedPDFStaging.signedName(for: "declaracao.pdf") == "declaracao-assinado.pdf")
-        #expect(SignedPDFStaging.signedName(for: "exame.2026.pdf") == "exame.2026-assinado.pdf")
+        #expect(LoosePDF.signedName(for: "declaracao.pdf") == "declaracao-assinado.pdf")
+        #expect(LoosePDF.signedName(for: "exame.2026.pdf") == "exame.2026-assinado.pdf")
     }
 
     /// The date option, as in the OpenPEP Assinador: on until turned off, and kept.
