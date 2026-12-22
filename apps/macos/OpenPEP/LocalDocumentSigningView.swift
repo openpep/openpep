@@ -3,13 +3,26 @@
 import PDFKit
 import SwiftUI
 
-/// One reviewed document, one explicit certificate operation. The caller archives exact bytes.
-/// Without placement the signature is invisible, as prepared by the PDF renderer; a click on the preview places a
+/// One reviewed document, one explicit certificate operation. The caller archives exact bytes: a document the
+/// app prepared, or a loose PDF of the patient that is then imported. Without placement the signature is invisible, as prepared by the PDF renderer; a click on the preview places a
 /// visible stamp (with the ICP-Brasil mark when the chain was checked), prepared as in the OpenPEP Assinador.
 struct LocalDocumentSigningView: View {
-    let document: PreparedClinicalDocument
-    let onSigned: (PreparedClinicalDocument) async throws -> Void
+    let title: String
+    let pdf: Data
+    let onSigned: (Data) async throws -> Void
     let onClose: () -> Void
+
+    init(title: String, pdf: Data, onSigned: @escaping (Data) async throws -> Void, onClose: @escaping () -> Void) {
+        self.title = title; self.pdf = pdf; self.onSigned = onSigned; self.onClose = onClose
+    }
+
+    /// A document prepared by the app keeps its source text and authorship next to the signed bytes.
+    init(document: PreparedClinicalDocument, onSigned: @escaping (PreparedClinicalDocument) async throws -> Void, onClose: @escaping () -> Void) {
+        self.init(title: document.title, pdf: document.data, onSigned: { data in
+            try await onSigned(PreparedClinicalDocument(title: document.title, data: data, sourceText: document.sourceText,
+                professional: document.professional, doctorIdentity: document.doctorIdentity, createdAt: document.createdAt))
+        }, onClose: onClose)
+    }
     @State private var renderer = CockpitPDFRenderer()
     @State private var pdfView = PlacementView()
     @State private var stampPreparer: PDFPreparer?
@@ -22,7 +35,7 @@ struct LocalDocumentSigningView: View {
     @State private var anchors: ICPBrasil.Anchors?
     @State private var chainNote: String?
     @State private var selected = ""
-    @State private var signed: PreparedClinicalDocument?
+    @State private var signed: Data?
     @State private var confirming = false
     @State private var busy = false
     @State private var confirmsDiscard = false
@@ -31,7 +44,7 @@ struct LocalDocumentSigningView: View {
     private var choice: DocumentCertificate? { certificates.first { $0.id == selected } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack { Text("Assinar · " + document.title).font(.title2); Spacer(); Button("Fechar") { if signed == nil { onClose() } else { confirmsDiscard = true } }.disabled(busy) }
+            HStack { Text("Assinar · " + title).font(.title2); Spacer(); Button("Fechar") { if signed == nil { onClose() } else { confirmsDiscard = true } }.disabled(busy) }
             Text("Ensaio sintético · VIDaaS Connect ou certificado A1 do Keychain").foregroundStyle(.secondary)
             PDFHost(view: pdfView).frame(minHeight: 420)
             Picker("Certificado", selection: $selected) {
@@ -61,11 +74,11 @@ struct LocalDocumentSigningView: View {
         .task {
             pdfView.autoScales = true
             pdfView.displayMode = .singlePageContinuous
-            pdfView.document = PDFDocument(data: document.data)
+            pdfView.document = PDFDocument(data: pdf)
             stampPreparer = try? DocumentStamp.preparer()
             do {
                 anchors = try DocumentCertificate.anchors()
-                let prepared = try await renderer.prepareSignature(document.data)
+                let prepared = try await renderer.prepareSignature(pdf)
                 invisible = prepared
                 preparation = prepared
                 // The preview shows the exact bytes "Assinar" signs: the renderer's copy with the signature field.
@@ -131,7 +144,7 @@ struct LocalDocumentSigningView: View {
         Task { @MainActor in
             defer { busy = false }
             do {
-                let prepared = try await stampPreparer.prepare(document.data, appearance: appearance)
+                let prepared = try await stampPreparer.prepare(pdf, appearance: appearance)
                 preparation = try LocalPDFSignaturePreparation(pdf: prepared.pdf, byteRange: prepared.range)
                 stamped = true
                 show(prepared.pdf)
@@ -147,14 +160,14 @@ struct LocalDocumentSigningView: View {
     private func grab() -> Bool {
         guard !busy, signed == nil else { return false }
         preparation = nil
-        show(document.data)
+        show(pdf)
         hint = "Solte a assinatura no novo local."
         return true
     }
     private func resetStamp() {
         if placing { pdfView.stopPlacing(); placing = false }
         pdfView.clearPlaced()
-        if stamped || preparation == nil { show(invisible?.pdf ?? document.data) }
+        if stamped || preparation == nil { show(invisible?.pdf ?? pdf) }
         stamped = false
         preparation = invisible
         hint = invisible == nil ? nil : "Sem posicionamento, a assinatura não aparece na página."
@@ -170,8 +183,7 @@ struct LocalDocumentSigningView: View {
                 let identity = try await Task.detached(priority: .userInitiated) { try LocalPDFSigner.current(id, from: source) }.value
                 let data = try await Task.detached(priority: .userInitiated) { try LocalPDFSigner.sign(preparation, with: identity) }.value
                 try LocalPDFSigner.verifyPDF(data, certificate: identity.certificate)
-                signed = try PreparedClinicalDocument(title: document.title, data: data, sourceText: document.sourceText,
-                    professional: document.professional, doctorIdentity: document.doctorIdentity, createdAt: document.createdAt)
+                signed = data
                 pdfView.clearPlaced()
                 show(data)
                 hint = nil

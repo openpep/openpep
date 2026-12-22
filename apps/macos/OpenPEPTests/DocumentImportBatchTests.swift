@@ -52,6 +52,49 @@ struct DocumentImportBatchTests {
         #expect(unchangedPDF == pdf)
     }
 
+    /// "Assinar PDF e importar…": a PDF the app did not make is signed, without and with a visible stamp, and the
+    /// signed copy is imported like any document; the stored bytes still verify, and a signed PDF is not signed again.
+    @Test("a loose PDF is signed and its signed copy imported unchanged")
+    @MainActor
+    func signsAndImportsALoosePDF() async throws {
+        let context = try makeContext()
+        defer { try? FileManager.default.removeItem(at: context.root) }
+        let loose = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let consumer = try #require(CGDataConsumer(data: loose as CFMutableData))
+        let pdf = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+        pdf.beginPDFPage(nil); pdf.fill(CGRect(x: 72, y: 600, width: 200, height: 20)); pdf.endPDFPage(); pdf.closePDF()
+        let original = loose as Data
+        #expect(LoosePDFSigning.refusal(for: original) == nil)
+        let identity = try DocumentCertificatesTests.syntheticIdentity()
+        let invisible = try await CockpitPDFRenderer().prepareSignature(original)
+        let stamped = try await DocumentStamp.preparer().prepare(original, appearance: .init(page: 1, x: 0.1, y: 0.1,
+            width: DocumentStamp.size / 612, height: DocumentStamp.size * 52 / 200 / 792, name: "Médico Sintético", icp: false,
+            brand: DocumentStamp.brand(.keychain)))
+        for (index, preparation) in [invisible, try LocalPDFSignaturePreparation(pdf: stamped.pdf, byteRange: stamped.range)].enumerated() {
+            let signed = try LocalPDFSigner.sign(preparation, with: identity)
+            let source = try SignedPDFStaging.stage(signed, originalName: "externo-\(index).pdf", in: context.root)
+            #expect(source.lastPathComponent == "externo-\(index)-assinado.pdf")
+            #expect(try FileManager.default.attributesOfItem(atPath: source.deletingLastPathComponent().path)[.posixPermissions] as? Int == 0o700)
+            let result = DocumentImportBatch().run(items: [item(source, suffix: 70 + index)], in: context.vault.url,
+                expectedVaultID: context.vault.manifest.vaultID, patientID: patientID, encounterID: nil, importedAt: date)
+            #expect(result.succeeded)
+            let asset = try #require(try VaultReader().open(context.vault.url).patients.first?.rawAssets
+                .first { $0.originalName == source.lastPathComponent })
+            #expect(asset.mediaType == "application/pdf")
+            let stored = try Data(contentsOf: asset.originalURL)
+            #expect(stored == signed)
+            try LocalPDFSigner.verifyPDF(stored, certificate: identity.certificate)
+            // A signed PDF is refused before signing, and by both preparers.
+            #expect(LoosePDFSigning.refusal(for: stored) != nil)
+            await #expect(throws: (any Error).self) { _ = try await DocumentStamp.preparer().prepare(stored, appearance: nil) }
+            await #expect(throws: (any Error).self) { _ = try await CockpitPDFRenderer().prepareSignature(stored) }
+            SignedPDFStaging.remove(source)
+            #expect(!FileManager.default.fileExists(atPath: source.deletingLastPathComponent().path))
+        }
+        #expect(LoosePDFSigning.refusal(for: Data("%PDF-1.7\n%%EOF\n".utf8)) != nil)
+    }
+
     @Test("copies opaque, extensionless and empty files into raw without changing bytes")
     func importsAnyFileFormat() throws {
         let context = try makeContext()
