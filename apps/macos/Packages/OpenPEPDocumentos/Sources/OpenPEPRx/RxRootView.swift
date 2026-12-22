@@ -16,7 +16,7 @@ public struct RxRootView: View {
                 Label("Nova emissão", systemImage: "square.and.pencil").tag(Place.compose)
                 Label("Pacientes", systemImage: "person.2").tag(Place.patients)
                 Label("Documentos", systemImage: "doc.text").tag(Place.documents)
-                Label("Meus números", systemImage: "number").tag(Place.numbers).badge(model.pending.count)
+                Label("Meus números", systemImage: "number").badge(model.pending.count).tag(Place.numbers)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
