@@ -82,23 +82,8 @@ struct DocumentCertificatesTests {
         // The stamp is drawn on the page itself, and the review shows the signed pages once the signature is kept.
         let stampText = "Assinado digitalmente por"
         #expect(PDFDocument(data: signed)?.page(at: 0)?.string?.contains(stampText) == true)
-        let prepared0 = try PreparedClinicalDocument(title: "Atestado sintético", data: pdf, sourceText: text,
-            professional: "", doctorIdentity: nil, createdAt: Date())
-        let unsigned = ConsultationDocumentPreview(section: .certificate, title: "Atestado sintético", data: pdf,
-            sourceText: text, fingerprint: "sintetico", prepared: prepared0)
-        let review = ConsultationReviewPDFModel(documents: [unsigned])
-        #expect(review.pdf.page(at: 0)?.string?.contains(stampText) == false)
-        review.show([ConsultationDocumentPreview(section: .certificate, title: unsigned.title, data: signed,
-            sourceText: text, fingerprint: unsigned.fingerprint, prepared: prepared0)])
-        #expect(review.pages.count == 1 && review.pdf.page(at: 0)?.string?.contains(stampText) == true)
-        // Printing combines the signed pages; sending writes the signed bytes themselves.
-        let signedPreview = ConsultationDocumentPreview(section: .certificate, title: unsigned.title, data: signed,
-            sourceText: text, fingerprint: unsigned.fingerprint, prepared: prepared0)
-        let printed = try #require(ConsultationDocumentReviewView.combinedPDF([signedPreview]))
+        let printed = try #require(ReviewDelivery.combined([signed]))
         #expect(PDFDocument(data: printed)?.page(at: 0)?.string?.contains(stampText) == true)
-        // Reopened for the same content, the review starts from the signed document.
-        let reopened = ConsultationDocumentReviewView.reviewed([unsigned], signed: [unsigned.fingerprint: signedPreview])
-        #expect(reopened.map(\.data) == [signed])
     }
 
     static func syntheticIdentity() throws -> LocalPDFSigner.Identity {

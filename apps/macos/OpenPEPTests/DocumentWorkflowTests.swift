@@ -163,7 +163,7 @@ extension DocumentWorkflowTests {
 }
 
 extension DocumentWorkflowTests {
-    @Test func selectionAndEmptyTemplates() throws {
+    @MainActor @Test func selectionAndEmptyTemplates() throws {
         var body = try LinearConsultationPage(body: "Nota").replacing(.guidance, text: "Orientação")
         body = try LinearConsultationPage(body: body).replacing(.exam, text: "Exame")
         let docs = try ConsultationDocumentPreview.make(bodyText: body, patientName: "Pessoa de ensaio")
@@ -172,7 +172,7 @@ extension DocumentWorkflowTests {
         #expect(!DocumentReviewSelection.matches([docs[0], docs[0]], current: docs))
         let changed = try ConsultationDocumentPreview.make(bodyText: body, patientName: "Outra pessoa")
         #expect(!DocumentReviewSelection.matches([changed[0]], current: docs))
-        let subset = try #require(ConsultationDocumentReviewView.combinedPDF([docs[1]]))
+        let subset = try #require(ReviewDelivery.combined([docs[1].data]))
         let pdf = try #require(PDFDocument(data: subset))
         #expect(pdf.pageCount == 1)
         #expect(pdf.string?.contains("Exame") == true)

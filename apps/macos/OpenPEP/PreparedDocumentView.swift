@@ -96,13 +96,3 @@ struct PreparedDocumentView: View {
         }
     }
 }
-
-extension LocalDocumentSigningView {
-    /// A document prepared by the app keeps its source text and authorship next to the signed bytes.
-    init(document: PreparedClinicalDocument, onSigned: @escaping (PreparedClinicalDocument) async throws -> Void, onClose: @escaping () -> Void) {
-        self.init(title: document.title, pdf: document.data, onSigned: { data in
-            try await onSigned(PreparedClinicalDocument(title: document.title, data: data, sourceText: document.sourceText,
-                professional: document.professional, doctorIdentity: document.doctorIdentity, createdAt: document.createdAt))
-        }, onClose: onClose)
-    }
-}

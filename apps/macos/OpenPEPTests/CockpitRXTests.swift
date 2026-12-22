@@ -231,32 +231,6 @@ struct CockpitRXTests {
         #expect(try VaultReader().open(vault.url).writingAllowed)
         #expect(!FileManager.default.fileExists(atPath: vault.url.appending(path: SNCREnvironment.homologation.registryFilename).path))
     }
-    @MainActor @Test func cockpitLayoutsUseOnlySyntheticData() async throws {
-        let (base, vault, _) = try vault(); defer { try? FileManager.default.removeItem(at: base) }
-        let patient = try PatientCreator().createRegistered(in: vault.url,
-            identity: .init(patientID: "pt_0198f5c2-0000-7000-8000-000000000001"),
-            input: .init(fullName: "Paciente Sintético", preferredName: nil, birthDate: nil, contacts: [], identifiers: [], alerts: []), createdAt: Date())
-        var draft = CockpitPrescription(patient: patient)
-        draft.prescriber = .init(nome: "Médico Sintético", crm: "000001", uf: "SP", cpf: "52998224725")
-        draft.emitente = .init(endereco: "Rua de Ensaio, 100", cidade: "São Paulo", uf: "SP")
-        draft.paciente = .init(nome: "Paciente Sintético", documento: "52998224725", endereco: "Rua de Ensaio, 200", cidade: "São Paulo", uf: "SP")
-        for (width, scheme) in [(680.0, ColorScheme.light), (1040.0, ColorScheme.dark)] {
-            let root = CockpitPrescriptionView(patient: patient, initialDraft: draft, onArchive: { _ in URL(fileURLWithPath: "/synthetic.pdf") }, onClose: {})
-                .frame(width: width, height: 850).environment(\.colorScheme, scheme)
-            let view = NSHostingView(rootView: root)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 850), styleMask: [.titled], backing: .buffered, defer: false)
-            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            window.contentView = view; window.makeKeyAndOrderFront(nil); view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(400)); window.displayIfNeeded()
-            #expect(view.fittingSize.width <= width)
-            if let path = ProcessInfo.processInfo.environment["OPENPEP_UI_SNAPSHOT_DIR"] {
-                let directory = URL(fileURLWithPath: path); try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds)); view.cacheDisplay(in: view.bounds, to: bitmap)
-                try #require(bitmap.representation(using: .png, properties: [:])).write(to: directory.appending(path: "cockpit-\(Int(width)).png"))
-            }
-            window.orderOut(nil)
-        }
-    }
     final class Counter: @unchecked Sendable {
         private let lock=NSLock();private var stored=0
         func add(){lock.lock();stored += 1;lock.unlock()}

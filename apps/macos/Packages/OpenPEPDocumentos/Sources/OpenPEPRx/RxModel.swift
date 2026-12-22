@@ -183,6 +183,32 @@ public struct RxIssuing: Identifiable, Sendable {
     /// Everything under review was signed.
     public func conclude() { if resumed { leaveReview() } else { clear() } }
     public func record(_ draft: RxDraft) -> RxRecord? { store.records.first { $0.id == draft.id } }
+    /// The documents under review, as the shared screen shows them.
+    public var reviewDocuments: [ReviewDocument] {
+        reviewing.map { draft in
+            let record = record(draft)
+            var item = ReviewDocument(id: draft.id.uuidString, title: draft.title, summary: draft.summary,
+                state: record.map { .signed(number: $0.number) } ?? .open, isNumbered: draft.numberedType != nil)
+            item.version = environment.rawValue
+            let waiting = pending.contains { $0.documentID == draft.id }
+            if let type = draft.numberedType, record == nil {
+                let count = available(type)
+                item.note = waiting ? "Número já reservado" : count == 0 ? "Sem números deste tipo: veja Meus números" : count == 1 ? "1 número disponível" : "\(count) números disponíveis"
+                item.noteIsProblem = count == 0 && !waiting
+            }
+            // What has a number set apart is finished as it is.
+            item.canEdit = record == nil && !waiting && !resumed
+            if kept.contains(draft.id) {
+                item.warning = "A lista mudou depois que este documento foi assinado ou recebeu número. Vale o que está aqui; para outro conteúdo, inutilize o número em Meus números ou inclua um novo medicamento."
+            }
+            return item
+        }
+    }
+    func reviewPage(_ draft: RxDraft) async throws -> ReviewPage {
+        if let record = record(draft) { return ReviewPage(pdf: try store.pdf(record), term: try store.term(record)) }
+        let result = try await composer.render(draft, number: nil, doctor: doctor, environment: environment)
+        return ReviewPage(pdf: result.pdf, term: result.term)
+    }
 
     /// Starts another composition from something already signed: same content, new documents, new numbers.
     public func repeatDocument(_ record: RxRecord) throws {
@@ -296,20 +322,10 @@ public struct RxIssuing: Identifiable, Sendable {
 
     /// Copies with readable names, checked against what was signed.
     public func deliveryFiles(_ records: [RxRecord]) throws -> [URL] {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "envio-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        var result: [URL] = [], used: Set<String> = []
-        func add(_ data: Data, _ name: String) throws {
-            let base = name.replacingOccurrences(of: #"[/:\\]"#, with: "-", options: .regularExpression)
-            var unique = base, count = 2
-            while !used.insert(unique.lowercased()).inserted { unique = "\(base) \(count)"; count += 1 }
-            let url = folder.appending(path: unique + ".pdf"); try data.write(to: url); result.append(url)
-        }
-        for record in records {
-            try add(store.pdf(record), record.draft.title)
-            if let term = try store.term(record) { try add(term, "Termo - " + record.draft.title) }
-        }
-        return result
+        try ReviewDelivery.copies(records.flatMap { record in
+            [(name: record.draft.title, data: try store.pdf(record))]
+                + (try store.term(record).map { [(name: "Termo - " + record.draft.title, data: $0)] } ?? [])
+        }, prefix: "envio-")
     }
     public static func removeDeliveryCopies() {
         let folder = FileManager.default.temporaryDirectory

@@ -21,7 +21,7 @@ struct RxComposeView: View {
 
     var body: some View {
         Group {
-            if !model.reviewing.isEmpty { RxReviewView(model: model) } else { editor }
+            if !model.reviewing.isEmpty { RxReviewView(model: model) { section = $0 } } else { editor }
         }
         .navigationTitle(model.reviewing.isEmpty ? "Nova emissão" : "Revisar e assinar")
         .sheet(item: $editing) { patient in
@@ -159,105 +159,42 @@ struct RxComposeView: View {
     }
 }
 
-/// Each document on its own: read it, approve it, sign it.
+/// The shared review, over this app's archive and numbers.
 struct RxReviewView: View {
     @Bindable var model: RxModel
-    @State private var selected: UUID?
-    @State private var preview: Data?
-    @State private var term: Data?
-    @State private var approved: Set<UUID> = []
+    let onEdit: (ConsultationTextSection) -> Void
     @State private var issuing: RxIssuing?
     @State private var delivering: [RxRecord]?
-    @State private var busy = false
-    @State private var error: String?
-
-    private var draft: RxDraft? { model.reviewing.first { $0.id == selected } ?? model.reviewing.first }
-    private var signed: [RxRecord] { model.reviewing.compactMap(model.record) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Voltar", systemImage: "chevron.left") { model.leaveReview() }.disabled(busy)
-                Spacer()
-                if !signed.isEmpty { Button("Enviar…", systemImage: "paperplane") { delivering = signed } }
-                if signed.count == model.reviewing.count {
-                    Button("Concluir") { model.conclude() }.buttonStyle(.borderedProminent)
-                }
-            }.padding(16)
-            Divider()
-            HSplitView {
-                List(model.reviewing, selection: Binding(get: { draft?.id }, set: { selected = $0 })) { item in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(item.title)
-                            Text(item.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                        Spacer()
-                        if model.record(item) != nil { Image(systemName: "checkmark.seal.fill").foregroundStyle(.green).accessibilityLabel("Assinado") }
-                    }.tag(item.id)
-                }.frame(minWidth: 220, idealWidth: 260, maxWidth: 340)
-                if let draft { detail(draft) }
-            }
-        }
-        .task(id: draft?.id) { await load() }
-        .sheet(item: $issuing) { item in signing(item) }
+        DocumentReviewView(documents: model.reviewDocuments, archive: "", actions: ReviewActions(
+            page: { try await model.reviewPage(draft($0)) },
+            sign: { issuing = try await model.prepare(draft($0)) },
+            edit: { id in
+                guard let section = try? draft(id).section else { return }
+                model.leaveReview(); onEdit(section)
+            },
+            print: { ids in
+                try ReviewDelivery.print(records(ids).flatMap { [try model.store.pdf($0)] + [try model.store.term($0)].compactMap { $0 } })
+            },
+            send: { delivering = records($0) },
+            back: { model.leaveReview() }, conclude: { model.conclude() }))
+        .sheet(item: $issuing) { signing($0) }
         .sheet(isPresented: Binding(get: { delivering != nil }, set: { if !$0 { delivering = nil } })) {
             if let records = delivering { RxDeliveryView(model: model, records: records) { delivering = nil } }
         }
     }
-    private func detail(_ draft: RxDraft) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let preview { ClinicalPDFPreview(data: preview).id(preview).frame(maxHeight: .infinity) }
-            else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
-            if model.kept.contains(draft.id) {
-                Label("A lista mudou depois que este documento foi assinado ou recebeu número. Vale o que está aqui; para outro conteúdo, inutilize o número em Meus números ou inclua um novo medicamento.", systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.orange)
-            }
-            if term != nil { Text("Acompanha um termo de consentimento, guardado junto do documento.").font(.callout).foregroundStyle(.secondary) }
-            if let error { Text(error).foregroundStyle(.red) }
-            if let record = model.record(draft) {
-                Label("Assinado e guardado" + (record.number.map { " · número " + $0 } ?? ""), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
-            } else {
-                HStack {
-                    Toggle("Conferi este documento", isOn: Binding(get: { approved.contains(draft.id) }, set: { if $0 { approved.insert(draft.id) } else { approved.remove(draft.id) } }))
-                    Spacer()
-                    if let type = draft.numberedType {
-                        let count = model.available(type), waiting = model.pending.contains { $0.documentID == draft.id }
-                        Text(waiting ? "Número já reservado" : count == 0 ? "Sem números deste tipo: veja Meus números" : "\(count) números disponíveis")
-                            .font(.callout).foregroundStyle(count == 0 && !waiting ? .red : .secondary)
-                    }
-                    Button(draft.numberedType == nil ? "Assinar…" : "Reservar número e assinar…") { issue(draft) }
-                        .buttonStyle(.borderedProminent).disabled(busy || !approved.contains(draft.id) || preview == nil)
-                }
-            }
-        }.padding(16).frame(minWidth: 480, maxWidth: .infinity)
+    private func draft(_ id: String) throws -> RxDraft {
+        guard let draft = model.reviewing.first(where: { $0.id.uuidString == id }) else { throw CockpitError.message("O documento não está mais nesta revisão.") }
+        return draft
     }
+    private func records(_ ids: [String]) -> [RxRecord] { ids.compactMap { try? draft($0) }.compactMap(model.record) }
     private func signing(_ item: RxIssuing) -> some View {
         var view = LocalDocumentSigningView(title: item.draft.title, pdf: item.pdf,
             subtitle: (item.number.map { "Número \($0) · " } ?? "") + (item.environment == .production ? "Produção" : "Ensaio, sem validade clínica"),
-            onSigned: { try model.finish(item, signed: $0) },
-            onClose: { issuing = nil; Task { await load() } })
+            onSigned: { try model.finish(item, signed: $0) }, onClose: { issuing = nil })
         view.profile = item.profile
         view.onWillSign = { try model.willSign(item, with: $0) }
         return view.frame(width: 860, height: 760)
-    }
-    private func load() async {
-        guard let draft else { return }
-        preview = nil; term = nil; error = nil
-        do {
-            if let record = model.record(draft) { preview = try model.store.pdf(record); term = try model.store.term(record) }
-            else {
-                let result = try await model.composer.render(draft, number: nil, doctor: model.doctor, environment: model.environment)
-                guard draft.id == self.draft?.id else { return }
-                preview = result.pdf; term = result.term
-            }
-        } catch { self.error = error.localizedDescription }
-    }
-    private func issue(_ draft: RxDraft) {
-        busy = true; error = nil
-        Task { @MainActor in
-            defer { busy = false }
-            do { issuing = try await model.prepare(draft) } catch { self.error = error.localizedDescription }
-        }
     }
 }

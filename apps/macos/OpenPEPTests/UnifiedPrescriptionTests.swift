@@ -202,8 +202,7 @@ extension UnifiedPrescriptionTests {
         list.draft.medications[0].posologia = "Posologia sintética para avaliação da interface. Texto livre revisado pelo profissional."
         list.draft.medications[0].quantidade = "30"
         list.draft.medications.append(.init(nome: "Medicamento comum sintético", quantidade: "1", posologia: "Segunda orientação de ensaio, livremente editável."))
-        let editor = UnifiedPrescriptionEditor(text: .constant(list.text), patient: patient(), encounterID: nil, authorizationURL: nil,
-            onArchive: { _ in throw ConsultationFieldsError.ambiguous })
+        let editor = UnifiedPrescriptionEditor(text: .constant(list.text), patient: patient(), encounterID: nil, authorizationURL: nil)
         let view = NSHostingView(rootView: editor.padding(24).frame(width: 860, height: 900, alignment: .topLeading)
             .environment(\.colorScheme, .light).background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)

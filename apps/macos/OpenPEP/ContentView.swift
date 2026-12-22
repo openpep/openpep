@@ -2446,11 +2446,13 @@ struct ContentView: View {
                             cockpitAuthorizationURL: authorizationURL,
                             cockpitEncounterID: encounter.metadata.encounterID,
                             onCockpitArchive: { document in
-                                guard let vault = summary else { throw ConsultationFieldsError.ambiguous }
+                                // Reserving a number saves the draft: the consultation as it is now, not as the review opened.
+                                guard let vault = summary, let current = selectedEncounter,
+                                      current.metadata.encounterID == encounter.metadata.encounterID else { throw ConsultationFieldsError.ambiguous }
                                 return try archivePreparedDocument(document, patientID: patient.patientID,
                                     encounterID: encounter.metadata.encounterID, expectedVault: vault.url,
                                     expectedVaultID: vault.manifest.vaultID, expectedPatientRecord: patient.record,
-                                    expectedEncounter: encounter)
+                                    expectedEncounter: current)
                             })
                             .disabled(summary?.writingAllowed != true || isFinalizing || encounter.finalizationStatus != .draft)
                     }
@@ -5926,7 +5928,7 @@ struct ContentView: View {
             let title = section == .custom && !page.customTitle.isEmpty ? page.customTitle : kind.documentTitle
             let fingerprint = DocumentReviewRecord.fingerprint(section: section, text: title + "\n" + text,
                 patientName: patient.record?.fullName ?? patient.displayName, identity: identity)
-            if section == .prescription, text.contains(UnifiedPrescription.marker) { return "Receita: confira os documentos na aba Receita" }
+            if section == .prescription, text.contains(UnifiedPrescription.marker) { return "Receita: confira em Revisar documentos" }
             return section.label + (record.fingerprints[section.rawValue] == fingerprint ? ": aprovado" : ": revisão pendente")
         }
         return lines.isEmpty ? "Nenhum documento criado. Deseja gerar algum antes de finalizar?" : lines.joined(separator: "\n")
