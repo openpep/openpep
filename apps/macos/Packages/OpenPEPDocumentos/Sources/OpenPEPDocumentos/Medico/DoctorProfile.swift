@@ -17,6 +17,13 @@ public struct DoctorOffice: Codable, Equatable, Identifiable, Sendable {
     public var state = ""
     public var phone = ""
 
+    public var postal: PostalAddress {
+        get { PostalAddress(postalCode: postalCode, street: street, number: number, complement: complement, neighborhood: neighborhood, city: city, state: state) }
+        set {
+            postalCode = newValue.postalCode; street = newValue.street; number = newValue.number; complement = newValue.complement
+            neighborhood = newValue.neighborhood; city = newValue.city; state = newValue.state
+        }
+    }
     public var address: String {
         [name, [street, number, complement].filter { !$0.isEmpty }.joined(separator: ", "),
          [neighborhood, city, state, postalCode].filter { !$0.isEmpty }.joined(separator: " · ")]
@@ -115,6 +122,11 @@ public struct DoctorProfile: Codable, Equatable, Sendable {
         self.signaturePNG = signaturePNG
         self.appliesSignatureImage = appliesSignatureImage
         self.printsCPF = printsCPF
+    }
+    /// Takes the identifier, not the office: a binding to it is no longer valid once it leaves the list.
+    public mutating func removeOffice(_ id: DoctorOffice.ID) {
+        offices.removeAll { $0.id == id }
+        if defaultOfficeID == id { defaultOfficeID = offices.first?.id }
     }
 }
 

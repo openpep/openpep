@@ -9,6 +9,7 @@ public struct PrescriptionListEditor: View {
     @Binding public var showsDetails: Bool
     @Binding public var error: String?
     @State private var searching: UUID?
+    @State private var confirmingSimple: CockpitPrescription.Medication?
     @State private var pendingSelection: (UUID, CockpitMedicationCatalog.Entry)?
 
     public init(composition: Binding<UnifiedPrescription>, catalog: CockpitMedicationCatalog?, showsDetails: Binding<Bool>, error: Binding<String?>) {
@@ -36,6 +37,28 @@ public struct PrescriptionListEditor: View {
                     Button("Trocar medicamento") { choose(entry, id: id); pendingSelection = nil }
                 }
             }
+        .confirmationDialog("Emitir \(confirmingSimple?.nome ?? "") em receita simples?", isPresented: Binding(
+            get: { confirmingSimple != nil }, set: { if !$0 { confirmingSimple = nil } }), titleVisibility: .visible) {
+                if let item = confirmingSimple {
+                    Button("Usar receita simples") { medicationBinding(item.id).recipeOverride.wrappedValue = "SIMPLE"; error = nil; confirmingSimple = nil }
+                }
+            } message: { Text("Confirme que ele não exige retenção, notificação ou controle especial. A escolha vale só para este nome e pode ser desfeita em Mais opções.") }
+    }
+    /// Shown after a review stopped: the way out is next to the medication, not only in "Mais opções".
+    @ViewBuilder private func typeChoice(_ medication: CockpitPrescription.Medication) -> some View {
+        if error != nil, let catalog {
+            let names = UnifiedPrescription.lookalikes(of: medication, catalog: catalog)
+            if !names.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("O nome tem uma palavra em comum com itens de receituário especial: " + names.prefix(3).joined(separator: "; ") + (names.count > 3 ? "; e outros \(names.count - 3)" : "") + ".")
+                    HStack {
+                        Button("Escolher apresentação…") { searching = medication.id }
+                        Button("Não é nenhum deles: receita simples…") { confirmingSimple = medication }
+                    }
+                }.font(.callout).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
     }
     private func medicationBinding(_ id: UUID) -> Binding<CockpitPrescription.Medication> {
         Binding(get: { composition.draft.medications.first(where: { $0.id == id }) ?? .init(id: id) }, set: { value in
@@ -53,7 +76,7 @@ public struct PrescriptionListEditor: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        TextField("Medicamento", text: item.nome, axis: .vertical).lineLimit(1...3).font(.title3.weight(.semibold))
+                        TextField("Medicamento", text: item.typedName, axis: .vertical).lineLimit(1...3).font(.title3.weight(.semibold))
                             .textFieldStyle(.roundedBorder).controlSize(.large)
                             .accessibilityLabel("Medicamento").onSubmit { searching = medication.id }
                         Button("Buscar medicamento e apresentação", systemImage: "magnifyingglass") { searching = medication.id }
@@ -88,6 +111,7 @@ public struct PrescriptionListEditor: View {
                     }
                 }.frame(width: 95)
             }
+            typeChoice(medication)
             if let catalog {
                 CockpitMedicationAssistanceView(medication: item, catalog: catalog,
                     recipeType: medication.recipeOverride ?? medication.assistance?.recipeType ?? "SIMPLE",

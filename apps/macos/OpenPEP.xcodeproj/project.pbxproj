@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		55BB75653044CD90009E0623 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = 55BB75643044CD90009E0623 /* Yams */; };
 		0E9A12A13050000100000001 /* OpenPEPDocumentos in Frameworks */ = {isa = PBXBuildFile; productRef = 0E9A12B13050000100000001 /* OpenPEPDocumentos */; };
+		0E9A13103060000100000001 /* OpenPEPRx in Frameworks */ = {isa = PBXBuildFile; productRef = 0E9A13013060000100000001 /* OpenPEPRx */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,6 +26,7 @@
 		55BB75483044CD09009E0623 /* OpenPEP.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenPEP.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		55BB755A3044CD32009E0623 /* OpenPEPTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenPEPTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		55BB75703044CE00009E0623 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		0E9A13003060000100000001 /* OpenPEP Rx.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "OpenPEP Rx.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -36,6 +38,11 @@
 		55BB755B3044CD32009E0623 /* OpenPEPTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = OpenPEPTests;
+			sourceTree = "<group>";
+		};
+		0E9A13023060000100000001 /* OpenPEPRx */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OpenPEPRx;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -57,12 +64,21 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0E9A13053060000100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0E9A13103060000100000001 /* OpenPEPRx in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		55BB753F3044CD09009E0623 = {
 			isa = PBXGroup;
 			children = (
+				0E9A13023060000100000001 /* OpenPEPRx */,
 				55BB75703044CE00009E0623 /* Signing.xcconfig */,
 				55BB754A3044CD09009E0623 /* OpenPEP */,
 				55BB755B3044CD32009E0623 /* OpenPEPTests */,
@@ -73,6 +89,7 @@
 		55BB75493044CD09009E0623 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				0E9A13003060000100000001 /* OpenPEP Rx.app */,
 				55BB75483044CD09009E0623 /* OpenPEP.app */,
 				55BB755A3044CD32009E0623 /* OpenPEPTests.xctest */,
 			);
@@ -129,6 +146,29 @@
 			productReference = 55BB755A3044CD32009E0623 /* OpenPEPTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		0E9A13033060000100000001 /* OpenPEPRx */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0E9A13073060000100000001 /* Build configuration list for PBXNativeTarget "OpenPEPRx" */;
+			buildPhases = (
+				0E9A13043060000100000001 /* Sources */,
+				0E9A13053060000100000001 /* Frameworks */,
+				0E9A13063060000100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0E9A13023060000100000001 /* OpenPEPRx */,
+			);
+			name = OpenPEPRxApp;
+			packageProductDependencies = (
+				0E9A13013060000100000001 /* OpenPEPRx */,
+			);
+			productName = OpenPEPRx;
+			productReference = 0E9A13003060000100000001 /* OpenPEP Rx.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -150,6 +190,14 @@
 					55BB75593044CD32009E0623 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = 55BB75473044CD09009E0623;
+					};
+					0E9A13033060000100000001 = {
+						CreatedOnToolsVersion = 27.3;
+						SystemCapabilities = {
+							com.apple.Keychain = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};
@@ -173,6 +221,7 @@
 			targets = (
 				55BB75473044CD09009E0623 /* OpenPEP */,
 				55BB75593044CD32009E0623 /* OpenPEPTests */,
+				0E9A13033060000100000001 /* OpenPEPRx */,
 			);
 		};
 /* End PBXProject section */
@@ -192,6 +241,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0E9A13063060000100000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -203,6 +259,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		55BB75563044CD32009E0623 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0E9A13043060000100000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -443,6 +506,69 @@
 			};
 			name = Release;
 		};
+		0E9A13083060000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OpenPEPRx/OpenPEPRx.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = "pt-BR";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.medical";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Carlos Pedrotti e contribuidores do OpenPEP. AGPL-3.0-or-later.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = br.com.openpep.rx;
+				PRODUCT_MODULE_NAME = OpenPEPRxApp;
+				PRODUCT_NAME = "OpenPEP Rx";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		0E9A13093060000100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OpenPEPRx/OpenPEPRx.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = "pt-BR";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.medical";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Carlos Pedrotti e contribuidores do OpenPEP. AGPL-3.0-or-later.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = br.com.openpep.rx;
+				PRODUCT_MODULE_NAME = OpenPEPRxApp;
+				PRODUCT_NAME = "OpenPEP Rx";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -469,6 +595,15 @@
 			buildConfigurations = (
 				55BB75613044CD32009E0623 /* Debug */,
 				55BB75623044CD32009E0623 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0E9A13073060000100000001 /* Build configuration list for PBXNativeTarget "OpenPEPRx" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0E9A13083060000100000001 /* Debug */,
+				0E9A13093060000100000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -502,6 +637,10 @@
 		0E9A12B13050000100000001 /* OpenPEPDocumentos */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OpenPEPDocumentos;
+		};
+		0E9A13013060000100000001 /* OpenPEPRx */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenPEPRx;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

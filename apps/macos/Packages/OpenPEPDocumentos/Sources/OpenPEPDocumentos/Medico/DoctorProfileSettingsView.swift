@@ -5,19 +5,27 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 public struct DoctorProfileSettingsView: View {
-    /// Finds an address by CEP on an outside service. Without it, the address is only typed.
-    public typealias PostalCodeSearch = @Sendable (String) async throws -> [String: String]
     private let defaults: UserDefaults
-    private let postalCodeSearch: PostalCodeSearch?
-    @State private var profile: DoctorProfile
+    private let postalCodeSearch: PostalAddressFields.Search?
+    private let postalCodeAllowed: Binding<Bool>?
+    private let showsStamp: Bool
+    private let onSave: () -> Void
+    private let draft: Binding<DoctorProfile>?
+    @State private var ownDraft: DoctorProfile
     @State private var savedProfile: DoctorProfile
     @State private var error: String?
 
-    public init(defaults: UserDefaults = .standard, postalCodeSearch: PostalCodeSearch? = nil) {
-        self.postalCodeSearch = postalCodeSearch
+    private var edited: Binding<DoctorProfile> { draft ?? $ownDraft }
+    private var profile: DoctorProfile { get { edited.wrappedValue } nonmutating set { edited.wrappedValue = newValue } }
+
+    /// `draft` keeps the edits outside this view, for a screen that may drop it before they are saved.
+    public init(defaults: UserDefaults = .standard, postalCodeSearch: PostalAddressFields.Search? = nil, postalCodeAllowed: Binding<Bool>? = nil, draft: Binding<DoctorProfile>? = nil,
+                showsStamp: Bool = true, onSave: @escaping () -> Void = {}) {
+        self.draft = draft; self.showsStamp = showsStamp; self.onSave = onSave
+        self.postalCodeSearch = postalCodeSearch; self.postalCodeAllowed = postalCodeAllowed
         self.defaults = defaults
         let profile = DoctorProfileStore.load(defaults: defaults)
-        _profile = State(initialValue: profile)
+        _ownDraft = State(initialValue: profile)
         _savedProfile = State(initialValue: profile)
     }
 
@@ -27,40 +35,44 @@ public struct DoctorProfileSettingsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Identificação").font(.headline)
                     HStack(alignment: .top, spacing: 16) {
-                        DoctorProfileField("Nome completo", text: $profile.fullName)
-                        DoctorProfileField("Nome preferido", text: $profile.preferredName, prompt: "Como deseja aparecer no início")
+                        DoctorProfileField("Nome completo", text: edited.fullName)
+                        DoctorProfileField("Nome preferido", text: edited.preferredName, prompt: "Como deseja aparecer no início")
                     }
                     HStack(alignment: .top, spacing: 16) {
-                        DoctorProfileField("Especialidade", text: $profile.specialty)
-                        DoctorProfileField("CRM / UF", text: $profile.registration, prompt: "CRM 123456 / RS",
-                            formatter: DoctorProfileInput.crm, issue: DoctorProfileInput.crmIssue(profile.registration))
-                        DoctorProfileField("RQE", text: $profile.rqe, formatter: { String(PatientInputText.asciiDigits($0).prefix(8)) })
+                        DoctorProfileField("Especialidade", text: edited.specialty)
+                        let crm = DoctorProfileInput.crmParts(profile.registration)
+                        DoctorProfileField("CRM", text: Binding(get: { crm.number }, set: { profile.registration = DoctorProfileInput.crm(number: $0, state: DoctorProfileInput.crmParts(profile.registration).state) }),
+                            prompt: "só números", formatter: { String(PatientInputText.asciiDigits($0).prefix(8)) },
+                            issue: crm.number.isEmpty && !profile.registration.isEmpty ? "Informe o número." : nil).frame(maxWidth: 120)
+                        DoctorProfileField("UF do CRM", text: Binding(get: { crm.state }, set: { profile.registration = DoctorProfileInput.crm(number: DoctorProfileInput.crmParts(profile.registration).number, state: $0) }),
+                            prompt: "SP", formatter: DoctorProfileInput.state,
+                            issue: crm.state.isEmpty && !profile.registration.isEmpty ? "Informe a UF." : DoctorProfileInput.stateIssue(crm.state)).frame(maxWidth: 90)
+                        DoctorProfileField("RQE", text: edited.rqe, formatter: { String(PatientInputText.asciiDigits($0).prefix(8)) })
                     }
                     HStack(alignment: .top, spacing: 16) {
-                        DoctorProfileField("CPF", text: $profile.cpf, prompt: "000.000.000-00",
+                        DoctorProfileField("CPF", text: edited.cpf, prompt: "000.000.000-00",
                             formatter: PatientInputText.cpf, issue: DoctorProfileInput.cpfIssue(profile.cpf))
-                        DoctorProfileField("Telefone", text: $profile.phone, prompt: "(00) 00000-0000",
+                        DoctorProfileField("Telefone", text: edited.phone, prompt: "(00) 00000-0000",
                             formatter: DoctorProfileInput.phone, issue: DoctorProfileInput.phoneIssue(profile.phone))
-                        DoctorProfileField("E-mail", text: $profile.email, prompt: "nome@exemplo.com",
+                        DoctorProfileField("E-mail", text: edited.email, prompt: "nome@exemplo.com",
                             issue: DoctorProfileInput.emailIssue(profile.email))
                     }
-                    Toggle("Incluir CPF nos documentos", isOn: $profile.printsCPF)
+                    Toggle("Incluir CPF nos documentos", isOn: edited.printsCPF)
                 }.padding(12)
             }
             VStack(alignment: .leading, spacing: 14) {
                 Text("Consultórios").font(.headline)
-                ForEach($profile.offices) { $office in
+                ForEach(edited.offices) { $office in
                     GroupBox {
                         VStack(alignment: .leading, spacing: 16) {
                             HStack {
                                 Text(office.name.isEmpty ? "Consultório" : office.name).font(.headline)
                                 Spacer()
                                 Button("Remover", systemImage: "minus.circle") {
-                                    profile.offices.removeAll { $0.id == office.id }
-                                    if profile.defaultOfficeID == office.id { profile.defaultOfficeID = profile.offices.first?.id }
+                                    profile.removeOffice(office.id)
                                 }.labelStyle(.iconOnly).buttonStyle(.borderless)
                             }
-                            DoctorOfficeFields(office: $office, postalCodeSearch: postalCodeSearch)
+                            DoctorOfficeFields(office: $office, postalCodeSearch: postalCodeSearch, allowed: postalCodeAllowed)
                             let isDefault = profile.defaultOfficeID == office.id || (profile.defaultOfficeID == nil && profile.offices.first?.id == office.id)
                             Button(isDefault ? "Consultório padrão" : "Usar como padrão",
                                 systemImage: isDefault ? "checkmark.circle.fill" : "circle") {
@@ -85,13 +97,13 @@ public struct DoctorProfileSettingsView: View {
                             Button("Remover imagem") { profile.signaturePNG = nil; profile.appliesSignatureImage = false }
                         }
                     }
-                    Toggle("Aplicar imagem da assinatura nos documentos", isOn: $profile.appliesSignatureImage)
+                    Toggle("Aplicar imagem da assinatura nos documentos", isOn: edited.appliesSignatureImage)
                         .disabled(profile.signaturePNG == nil)
                     Text("A imagem reproduz sua assinatura manuscrita. Não é uma assinatura digital com certificado.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            PreferredCertificateSettings()
+            PreferredCertificateSettings(showsStamp: showsStamp)
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Text(profile == savedProfile ? "Dados salvos" : "Alterações não salvas")
@@ -102,6 +114,7 @@ public struct DoctorProfileSettingsView: View {
                         try DoctorProfileStore.save(profile, defaults: defaults)
                         savedProfile = profile
                         error = nil
+                        onSave()
                     } catch { self.error = "Não foi possível salvar os dados do médico." }
                 }.buttonStyle(.borderedProminent)
                     .disabled(profile == savedProfile || !DoctorProfileInput.issues(profile).isEmpty)
@@ -148,49 +161,16 @@ public struct DoctorProfileField: View {
 
 private struct DoctorOfficeFields: View {
     @Binding var office: DoctorOffice
-    let postalCodeSearch: DoctorProfileSettingsView.PostalCodeSearch?
-    @State private var lookupMessage: String?
-    @State private var requestedCEP = ""
+    let postalCodeSearch: PostalAddressFields.Search?
+    let allowed: Binding<Bool>?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            DoctorProfileField("Nome do consultório", text: $office.name)
             HStack(alignment: .top, spacing: 16) {
-                DoctorProfileField("CEP", text: Binding(get: { office.postalCode }, set: { office.postalCode = $0; requestedCEP = PatientInputText.asciiDigits($0) }), prompt: "00000-000", formatter: DoctorProfileInput.cep,
-                    issue: DoctorProfileInput.cepIssue(office.postalCode)).frame(maxWidth: 150)
-                DoctorProfileField("Logradouro", text: $office.street)
-                DoctorProfileField("Número", text: $office.number).frame(maxWidth: 100)
-            }
-            if let lookupMessage { Text(lookupMessage).font(.caption).foregroundStyle(.secondary) }
-            HStack(alignment: .top, spacing: 16) {
-                DoctorProfileField("Complemento", text: $office.complement)
-                DoctorProfileField("Bairro", text: $office.neighborhood)
-            }
-            HStack(alignment: .top, spacing: 16) {
-                DoctorProfileField("Cidade", text: $office.city)
-                DoctorProfileField("UF", text: $office.state, formatter: { String($0.uppercased().prefix(2)) },
-                    issue: office.state.isEmpty || DoctorProfileInput.states.contains(office.state) ? nil : "UF inválida").frame(maxWidth: 80)
+                DoctorProfileField("Nome do consultório", text: $office.name)
                 DoctorProfileField("Telefone", text: $office.phone, formatter: DoctorProfileInput.phone,
-                    issue: DoctorProfileInput.phoneIssue(office.phone))
+                    issue: DoctorProfileInput.phoneIssue(office.phone)).frame(maxWidth: 220)
             }
-        }
-        .task(id: requestedCEP) {
-            let cep = requestedCEP
-            guard let postalCodeSearch, cep.count == 8 else { lookupMessage = nil; return }
-            let before = office
-            do {
-                try await Task.sleep(for: .milliseconds(500))
-                lookupMessage = "Buscando endereço…"
-                let address = try await postalCodeSearch(cep)
-                try Task.checkCancellation()
-                guard PatientInputText.asciiDigits(office.postalCode) == cep else { return }
-                if office.street == before.street { office.street = address["street"] ?? "" }
-                if office.neighborhood == before.neighborhood { office.neighborhood = address["district"] ?? "" }
-                if office.city == before.city { office.city = address["city"] ?? "" }
-                if office.state == before.state { office.state = address["state"] ?? "" }
-                lookupMessage = nil
-            } catch {
-                if !Task.isCancelled { lookupMessage = "CEP não encontrado. Preencha o endereço manualmente." }
-            }
+            PostalAddressFields(address: $office.postal, search: postalCodeSearch, allowed: allowed)
         }
     }
 }
@@ -212,13 +192,24 @@ public enum DoctorProfileInput {
         guard parts.count == 2, parts[0].allSatisfy(\.isNumber), states.contains(parts[1]) else { return upper }
         return "CRM \(parts[0]) / \(parts[1])"
     }
+    /// Number and UF of a registration written in any order. Text that has neither gives empty parts.
+    public static func crmParts(_ value: String) -> (number: String, state: String) {
+        let parts = value.uppercased().replacingOccurrences(of: "CRM", with: "").replacingOccurrences(of: ".", with: "")
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        return (parts.first { $0.allSatisfy { $0.isASCII && $0.isNumber } } ?? "", parts.first { $0.count <= 2 && $0.allSatisfy(\.isLetter) } ?? "")
+    }
+    public static func crm(number: String, state: String) -> String {
+        number.isEmpty && state.isEmpty ? "" : "CRM " + [number, state].filter { !$0.isEmpty }.joined(separator: " / ")
+    }
+    public static func state(_ value: String) -> String { String(value.uppercased().filter(\.isLetter).prefix(2)) }
+    public static func stateIssue(_ value: String) -> String? { value.isEmpty || states.contains(value) ? nil : "UF inválida" }
     public static func cpfIssue(_ value: String) -> String? {
         value.isEmpty || PatientCPF.isStructurallyValid(value) ? nil : "Confira os 11 dígitos do CPF."
     }
     public static func crmIssue(_ value: String) -> String? {
         guard !value.isEmpty else { return nil }
-        let parts = crm(value).replacingOccurrences(of: "CRM", with: "").split(whereSeparator: { $0 == "/" || $0.isWhitespace }).map(String.init)
-        return parts.count == 2 && (1...8).contains(parts[0].count) && parts[0].allSatisfy({ $0.isASCII && $0.isNumber }) && states.contains(parts[1]) ? nil : "Use CRM 123456 / UF."
+        let parts = crmParts(value)
+        return (1...8).contains(parts.number.count) && states.contains(parts.state) ? nil : "Informe número e UF, como 12345 / SP."
     }
     public static func phoneIssue(_ value: String) -> String? {
         guard !value.isEmpty else { return nil }
@@ -237,7 +228,7 @@ public enum DoctorProfileInput {
     public static func issues(_ profile: DoctorProfile) -> [String] {
         [cpfIssue(profile.cpf), crmIssue(profile.registration), phoneIssue(profile.phone), emailIssue(profile.email)].compactMap { $0 }
         + profile.offices.flatMap { office in
-            [cepIssue(office.postalCode), phoneIssue(office.phone), office.state.isEmpty || states.contains(office.state) ? nil : "UF inválida"].compactMap { $0 }
+            [cepIssue(office.postalCode), phoneIssue(office.phone), stateIssue(office.state)].compactMap { $0 }
         }
     }
 }

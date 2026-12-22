@@ -82,10 +82,10 @@ import OpenPEPDocumentos
     public func termURL(_ record: RxRecord) -> URL? { record.termSHA256 == nil ? nil : folder(record.id).appending(path: "termo.pdf") }
 
     /// The folder appears complete or not at all, and a document already archived is never replaced.
-    @discardableResult public func archive(_ draft: RxDraft, pdf: Data, term: Data?, number: String?, environment: SNCREnvironment, signedAt: Date = Date()) throws -> RxRecord {
+    @discardableResult public func archive(_ draft: RxDraft, pdf: Data, term: Data?, number: String?, environment: SNCREnvironment, format: SignatureProfile.Format? = nil, signedAt: Date = Date()) throws -> RxRecord {
         guard pdf.starts(with: Data("%PDF-".utf8)) else { throw CockpitError.invalidPDF }
         let record = RxRecord(draft: draft, number: number, environment: environment, signedAt: signedAt,
-            pdfSHA256: SNCRNumbering.hash(pdf), termSHA256: term.map(SNCRNumbering.hash))
+            pdfSHA256: SNCRNumbering.hash(pdf), termSHA256: term.map(SNCRNumbering.hash), format: format?.rawValue)
         let destination = folder(draft.id), staging = root.appending(path: "documentos/.novo-" + UUID().uuidString)
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw CockpitError.message("Este documento já foi guardado.") }
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
