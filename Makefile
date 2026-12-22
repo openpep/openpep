@@ -1,4 +1,4 @@
-.PHONY: bootstrap check check-environment check-mac-environment license-check mac-bench mac-bootstrap mac-check mac-wiki-freeze protocol-check vaultctl-check cockpit-pdf-check
+.PHONY: bootstrap check check-environment check-mac-environment license-check mac-bench mac-bootstrap mac-check mac-wiki-freeze protocol-check vaultctl-check cockpit-pdf-check website-check
 
 bootstrap:
 	npm ci --prefix packages/protocol-schema
@@ -6,7 +6,7 @@ bootstrap:
 	npm ci --prefix tools/vaultctl
 	npm ci --prefix tools/cockpit-pdf --ignore-scripts
 
-check: check-environment license-check protocol-check vaultctl-check cockpit-pdf-check
+check: check-environment license-check protocol-check vaultctl-check cockpit-pdf-check website-check
 
 check-environment:
 	./scripts/check-environment.sh phase0
@@ -103,6 +103,9 @@ protocol-check:
 
 vaultctl-check:
 	npm run check --prefix tools/vaultctl
+
+website-check:
+	npm test --prefix website
 
 cockpit-pdf-check:
 	node tools/cockpit-pdf/build.mjs --check

@@ -1,0 +1,12 @@
+{
+  "format": "openpep-rx.numeros",
+  "version": 1,
+  "id": "00000000-0000-4000-8000-000000000001",
+  "environment": "hmg",
+  "type": "NRB",
+  "crm": "123456",
+  "uf": "SP",
+  "quantity": 2,
+  "issuedAt": "2026-12-21T12:00:00Z",
+  "response": "{\"numeroReceita\":[\"9911635000000001\",\"9911635000000002\"]}"
+}

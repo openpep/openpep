@@ -199,6 +199,14 @@ struct NumberVaultTests {
         }
     }
 
+    /// The file website/test/sncr.test.mjs expects from the request page.
+    @Test func theFileOfTheRequestPageIsRead() throws {
+        let root = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let batch = try NumberBatch(file: Data(contentsOf: root.appending(path: "website/test/numeros-sintetico.json")))
+        let vault = try open(); try vault.importBatch(batch, prescriber: who)
+        #expect(vault.available("NRB", prescriber: who.key) == 2)
+        #expect(throws: (any Error).self) { try vault.importBatch(batch, prescriber: who) }
+    }
     @Test func transferredNumbersLeaveThisVault() throws {
         let vault = try open(); try vault.importBatch(batch(syntheticNumbers(4)), prescriber: who)
         _ = try vault.reserve(syntheticDraft(), prescriber: who.key)
