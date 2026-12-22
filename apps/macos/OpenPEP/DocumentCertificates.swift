@@ -21,7 +21,6 @@ struct DocumentCertificate: Identifiable, Sendable {
     let source: LocalPDFSigner.Source
     let icp: Bool
     var id: String { identity.id }
-    var label: String { identity.name + (source == .keychain ? " (Keychain)" : "") }
 
     static func anchors(bundle: Bundle = .main) throws -> ICPBrasil.Anchors {
         guard let folder = bundle.resourceURL?.appendingPathComponent("icp-brasil", isDirectory: true) else {

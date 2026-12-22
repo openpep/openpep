@@ -22,6 +22,7 @@ final class PlacementView: PDFView {
                       onPlace: @escaping (Placement) -> Void, onCancel: @escaping () -> Void) {
         stopPlacing()
         self.size = size; self.onPlace = onPlace; self.onCancel = onCancel
+        self.time = time
         marker.configure(name: name, brand: brand, time: time, logo: logo, icp: icp)
         marker.isHidden = true
         addSubview(marker)
@@ -36,6 +37,14 @@ final class PlacementView: PDFView {
             }.event
         }
         follow(window?.mouseLocationOutsideOfEventStream)
+    }
+
+    /// The date line of the stamp being placed, kept when another certificate restyles it.
+    private var time: String?
+    /// Another certificate for a stamp already placed: the box dragged around shows its name and mark.
+    func restyle(name: String, brand: String, logo: NSImage?, icp: Bool) {
+        marker.configure(name: name, brand: brand, time: time, logo: logo, icp: icp)
+        marker.needsDisplay = true
     }
 
     func stopPlacing() {
